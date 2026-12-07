@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: b6e299ff3ed37c72b59228361ab9b87af8ce69a6)"""PhantomShade version and repository info (single source of truth)."""
+"""PhantomShade version and repository info (single source of truth)."""
 from __future__ import annotations
 
 APP_VERSION = "0.6.0"

@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 039177dcb950a369a019d7a7060963bdc305aa56)# Changelog
+# Changelog
 
 ## v0.6.0 (2026-12-07)
 
