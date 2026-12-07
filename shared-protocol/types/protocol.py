@@ -17,7 +17,7 @@ MessageType = Literal[
     "state.sync", "bubble.notify", "voice.command", "command.ack", "pet.state",
     "approval.request", "approval.response",
     "ping", "pong", "link.rtt", "error",
-    "findmyphone.ring", "note.push", "clipboard.sync", "url.open", "macros.sync", "macros.sync",
+    "findmyphone.ring", "note.push", "clipboard.sync", "url.open", "macros.sync",
     "device.status", "device.status.request",
 ]
 PetState = Literal["idle", "thinking", "coding", "building", "error", "done"]
@@ -71,18 +71,6 @@ class ClipboardSync:
 @dataclass
 class UrlOpen:
     url: str
-
-
-@dataclass
-class MacroEntry:
-    id: str
-    trigger: str
-    label: str = ""
-
-
-@dataclass
-class MacroSync:
-    macros: list[MacroEntry] = field(default_factory=list)
 
 
 @dataclass
