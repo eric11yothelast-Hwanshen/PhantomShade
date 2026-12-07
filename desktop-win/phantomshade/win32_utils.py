@@ -1,24 +1,30 @@
-"""Win32 工具：透明置頂無邊框視窗、拖拽與貼邊半隱藏、全螢幕偵測、
-剪貼簿、單實例防雙開、開機自啟（HKCU Run）。
+"""Win32 utilities: transparent topmost frameless window, drag & edge peek,
+fullscreen detection, clipboard, single-instance guard, autostart (HKCU Run).
 
-純 ctypes 實作，不依賴 pywin32。
-透明機制參考 laijliang/desktop-pet-agent 的 _win32_transparency.py：
-WebView2 以 DirectComposition 渲染，但 WinForms 預設的 GDI redirection
-surface 會擋住桌面；設 WS_EX_NOREDIRECTIONBITMAP 讓 GDI surface 完全不建立，
-再以 DwmExtendFrameIntoClientArea(MARGINS(-1,-1,-1,-1)) 讓整個 client area
-成為 per-pixel alpha 的「玻璃」，alpha=0 處即透出桌面。
+Pure ctypes implementation, no pywin32 dependency.
+Transparency approach follows laijliang/desktop-pet-agent's _win32_transparency.py:
+WebView2 renders via DirectComposition, but the default WinForms GDI redirection
+surface would block the desktop; setting WS_EX_NOREDIRECTIONBITMAP prevents the
+GDI surface from being created at all, then DwmExtendFrameIntoClientArea with
+MARGINS(-1,-1,-1,-1) turns the whole client area into per-pixel-alpha "glass"
+where alpha=0 shows the desktop through.
 
-v0.1.0 實測教訓（點擊完全穿透的根因）：
-- 只設 WS_EX_LAYERED 而未呼叫 SetLayeredWindowAttributes / UpdateLayeredWindow
-  時，DWM 把整個視窗當成 alpha=0 的分層視窗 → 視覺上全透明、所有滑鼠點擊
-  落到下方的應用程式（連氣泡按鈕都按不到）。
-  修正：完全不用 WS_EX_LAYERED；透明交給 NOREDIRECTIONBITMAP + DWM 玻璃化
-  （per-pixel alpha，視窗本身仍正常接收輸入）。
-- WS_EX_NOACTIVATE 會讓視窗永遠無法取得鍵盤焦點（指令輸入框打不了字）。
-  pywebview 的 focus=False 也會自動加此樣式，因此建窗一律 focus=True。
-- v0.2.0 防禦加碼：WS_EX_TRANSPARENT（0x20，hit-testing 透明）是另一個
-  會讓點擊落到下方視窗的位元，與 LAYERED 不同；三個位元全部主動清除
-  （冪等，重複呼叫安全），確保任何來源殘留的點擊穿透樣式都被復原。
+v0.1.0 lessons learned (root cause of fully click-through pet):
+- Setting only WS_EX_LAYERED without calling SetLayeredWindowAttributes /
+  UpdateLayeredWindow makes DWM treat the whole window as an alpha=0 layered
+  window -> visually fully transparent and ALL mouse clicks fall through to
+  applications below (even bubble buttons were unclickable).
+  Fix: do not use WS_EX_LAYERED at all; transparency comes from
+  NOREDIRECTIONBITMAP + DWM glass (per-pixel alpha, the window itself still
+  receives input normally).
+- WS_EX_NOACTIVATE keeps the window from ever gaining keyboard focus (the
+  command input could not be typed into). pywebview's focus=False also adds
+  this style automatically, so windows are always created with focus=True.
+- v0.2.0 extra defense: WS_EX_TRANSPARENT (0x20, hit-testing transparency) is
+  yet another bit that makes clicks fall through to windows below, distinct
+  from LAYERED; all three bits are now actively cleared (idempotent, safe to
+  call repeatedly) so any click-through style left over from any source is
+  reverted.
 """
 from __future__ import annotations
 
@@ -35,7 +41,7 @@ if IS_WINDOWS:
     _user32 = ctypes.windll.user32
     _dwmapi = ctypes.windll.dwmapi
     _kernel32 = ctypes.windll.kernel32
-else:  # pragma: no cover - 開發期跨平台檢查用
+else:  # pragma: no cover - for cross-platform dev checks
     _user32 = None
     _dwmapi = None
     _kernel32 = None
@@ -47,7 +53,7 @@ WS_EX_TOPMOST = 0x00000008
 WS_EX_NOACTIVATE = 0x08000000
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOREDIRECTIONBITMAP = 0x00200000
-WS_EX_TRANSPARENT = 0x00000020  # hit-testing 透明：點擊落到下方視窗
+WS_EX_TRANSPARENT = 0x00000020  # hit-testing transparent: clicks fall through
 
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
@@ -85,7 +91,7 @@ class RECT(ctypes.Structure):
 
 
 def hwnd_of(window) -> int:
-    """從 pywebview 視窗取得原生 HWND（WinForms backend）。"""
+    """Get the native HWND from a pywebview window (WinForms backend)."""
     try:
         return int(window.native.Handle.ToInt32())
     except Exception:
@@ -97,18 +103,18 @@ def hwnd_of(window) -> int:
 
 
 def apply_pet_transparency(hwnd: int) -> None:
-    """透明 + 置頂 + 不顯示在工作列（可點擊、可取得鍵盤焦點）。"""
+    """Transparent + topmost + no taskbar button (clickable, keyboard-focusable)."""
     if not IS_WINDOWS or not hwnd:
         return
     try:
         ex = _user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_EXSTYLE)
-        # 清除所有會造成點擊穿透 / 無法打字的樣式（冪等，重複呼叫安全）
+        # Clear every style that causes click-through / no keyboard input
+        # (idempotent, safe to call repeatedly)
         ex &= ~(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)
         ex |= WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
         _user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_EXSTYLE, ex)
         _user32.SetWindowPos(
-            wintypes.HWND(hwnd),
-            wintypes.HWND(HWND_TOPMOST),
+            wintypes.HWND(hwnd), wintypes.HWND(HWND_TOPMOST),
             0, 0, 0, 0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         )
@@ -134,7 +140,7 @@ def screen_size() -> tuple[int, int]:
 
 
 def clamp_peek(x: int, y: int, w: int, h: int) -> tuple[int, int]:
-    """允許左右貼邊時半身出界（貼邊半隱藏），上下不出界。"""
+    """Allow half-body off-screen at left/right edges (edge peek); clamp vertically."""
     sw, sh = screen_size()
     half = w // 2
     x = max(-half, min(x, sw - w + half))
@@ -157,13 +163,13 @@ def move_window_by(hwnd: int, dx: int, dy: int) -> tuple[int, int]:
 
 
 def center_position(w: int, h: int) -> tuple[int, int]:
-    """畫面中央偏右下（避免正中間擋視線）。"""
+    """Lower-right of screen center (avoids blocking the middle of the screen)."""
     sw, sh = screen_size()
     return sw * 2 // 3 - w // 2, sh * 2 // 3 - h // 2
 
 
 def is_fullscreen_active(self_hwnd: int) -> bool:
-    """偵測前景視窗是否為全螢幕應用（遊戲/影片）→ 桌寵自動隱藏。"""
+    """Detect whether the foreground window is a fullscreen app (game/video) -> auto-hide pet."""
     if not IS_WINDOWS:
         return False
     try:
@@ -179,12 +185,12 @@ def is_fullscreen_active(self_hwnd: int) -> bool:
         return False
 
 
-# ── 單實例防雙開（幻訊 v4.9.0 同款制度）──────────────────────
+# ── single instance guard (same policy as PhantomCheck v4.9.0) ──
 _single_instance_mutex = None
 
 
 def acquire_single_instance(name: str = "PhantomShade_SingleInstance") -> bool:
-    """以 Named Mutex 防雙開；已有實例在跑時回 False（呼叫端退出）。"""
+    """Named-mutex double-launch guard; returns False when an instance is already running."""
     global _single_instance_mutex
     if not IS_WINDOWS:
         return True
@@ -192,16 +198,16 @@ def acquire_single_instance(name: str = "PhantomShade_SingleInstance") -> bool:
         _kernel32.CreateMutexW(None, False, name)
         if _kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
             return False
-        _single_instance_mutex = name  # 持有參考避免 GC
+        _single_instance_mutex = name  # hold a reference to prevent GC
         return True
     except Exception:
         log.exception("single instance check failed; allowing start")
         return True
 
 
-# ── 開機自啟（幻訊 v5.1.0 HKCU Run 同款制度）─────────────────
+# ── autostart (same HKCU Run policy as PhantomCheck v5.1.0) ────
 def set_autostart(enable: bool, frozen: bool, exe_path: str, script_path: str = "") -> bool:
-    """寫入/移除 HKCU\\...\\Run 的 PhantomShade 機碼。"""
+    """Write/remove the PhantomShade value under HKCU\\...\\Run."""
     if not IS_WINDOWS:
         return False
     try:
@@ -243,7 +249,7 @@ def is_autostart_enabled() -> bool:
         return False
 
 
-# ── 剪貼簿（跨端剪貼簿同步用）────────────────────────────────
+# ── clipboard (for cross-device clipboard sync) ───────────────
 def set_clipboard_text(text: str) -> bool:
     if not IS_WINDOWS or not text:
         return False
@@ -261,7 +267,8 @@ def set_clipboard_text(text: str) -> bool:
                 return False
             ctypes.memmove(p, data, len(data))
             _kernel32.GlobalUnlock(h)
-            # 成功 SetClipboardData 後 handle 歸系統所有，不可 GlobalFree
+            # After a successful SetClipboardData the handle belongs to the
+            # system; it must NOT be GlobalFree'd
             return bool(_user32.SetClipboardData(CF_UNICODETEXT, h))
         finally:
             _user32.CloseClipboard()

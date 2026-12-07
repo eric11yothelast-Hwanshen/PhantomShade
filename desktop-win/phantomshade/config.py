@@ -1,4 +1,4 @@
-"""組態讀寫：位置記憶、語音喚醒設定、WebSocket / mDNS、HTTP token。"""
+"""Configuration load/save: position memory, voice wake settings, WebSocket / mDNS, HTTP token."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ APP_DIR_NAME = "PhantomShade"
 
 
 def data_dir() -> Path:
-    """%LOCALAPPDATA%/PhantomShade（fallback: ~/.phantomshade）"""
+    """%LOCALAPPDATA%/PhantomShade (fallback: ~/.phantomshade)"""
     base = os.environ.get("LOCALAPPDATA") or str(Path.home())
     d = Path(base) / APP_DIR_NAME
     if not base or str(Path.home()) == base:
@@ -28,8 +28,9 @@ DEFAULTS: dict = {
     "x": 120,
     "y": 120,
     "petScale": 1.0,
-    # 語音喚醒：模型用 scripts/download_models.py 下載（或啟動時氣泡一鍵下載）。
-    # 路徑欄位留空 = 自動探測 models/ 下的 sherpa-onnx-kws-* 模型。
+    # Offline voice wake: models are downloaded via scripts/download_models.py
+    # (or via the one-click download bubble at startup).
+    # Empty path fields = auto-detect sherpa-onnx-kws-* models under models/.
     "voice": {
         "enabled": True,
         "modelsDir": "",
@@ -42,38 +43,43 @@ DEFAULTS: dict = {
         "keywordsScore": 1.0,
         "numTrailingBlanks": 1,
     },
-    # 跨端 WebSocket 服務端（Android 端以 mDNS _phantomshade._tcp. 自動發現）
+    # Cross-device WebSocket server (Android discovers it via mDNS _phantomshade._tcp.)
     "ws": {
         "enabled": True,
         "host": "0.0.0.0",
         "port": 47826,
     },
-    # mDNS 區域網路廣播
+    # mDNS LAN broadcast
     "mdns": {
         "enabled": True,
     },
-    # 更新通道（沿用幻訊 PhantomCheck 制度）：
-    #   stable → 只看正式 Release（releases/latest，非 prerelease）
-    #   beta   → 含 prerelease，取 semver 最高者
+    # Update channel (same policy as PhantomCheck):
+    #   stable -> only official releases (releases/latest, non-prerelease)
+    #   beta   -> includes prereleases, picks the highest semver
     "update": {
         "channel": "stable",
         "autoCheck": True,
     },
-    # 勿擾模式（幻訊「一鍵勿擾」）：開啟時氣泡只進歷史記錄、不彈出
+    # Do Not Disturb (one-tap DND): bubbles are only recorded to history, never shown
     "dnd": False,
-    # 氣泡顯示時長（秒，3–20，幻訊桌面彈窗時長自訂同款）
+    # Bubble display duration (seconds, 3-20)
     "bubble": {
         "ttlSec": 8,
     },
-    # 寵物大小倍率（0.8 / 1.0 / 1.2，個人化）
+    # Pet size scale (0.8 / 1.0 / 1.2)
     "petScale": 1.0,
-    # 開機自啟（HKCU Run；實際機碼由 win32_utils 管理，此值為使用者意願）
+    # Launch at Windows startup (HKCU Run; the actual registry key is managed
+    # by win32_utils, this value stores the user's intent)
     "autostart": False,
-    # 系統托盤圖示（pystray；不可用時自動降級、隱藏功能停用）
+    # System tray icon (pystray; auto-degrades when unavailable, hiding disabled)
     "tray": True,
-    # 跨端剪貼簿同步（幻訊 v5.0.0 同款：預設關閉，明確開啟才同步）
+    # Cross-device clipboard sync (default OFF, must be explicitly enabled)
     "clipboardSync": False,
-    # 若設定，/state、/say、/approval 需帶 X-Phantom-Token
+    # Full-screen control console window
+    "console": {
+        "showOnStart": True,
+    },
+    # If set, /state, /say and /approval require the X-Phantom-Token header
     "token": "",
 }
 

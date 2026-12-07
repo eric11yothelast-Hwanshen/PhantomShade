@@ -1,15 +1,19 @@
-"""幻影 PhantomShade — Windows 桌面端主程式
+"""PhantomShade - Windows desktop main program.
 
-啟動流程：
-1. 單實例防雙開（Named Mutex，幻訊 v4.9.0 同款）
-2. 載入組態（記憶座標 / 語音 / WebSocket / mDNS / 更新通道 / 勿擾 / token）
-3. 啟動本地 HTTP 狀態伺服器 127.0.0.1:47825（/state /say /approval /health）
-4. 建立 pywebview 透明無邊框置頂視窗（focus=True：指令輸入框需要鍵盤焦點）
-5. 視窗顯示後（shown 事件）才：套用 Win32 透明樣式、啟動語音喚醒與
-   模型下載詢問、顯示防火牆提示、背景檢查更新
-6. 啟動跨端 WebSocket 服務端（0.0.0.0:47826）與 mDNS 廣播 _phantomshade._tcp.
-7. 系統托盤圖示（pystray，選配：不可用時自動降級，隱藏功能停用）
-8. 全螢幕偵測（前景全螢幕 → 桌寵自動隱藏）
+Startup flow:
+1. Single-instance guard (named mutex, same as PhantomCheck v4.9.0)
+2. Load config (saved position / voice / WebSocket / mDNS / update channel / DND / token)
+3. Start the local HTTP state server on 127.0.0.1:47825 (/state /say /approval /health)
+4. Create the pywebview transparent frameless topmost pet window
+   (focus=True: the command input box needs keyboard focus)
+5. After the window is shown: apply the Win32 transparency style, start voice wake
+   and the model download prompt, show the firewall hint, check updates in background
+6. Start the cross-device WebSocket server (0.0.0.0:47826) and advertise _phantomshade._tcp. via mDNS
+7. System tray icon (pystray, optional: degrades automatically when unavailable, hide disabled)
+8. Full-screen detection (foreground fullscreen -> pet auto-hides)
+9. Full-screen control console window (v0.3.0): a normal resizable maximized window with
+   every setting, history, command input and a prominent Quit button, so the app can
+   always be controlled and exited even without the tray
 """
 from __future__ import annotations
 
@@ -45,6 +49,8 @@ log = logging.getLogger("phantomshade")
 
 WINDOW_W = 260
 WINDOW_H = 340
+CONSOLE_MIN_W = 760
+CONSOLE_MIN_H = 540
 FULLSCREEN_POLL_S = 2.0
 MODEL_PROMPT_DELAY_S = 2.0
 MODEL_PROMPT_TIMEOUT_S = 180.0
@@ -52,19 +58,19 @@ UPDATE_CHECK_DELAY_S = 4.0
 
 
 def resource_dir() -> Path:
-    """PyInstaller frozen 時資源在 sys._MEIPASS。"""
+    """Resources live in sys._MEIPASS when frozen by PyInstaller."""
     if getattr(sys, "frozen", False):
         return Path(getattr(sys, "_MEIPASS", "."))
     return Path(__file__).resolve().parent
 
 
 def _make_tray_icon_image():
-    """以 Pillow 畫一顆幽靈圖示（免外部圖檔）。"""
+    """Draw a ghost icon with Pillow (no external image file needed)."""
     from PIL import Image, ImageDraw
 
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # 頭部圓 + 身體 + 波浪底 + 眼睛
+    # round head + body + wavy bottom + eyes
     d.ellipse((10, 8, 54, 52), fill=(167, 139, 250, 255))
     d.rectangle((10, 30, 54, 52), fill=(167, 139, 250, 255))
     d.polygon([(10, 52), (18, 44), (26, 52), (34, 44), (42, 52), (50, 44), (54, 52), (54, 58), (10, 58)], fill=(167, 139, 250, 255))
@@ -74,7 +80,7 @@ def _make_tray_icon_image():
 
 
 def _start_tray(api, server, cfg) -> object | None:
-    """啟動系統托盤（幻訊桌面端同款制度）；失敗回 None 自動降級。"""
+    """Start the system tray (same as the PhantomCheck desktop side); returns None and degrades on failure."""
     if not cfg.get("tray", True):
         return None
     try:
@@ -84,58 +90,62 @@ def _start_tray(api, server, cfg) -> object | None:
             cfg["dnd"] = not bool(cfg.get("dnd"))
             save_config(cfg)
             server.push_bubble(
-                "🔕 勿擾開啟：氣泡只進歷史" if cfg["dnd"] else "🔔 勿擾關閉：恢復氣泡",
+                "🔕 DND on: bubbles go to history only" if cfg["dnd"] else "🔔 DND off: bubbles restored",
                 "info", 5000,
             )
 
         def show(icon, item):
-            api.window.show()
+            api.show_pet()
             hwnd = hwnd_of(api.window)
             if hwnd:
                 apply_pet_transparency(hwnd)
 
         def hide(icon, item):
-            api.window.hide()
+            api.hide_pet()
 
         def check_upd(icon, item):
             api.check_update()
 
+        def open_console(icon, item):
+            api.open_console()
+
         def about(icon, item):
-            server.push_bubble(f"👻 幻影 PhantomShade v{APP_VERSION}（托盤選單可開設定/檢查更新）", "info", 8000)
+            server.push_bubble(f"👻 PhantomShade v{APP_VERSION} (open Settings / Check for updates from the tray menu)", "info", 8000)
 
         def quit_(icon, item):
-            api.window.destroy()
+            api.quit_app()
 
         menu = pystray.Menu(
-            pystray.MenuItem("顯示幻影", show, default=True),
-            pystray.MenuItem("隱藏幻影", hide),
-            pystray.MenuItem("勿擾模式", toggle_dnd, checked=lambda item: bool(cfg.get("dnd"))),
-            pystray.MenuItem("檢查更新", check_upd),
-            pystray.MenuItem("關於", about),
-            pystray.MenuItem("離開", quit_),
+            pystray.MenuItem("Show Phantom", show, default=True),
+            pystray.MenuItem("Hide Phantom", hide),
+            pystray.MenuItem("Do Not Disturb", toggle_dnd, checked=lambda item: bool(cfg.get("dnd"))),
+            pystray.MenuItem("Check for Updates", check_upd),
+            pystray.MenuItem("Open Console", open_console),
+            pystray.MenuItem("About", about),
+            pystray.MenuItem("Quit", quit_),
         )
-        icon = pystray.Icon("PhantomShade", _make_tray_icon_image(), "幻影 PhantomShade", menu)
+        icon = pystray.Icon("PhantomShade", _make_tray_icon_image(), "PhantomShade", menu)
         icon.run_daemon()
         api.has_tray = True
         log.info("tray icon started")
         return icon
     except Exception:
-        log.exception("tray unavailable (pystray/Pillow 未安裝？)；隱藏功能停用")
+        log.exception("tray unavailable (pystray/Pillow not installed?); hide feature disabled")
         return None
 
 
 def main() -> None:
-    # ── 單實例防雙開 ─────────────────────────────────────────
+    # ── single-instance guard ─────────────────────────────────
     if not acquire_single_instance():
-        log.warning("PhantomShade 已在執行中（單實例檢查），本程式結束")
-        print("幻影 PhantomShade 已經在執行了（請看系統匣或桌面上的幽靈）")
+        log.warning("PhantomShade is already running (single-instance check), this process exits")
+        print("PhantomShade is already running (check the system tray or the ghost on your desktop)")
         return
 
-    log.info("幻影 PhantomShade v%s 啟動中…", APP_VERSION)
+    log.info("PhantomShade v%s starting...", APP_VERSION)
     cfg = load_config()
     server = StateServer(token=cfg.get("token", ""), cfg=cfg)
 
-    # ── 開機自啟同步（exe 搬位置/重灌後自動補寫機碼）──────────
+    # ── autostart sync (re-write the registry key after the exe moves/reinstall) ──
     if cfg.get("autostart") and sys.platform == "win32" and not is_autostart_enabled():
         set_autostart(
             True,
@@ -144,13 +154,13 @@ def main() -> None:
             script_path=str(Path(__file__).resolve()),
         )
 
-    # ── 指令管線（狀態機：idle → listening → processing）─────
+    # ── command pipeline (state machine: idle -> listening -> processing) ──
     router = CommandHandler(server, cfg=cfg)
 
-    # ── 語音喚醒（模型未下載時不閃退，見 on_shown 的提示）─────
+    # ── voice wake (does not crash when the model is missing; see the prompt in on_shown) ──
     def on_keyword(kw: str) -> None:
         router.notify_listening(kw)
-        server.push_bubble(f"🎙 聽到「{kw}」，請說指令或雙擊輸入…", "success", 8000)
+        server.push_bubble(f'🎙 Heard "{kw}", say a command or double-click to type...', "success", 8000)
 
     def on_voice_error(msg: str) -> None:
         server.push_bubble(msg, "warn", 10000)
@@ -162,7 +172,7 @@ def main() -> None:
 
     ui_path = resource_dir() / "ui" / "pet.html"
     window = webview.create_window(
-        "幻影 PhantomShade",
+        "PhantomShade",
         url=ui_path.as_uri(),
         js_api=api,
         width=WINDOW_W,
@@ -173,14 +183,52 @@ def main() -> None:
         frameless=True,
         on_top=True,
         resizable=False,
-        focus=True,  # v0.1.0 教訓：focus=False → WS_EX_NOACTIVATE → 無法打字
+        focus=True,  # v0.1.0 lesson: focus=False -> WS_EX_NOACTIVATE -> cannot type
     )
     api.attach(window)
     server.attach(window)
 
+    # ── full-screen control console window (v0.3.0) ───────────
+    def create_console_window():
+        """Create (or re-show) the console window; closing it only closes the console."""
+        if api.console_window is not None:
+            try:
+                api.console_window.show()
+                return api.console_window
+            except Exception:
+                api.console_window = None
+        console_path = resource_dir() / "ui" / "console.html"
+        w = webview.create_window(
+            "PhantomShade Console",
+            url=console_path.as_uri(),
+            js_api=api,
+            maximized=True,
+            min_size=(CONSOLE_MIN_W, CONSOLE_MIN_H),
+        )
+        api.console_window = w
+
+        def _on_console_closed():
+            api.console_window = None
+
+        w.events.closed += _on_console_closed
+        return w
+
+    api.on_open_console = create_console_window
+
+    def quit_all():
+        """Close every window (console first, then pet); the tray stops in the finally block."""
+        for w in (api.console_window, api.window):
+            try:
+                if w is not None:
+                    w.destroy()
+            except Exception:
+                log.exception("window destroy failed during quit")
+
+    api.on_quit = quit_all
+
     server.start()
 
-    # ── 跨端 WebSocket 服務端 + mDNS 廣播（須在 on_shown 前就緒）─
+    # ── cross-device WebSocket server + mDNS broadcast (must be ready before on_shown) ──
     ws: WsServer | None = None
     mdns: MdnsBroadcaster | None = None
     if cfg.get("ws", {}).get("enabled", True):
@@ -193,17 +241,17 @@ def main() -> None:
         ws.on_bubble = lambda text, level: server.push_bubble(text, level, 8000)
         ws.start()
         router.ws = ws
-        # HTTP /state、/say 事件 → 轉發所有已連線 Android 裝置
+        # HTTP /state, /say events -> forwarded to every connected Android device
         server.on_message = ws.broadcast_message
         if cfg.get("mdns", {}).get("enabled", True):
             try:
                 mdns = MdnsBroadcaster(ws.port)
                 mdns.start()
             except Exception:
-                log.exception("mDNS broadcast failed (zeroconf 未安裝？跨端需手動輸入 IP)")
+                log.exception("mDNS broadcast failed (zeroconf not installed? cross-device needs a manual IP)")
                 mdns = None
 
-    # ── 視窗就緒後才做的事（evaluate_js 需等前端載入完成）─────
+    # ── things to do only after the window is ready (evaluate_js needs the frontend loaded) ──
     def start_voice_and_prompt() -> None:
         time.sleep(MODEL_PROMPT_DELAY_S)
         ok, reason, msg = voice.start()
@@ -217,7 +265,7 @@ def main() -> None:
                 {
                     "requestId": request_id,
                     "toolName": "download_models",
-                    "summary": "離線語音喚醒模型尚未下載（zh-en 中英雙語，約 38 MB）。\n允許現在自動下載嗎？",
+                    "summary": "The offline voice wake model is not downloaded yet (zh-en bilingual, ~38 MB).\nDownload it automatically now?",
                 }
             )
             decision = server.approvals.wait(request_id, MODEL_PROMPT_TIMEOUT_S)
@@ -225,27 +273,27 @@ def main() -> None:
                 api.download_models("zh-en")
             else:
                 server.push_bubble(
-                    "已略過模型下載。之後可雙擊桌寵輸入「下載模型」，"
-                    "或執行 python scripts/download_models.py",
+                    "Model download skipped. Later: double-click the pet and type 'download model', "
+                    "or run python scripts/download_models.py",
                     "info",
                     12000,
                 )
         elif reason not in ("disabled", "running"):
             log.warning("voice wake not started: %s", msg)
-            server.push_bubble(f"⚠ 語音喚醒未啟動：{msg}", "warn", 10000)
+            server.push_bubble(f"⚠ Voice wake not started: {msg}", "warn", 10000)
 
     def firewall_hint() -> None:
-        """WS 服務端首次對外監聽，提示使用者允許防火牆（僅一次）。"""
+        """The WS server listens externally for the first time; hint the user to allow the firewall (once)."""
         time.sleep(MODEL_PROMPT_DELAY_S + 1.0)
         server.push_bubble(
-            "📡 跨端連線已開放（埠 47826）。首次配對手機時，"
-            "若 Windows 防火牆彈窗，請點「允許存取」，否則手機會連不上。",
+            "📡 Cross-device link is listening on port 47826. When pairing a phone for the first time, "
+            "if the Windows Firewall prompt appears, click 'Allow access', otherwise the phone cannot connect.",
             "info",
             15000,
         )
 
     def auto_update_check() -> None:
-        """啟動後背景檢查更新（幻訊制度：失敗靜默、僅新版本才通知）。"""
+        """Background update check on startup (PhantomCheck policy: silent on failure, notify only on newer versions)."""
         time.sleep(UPDATE_CHECK_DELAY_S)
         if not cfg.get("update", {}).get("autoCheck", True):
             return
@@ -253,7 +301,7 @@ def main() -> None:
         result = check_update(channel)
         if result and result.get("isNewer"):
             server.push_bubble(
-                f"🎉 有新版本 {result['latest']} 可用！單擊桌寵 →「關於」可看更新內容",
+                f"🎉 New version {result['latest']} available! Single-click the pet -> 'About' to see the release notes",
                 "success",
                 15000,
             )
@@ -284,12 +332,16 @@ def main() -> None:
 
     window.events.shown += on_shown
 
-    # ── 系統托盤（pystray 選配）───────────────────────────────
+    # ── system tray (pystray, optional) ───────────────────────
     tray_icon = _start_tray(api, server, cfg)
 
-    log.info("幻影 PhantomShade 啟動")
+    # Show the console on start (config console.showOnStart, default True)
+    if cfg.get("console", {}).get("showOnStart", True):
+        create_console_window()
+
+    log.info("PhantomShade started")
     try:
-        webview.start()  # 阻塞至視窗關閉
+        webview.start()  # blocks until all windows are closed
     finally:
         voice.stop()
         if tray_icon:
@@ -302,7 +354,7 @@ def main() -> None:
         if ws:
             ws.stop()
         server.stop()
-        log.info("幻影 PhantomShade 結束")
+        log.info("PhantomShade exited")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,14 @@
-"""pywebview JS 橋接 API：前端以 window.pywebview.api.<method>() 呼叫。
+"""pywebview JS bridge API: the frontend calls window.pywebview.api.<method>().
 
-v0.2.0 大幅擴充（幻訊桌面端同款能力）：
-- get_about / check_update / get_history：關於面板、程式內檢查更新、通知歷史
-- set_setting：設定面板所有開關（更新通道/自動檢查/勿擾/寵物大小/氣泡時長/
-  開機自啟/剪貼簿同步）統一入口，改完即存檔+生效
-- reset_position / quit_app：位置重設、離開程式
+v0.3.0 (full-screen console + English UI):
+- get_about / check_update / check_update_sync: about panel, in-app update check
+  (async push via window.Phantom.onUpdateResult, or synchronous for the console)
+- get_history / clear_history: notification history (last 20) with clear support
+- set_setting: single entry point for every settings toggle (update channel /
+  auto-check / DND / pet scale / bubble TTL / autostart / clipboard sync);
+  changes are saved and applied immediately
+- open_console / show_pet / reset_position / hide_pet / quit_app: window control;
+  quit_app closes every window (pet + console) so the app can always be exited
 """
 from __future__ import annotations
 
@@ -33,22 +37,25 @@ log = logging.getLogger(__name__)
 
 
 class PetApi:
-    """所有公開方法都會暴露給前端 JS（僅公開方法會被 pywebview 綁定）。"""
+    """Every public method is exposed to the frontend JS (pywebview binds public methods only)."""
 
     def __init__(self, server: StateServer, cfg: dict, command_handler=None, voice=None) -> None:
         self.server = server
         self.cfg = cfg
         self.command_handler = command_handler  # commands.CommandHandler
         self.voice = voice  # voice_wake.VoiceController
-        self.window = None  # main.py 於建窗後 attach
-        self.has_tray = False  # main.py 於托盤啟動成功後設 True
+        self.window = None  # pet window, attached by main.py after creation
+        self.console_window = None  # full-screen console window, attached by main.py
+        self.has_tray = False  # set True by main.py after the tray starts
+        self.on_open_console = None  # callback injected by main.py
+        self.on_quit = None  # callback injected by main.py (closes everything)
         self._download_thread: threading.Thread | None = None
         self._last_progress = 0.0
 
     def attach(self, window) -> None:
         self.window = window
 
-    # ── 拖拽（前端 pointer 事件 → Win32 SetWindowPos）────────
+    # ── dragging (frontend pointer events -> Win32 SetWindowPos) ──
     def drag_move(self, dx: float, dy: float) -> list[int]:
         hwnd = hwnd_of(self.window)
         if not hwnd:
@@ -57,7 +64,7 @@ class PetApi:
         return [x, y]
 
     def drag_end(self) -> None:
-        """拖拽結束：記憶座標。"""
+        """Drag finished: persist the coordinates."""
         hwnd = hwnd_of(self.window)
         if not hwnd:
             return
@@ -68,7 +75,7 @@ class PetApi:
         except Exception:
             log.exception("drag_end failed")
 
-    # ── 氣泡審批回報 ─────────────────────────────────────────
+    # ── bubble approval replies ──────────────────────────────
     def decide(self, request_id: str, decision: str) -> None:
         if decision in ("allow", "deny", "ask"):
             self.server.approvals.resolve(request_id, decision)
@@ -76,18 +83,18 @@ class PetApi:
     def dismiss_bubble(self) -> None:
         self.server.push_bubble("", "info", 0)
 
-    # ── 指令管線 ─────────────────────────────────────────────
+    # ── command pipeline ─────────────────────────────────────
     def send_command(self, text: str) -> None:
         if self.command_handler:
             self.command_handler.handle(text or "", "manual")
 
     def run_command(self, text: str) -> None:
-        """快捷選單一鍵按鈕用（同 send_command，語意分開）。"""
+        """Used by the quick-menu one-tap buttons (same as send_command, separate semantics)."""
         self.send_command(text)
 
-    # ── 關於 / 更新 / 歷史 ───────────────────────────────────
+    # ── about / updates / history ────────────────────────────
     def get_about(self) -> str:
-        """關於面板資料（JSON 字串）。"""
+        """About panel data (JSON string)."""
         voice_running = False
         if self.voice:
             try:
@@ -113,7 +120,7 @@ class PetApi:
         return json.dumps(info, ensure_ascii=False)
 
     def check_update(self) -> str:
-        """程式內檢查更新（背景執行；結果以 window.Phantom.onUpdateResult 推回）。"""
+        """In-app update check (background; result pushed via window.Phantom.onUpdateResult)."""
         channel = self.cfg.get("update", {}).get("channel", "stable")
 
         def worker() -> None:
@@ -124,22 +131,37 @@ class PetApi:
             except Exception:
                 log.exception("update result push failed")
                 if result is None:
-                    self.server.push_bubble("⚠ 檢查更新失敗（離線或 GitHub 限流）", "warn", 8000)
+                    self.server.push_bubble("⚠ Update check failed (offline or GitHub rate limit)", "warn", 8000)
                 elif result["isNewer"]:
-                    self.server.push_bubble(f"🎉 有新版本 {result['latest']}！", "success", 15000)
+                    self.server.push_bubble(f"🎉 New version {result['latest']} available!", "success", 15000)
                 else:
-                    self.server.push_bubble(f"✅ 已是最新版本（v{APP_VERSION}）", "success", 6000)
+                    self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)
 
         threading.Thread(target=worker, daemon=True, name="phantom-update-check").start()
         return "checking"
 
+    def check_update_sync(self) -> str:
+        """Synchronous update check for the console (returns the result JSON directly)."""
+        channel = self.cfg.get("update", {}).get("channel", "stable")
+        result = check_update(channel)
+        return json.dumps(result or {"failed": True}, ensure_ascii=False)
+
     def get_history(self) -> str:
-        """通知歷史（最近 20 則，JSON 字串）。"""
+        """Notification history (last 20 entries, JSON string)."""
         return json.dumps(self.server.get_history(), ensure_ascii=False)
 
-    # ── 設定面板統一入口 ─────────────────────────────────────
+    def clear_history(self) -> bool:
+        """Clear the notification history."""
+        try:
+            self.server.clear_history()
+            return True
+        except Exception:
+            log.exception("clear_history failed")
+            return False
+
+    # ── settings panel single entry point ─────────────────────
     def set_setting(self, key: str, value) -> bool:
-        """設定變更：改 cfg → 存檔 → 立即生效（回 True 表示有推送前端刷新）。"""
+        """Change a setting: update cfg -> save -> apply immediately (True means the UI should refresh)."""
         try:
             if key == "channel":
                 ch = "beta" if str(value) == "beta" else "stable"
@@ -179,9 +201,9 @@ class PetApi:
             log.exception("set_setting failed: %s", key)
             return False
 
-    # ── 視窗控制 ─────────────────────────────────────────────
+    # ── window control ───────────────────────────────────────
     def reset_position(self) -> list[int]:
-        """一鍵回到畫面內（防拖出螢幕找不到）。"""
+        """One tap: move the pet back on screen (in case it was dragged off-screen)."""
         hwnd = hwnd_of(self.window)
         if not hwnd:
             return [0, 0]
@@ -193,7 +215,7 @@ class PetApi:
         return [nx, ny]
 
     def hide_pet(self) -> None:
-        """隱藏視窗（僅托盤可用時允許；由托盤「顯示」還原）。"""
+        """Hide the pet window (only allowed when the tray is available; tray 'Show' restores it)."""
         if not self.has_tray:
             return
         try:
@@ -201,14 +223,38 @@ class PetApi:
         except Exception:
             log.exception("hide failed")
 
-    def quit_app(self) -> None:
-        """離開程式（快捷選單/托盤）。"""
+    def show_pet(self) -> None:
+        """Show the pet window again (console / tray counterpart of hide_pet)."""
         try:
-            self.window.destroy()
+            if self.window:
+                self.window.show()
         except Exception:
-            log.exception("quit failed")
+            log.exception("show failed")
 
-    # ── 語音喚醒控制 ─────────────────────────────────────────
+    def open_console(self) -> None:
+        """Open (or focus) the full-screen control console."""
+        if self.on_open_console:
+            try:
+                self.on_open_console()
+            except Exception:
+                log.exception("open_console failed")
+
+    def quit_app(self) -> None:
+        """Quit the app (quick menu / tray / console). Closes every window."""
+        try:
+            if self.on_quit:
+                self.on_quit()
+                return
+        except Exception:
+            log.exception("quit callback failed")
+        for w in (self.console_window, self.window):
+            try:
+                if w:
+                    w.destroy()
+            except Exception:
+                log.exception("quit destroy failed")
+
+    # ── voice wake control ───────────────────────────────────
     def get_voice_status(self) -> str:
         if not self.voice:
             return json.dumps({"running": False, "enabled": False})
@@ -225,7 +271,7 @@ class PetApi:
             self.voice.stop()
         return "ok"
 
-    # ── 模型下載（一鍵；背景執行，完成後自動啟動喚醒）─────────
+    # ── model download (one tap; background, auto-starts wake on completion) ──
     def download_models(self, model: str = "zh-en") -> str:
         if self._download_thread and self._download_thread.is_alive():
             return "busy"
@@ -238,17 +284,17 @@ class PetApi:
                 result = download_model(model, on_progress=self._progress_bubble)
                 if result:
                     self.server.push_bubble(
-                        f"✅ 喚醒模型（{model}）下載完成，啟動語音喚醒…", "success", 6000
+                        f"✅ Wake model ({model}) downloaded, starting voice wake...", "success", 6000
                     )
                     if self.voice:
                         ok, reason, msg = self.voice.start()
                         if not ok and reason != "running":
                             self.server.push_bubble(msg, "warn", 8000)
                 else:
-                    self.server.push_bubble("⚠ 模型下載後仍找不到模型檔", "error", 10000)
+                    self.server.push_bubble("⚠ Model files still not found after download", "error", 10000)
             except Exception as e:  # noqa: BLE001
                 log.exception("model download failed")
-                self.server.push_bubble(f"⚠ 模型下載失敗：{e}", "error", 12000)
+                self.server.push_bubble(f"⚠ Model download failed: {e}", "error", 12000)
 
         self._download_thread = threading.Thread(
             target=worker, daemon=True, name="phantom-model-dl"
@@ -258,19 +304,19 @@ class PetApi:
         return "started"
 
     def _progress_bubble(self, done: int, total: int) -> None:
-        """節流更新下載進度氣泡（每 3 秒或完成時）。"""
+        """Throttled download progress bubble (every 3 seconds or on completion)."""
         now = time.time()
         if now - self._last_progress < 3.0 and done < total:
             return
         self._last_progress = now
         pct = int(done * 100 / total) if total else 0
         self.server.push_bubble(
-            f"⏳ 喚醒模型下載中 {pct}%（{done // 1048576} / {total // 1048576} MB）",
+            f"⏳ Downloading wake model {pct}% ({done // 1048576} / {total // 1048576} MB)",
             "info",
             0,
         )
 
-    # ── 組態 ─────────────────────────────────────────────────
+    # ── config ───────────────────────────────────────────────
     def get_config(self) -> str:
         return json.dumps(self.cfg, ensure_ascii=False)
 

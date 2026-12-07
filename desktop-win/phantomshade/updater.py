@@ -1,11 +1,12 @@
-"""GitHub Release 更新通道檢查（沿用幻訊 PhantomCheck 更新制度）。
+"""GitHub Release update channel check (same policy as PhantomCheck).
 
-- stable（預設）：GET /releases/latest → 只回「非 prerelease、非 draft」的正式版
-- beta：GET /releases?per_page=20 → 含 prerelease，取 semver 最高者
+- stable (default): GET /releases/latest -> only non-prerelease, non-draft releases
+- beta: GET /releases?per_page=20 -> includes prereleases, picks the highest semver
 
-原則（幻訊慣例）：
-- 無 token（匿名 60 次/小時足夠），403/429 與離線一律靜默失敗回 None
-- 失敗不標記「已檢查」，下次啟動自然重查
+Principles (PhantomCheck conventions):
+- No token (anonymous 60 req/hour is plenty); 403/429 and offline failures
+  return None silently
+- A failed check is never marked as "checked"; the next launch retries naturally
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ def _fetch(url: str):
 
 
 def _semver(tag: str) -> tuple[int, int, int]:
-    """'v0.1.1' → (0, 1, 1)；非數字後綴忽略。"""
+    """'v0.1.1' -> (0, 1, 1); non-digit suffixes ignored."""
     nums: list[int] = []
     for part in tag.strip().lstrip("vV").split("."):
         digits = ""
@@ -49,7 +50,7 @@ def _semver(tag: str) -> tuple[int, int, int]:
 
 
 def check_update(channel: str = "stable") -> dict | None:
-    """回傳 {"latest", "url", "isNewer"}；失敗靜默回 None（呼叫端顯示「檢查失敗」即可）。"""
+    """Returns {"latest", "url", "isNewer", "notes"}; returns None silently on failure."""
     try:
         if channel == "beta":
             data = _fetch(f"{API_BASE}/releases?per_page=20")
@@ -68,7 +69,7 @@ def check_update(channel: str = "stable") -> dict | None:
             "latest": latest,
             "url": str(best.get("html_url") or RELEASES_URL),
             "isNewer": _semver(latest) > _semver(APP_VERSION),
-            # 更新內容（Release body）：關於面板捲動顯示（幻訊 ReleaseNotesPreviewBox 同款）
+            # Release notes (body), shown scrollable in the About panel
             "notes": str(best.get("body") or "")[:4000],
         }
     except Exception:

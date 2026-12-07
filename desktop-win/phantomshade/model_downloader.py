@@ -1,22 +1,23 @@
-"""sherpa-onnx KWS 喚醒模型下載器（純 stdlib：urllib + tarfile + hashlib）。
+"""sherpa-onnx KWS wake-model downloader (pure stdlib: urllib + tarfile + hashlib).
 
-模型清單與網址依官方文件查證（2026-12）：
+Model list and URLs verified against the official docs (2026-12):
 https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html
-釋出 tag：kws-models
+Release tag: kws-models
 
-- zh-en：sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20（中英雙語，預設推薦）
-- zh   ：sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01（中文）
-- en   ：sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01（英文）
+- zh-en: sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20 (Chinese & English, default recommendation)
+- zh   : sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01 (Chinese)
+- en   : sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 (English)
 
-功能：
-- 斷點續傳：以 <tarball>.part 暫存 + HTTP Range（伺服器不支援 Range 時自動重下）
-- 完整性檢查：
-  1. 下載完成後整檔 sha256（寫入 models/manifest.json）
-  2. tar.bz2 成員完整迭代解壓（任何損毀會在此拋例外）
-  3. 解壓後必要檔案存在（tokens.txt / encoder / decoder / joiner）
-  4. verify_installed() 以 manifest 重算檔案 sha256 比對
-- 解壓至 models/<模型名>/，並把範例 keywords.txt 複製為 models/keywords.txt
-  （使用者可直接編輯自訂喚醒詞，免重訓模型）
+Features:
+- Resumable download: staged as <tarball>.part + HTTP Range
+  (falls back to a full re-download when the server does not support Range)
+- Integrity checks:
+  1. full-file sha256 after the download completes (written to models/manifest.json)
+  2. complete member iteration of the tar.bz2 (any corruption raises here)
+  3. required files exist after extraction (tokens.txt / encoder / decoder / joiner)
+  4. verify_installed() recomputes file sha256 from the manifest and compares
+- Extracts to models/<model-name>/ and copies the sample keywords.txt to
+  models/keywords.txt (users can edit their own wake words, no retraining needed)
 """
 from __future__ import annotations
 
@@ -38,17 +39,17 @@ MODELS: dict[str, dict] = {
     "zh-en": {
         "name": "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20",
         "url": f"{RELEASE_BASE}/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2",
-        "lang": "Chinese & English（中英雙語，推薦）",
+        "lang": "Chinese & English (bilingual, recommended)",
     },
     "zh": {
         "name": "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
         "url": f"{RELEASE_BASE}/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2",
-        "lang": "Chinese（中文）",
+        "lang": "Chinese",
     },
     "en": {
         "name": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
         "url": f"{RELEASE_BASE}/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
-        "lang": "English（英文）",
+        "lang": "English",
     },
 }
 
@@ -59,7 +60,7 @@ ProgressFn = Callable[[int, int], None]
 
 
 def default_models_dir() -> Path:
-    """模型目錄：frozen 時在 exe 同目錄 models/，開發時在 desktop-win/models/。"""
+    """Models directory: next to the exe when frozen, desktop-win/models/ in development."""
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent / "models"
     return Path(__file__).resolve().parents[1] / "models"
@@ -77,9 +78,9 @@ def _sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
-# ── 下載（斷點續傳）─────────────────────────────────────────
+# ── download (resumable) ─────────────────────────────────────
 def _download(url: str, dest: Path, on_progress: ProgressFn | None = None) -> str:
-    """下載至 dest.part（續傳），完成後整檔 sha256 並改名為 dest。"""
+    """Download to dest.part (resumable); on completion compute the full sha256 and rename to dest."""
     part = dest.parent / (dest.name + ".part")
     offset = part.stat().st_size if part.exists() else 0
 
@@ -90,12 +91,12 @@ def _download(url: str, dest: Path, on_progress: ProgressFn | None = None) -> st
 
     with urllib.request.urlopen(req, timeout=60) as resp:
         if resp.status == 206 and offset:
-            # 斷點續傳：從 part 尾端繼續
+            # Resume: continue from the end of the .part file
             total = offset + int(resp.headers.get("Content-Length") or 0)
             mode = "ab"
             log.info("resume download %s from byte %s", dest.name, offset)
         else:
-            # 伺服器不支援 Range（回 200）：整檔重下
+            # Server does not support Range (returns 200): re-download the whole file
             offset, total, mode = 0, int(resp.headers.get("Content-Length") or 0), "wb"
         with open(part, mode) as f:
             while True:
@@ -115,15 +116,15 @@ def _download(url: str, dest: Path, on_progress: ProgressFn | None = None) -> st
             f"download incomplete: {part.stat().st_size} bytes != expected {total}"
         )
 
-    sha = _sha256_of(part)  # 完成後整檔重算（續傳情況也能驗證）
+    sha = _sha256_of(part)  # recompute the whole file after completion (also validates resumes)
     part.replace(dest)
     log.info("downloaded %s (%s bytes, sha256=%s...)", dest.name, total, sha[:12])
     return sha
 
 
-# ── 完整性檢查 ───────────────────────────────────────────────
+# ── integrity checks ──────────────────────────────────────────
 def _verify_tarball(path: Path) -> None:
-    """迭代 tar.bz2 全部成員：強制完整解壓串流，任何損毀都會在此拋出例外。"""
+    """Iterate every member of the tar.bz2: forces a full decompression stream, any corruption raises here."""
     with tarfile.open(path, "r:bz2") as tf:
         for _member in tf:
             pass
@@ -133,7 +134,7 @@ def _extract(path: Path, dest_dir: Path) -> None:
     try:
         with tarfile.open(path, "r:bz2") as tf:
             tf.extractall(dest_dir, filter="data")
-    except TypeError:  # Python < 3.12 無 filter 參數
+    except TypeError:  # Python < 3.12 has no filter parameter
         with tarfile.open(path, "r:bz2") as tf:
             tf.extractall(dest_dir)
 
@@ -152,13 +153,13 @@ def _check_required(model_dir: Path) -> None:
             raise FileNotFoundError(f"{pattern} not found in {model_dir}")
 
 
-# ── 模型路徑解析（voice_wake 共用）──────────────────────────
+# ── model path resolution (shared with voice_wake) ────────────
 def resolve_model_paths(models_dir: Path | None = None) -> dict | None:
-    """自動探測 models/ 下的 sherpa-onnx-kws-* 模型，回傳完整路徑組。
+    """Auto-detect a sherpa-onnx-kws-* model under models/ and return the full path set.
 
-    優先選 chunk-16 / int8 版（體積小、延遲 320ms 可接受）；
-    keywords.txt 優先使用 models/keywords.txt（使用者自訂版），
-    退而求其次使用模型內附的範例（test_wavs/*keywords*.txt）。
+    Prefers the chunk-16 / int8 variants (small size; 320ms latency is acceptable);
+    keywords.txt prefers models/keywords.txt (the user-customized version),
+    falling back to the sample bundled with the model (test_wavs/*keywords*.txt).
     """
     root = Path(models_dir) if models_dir else default_models_dir()
     for d in sorted(root.glob("sherpa-onnx-kws-*")):
@@ -195,7 +196,7 @@ def resolve_model_paths(models_dir: Path | None = None) -> dict | None:
 
 
 def ensure_keywords(models_dir: Path, model_dir: Path) -> Path | None:
-    """models/keywords.txt 不存在時，複製模型範例 keywords.txt 供使用者編輯。"""
+    """If models/keywords.txt does not exist, copy the model's sample keywords.txt for the user to edit."""
     kw = models_dir / "keywords.txt"
     if kw.is_file():
         return kw
@@ -207,7 +208,7 @@ def ensure_keywords(models_dir: Path, model_dir: Path) -> Path | None:
     return kw
 
 
-# ── manifest（完整性記錄）────────────────────────────────────
+# ── manifest (integrity record) ───────────────────────────────
 def _manifest_path(models_dir: Path) -> Path:
     return models_dir / MANIFEST_NAME
 
@@ -241,7 +242,7 @@ def _update_manifest(models_dir: Path, name: str, info: dict, tarball_sha: str, 
 
 
 def verify_installed(models_dir: Path | None = None, name: str | None = None) -> bool:
-    """依 manifest 重算檔案 sha256，驗證已安裝模型完整性。"""
+    """Recompute file sha256 from the manifest to verify installed model integrity."""
     root = Path(models_dir) if models_dir else default_models_dir()
     manifest = _load_manifest(root)
     models = manifest.get("models", {})
@@ -267,7 +268,7 @@ def verify_installed(models_dir: Path | None = None, name: str | None = None) ->
 
 
 def model_status(models_dir: Path | None = None) -> dict:
-    """供 UI 顯示：是否已安裝、是否通過完整性檢查、解析後路徑。"""
+    """For UI display: installed?, integrity-verified?, resolved paths."""
     root = Path(models_dir) if models_dir else default_models_dir()
     paths = resolve_model_paths(root)
     return {
@@ -278,7 +279,7 @@ def model_status(models_dir: Path | None = None) -> dict:
     }
 
 
-# ── 主入口 ───────────────────────────────────────────────────
+# ── main entry ────────────────────────────────────────────────
 def download_model(
     name: str = "zh-en",
     models_dir: Path | None = None,
@@ -286,7 +287,7 @@ def download_model(
     force: bool = False,
     keep_tarball: bool = False,
 ) -> dict | None:
-    """下載並安裝模型；已安裝且通過完整性檢查時直接回傳路徑（跳過下載）。"""
+    """Download and install a model; if already installed and verified, return the paths directly (skip download)."""
     if name not in MODELS:
         raise ValueError(f"unknown model: {name} (choose from {sorted(MODELS)})")
     info = MODELS[name]

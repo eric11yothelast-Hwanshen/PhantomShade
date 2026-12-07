@@ -1,7 +1,7 @@
-"""背景語音喚醒：sherpa-onnx 開放詞彙 Keyword Spotting + 麥克風串流。
+"""Background voice wake: sherpa-onnx open-vocabulary Keyword Spotting + microphone streaming.
 
-API 依 k2-fsa/sherpa-onnx 官方範例驗證
-（python-api-examples/keyword-spotter-from-microphone.py）：
+API verified against the official k2-fsa/sherpa-onnx examples
+(python-api-examples/keyword-spotter-from-microphone.py):
 
     kws = sherpa_onnx.KeywordSpotter(tokens=..., encoder=..., decoder=...,
                                      joiner=..., keywords_file=...,
@@ -16,12 +16,12 @@ API 依 k2-fsa/sherpa-onnx 官方範例驗證
             kws.decode_stream(stream)
             result = kws.get_result(stream)
             if result:
-                kws.reset_stream(stream)          # 命中後必須立即 reset
+                kws.reset_stream(stream)          # must reset immediately after a hit
 
-模型路徑自動解析（model_downloader.resolve_model_paths）：
-    models/keywords.txt（使用者自訂喚醒詞，免重訓）
-模型未下載時不會閃退：start() 回傳 (False, "model")，
-由 main.py 以氣泡審批提示一鍵下載（api.download_models）。
+Model path auto-resolution (model_downloader.resolve_model_paths):
+    models/keywords.txt (user-defined wake words, no retraining needed)
+Does not crash when the model is missing: start() returns (False, "model"),
+and main.py prompts a one-tap download via a bubble approval (api.download_models).
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 SAMPLE_RATE = 16000
 CHUNK_S = 0.1
 
-# start() 回傳的失敗原因代碼
+# failure reason codes returned by start()
 REASON_OK = "ok"
 REASON_RUNNING = "running"
 REASON_DISABLED = "disabled"
@@ -45,7 +45,7 @@ REASON_MODEL = "model"
 
 
 class VoiceWakeThread(threading.Thread):
-    """單次喚醒執行緒（由 VoiceController 管理生命週期，可重啟）。"""
+    """Single wake thread (lifecycle managed by VoiceController, restartable)."""
 
     def __init__(
         self,
@@ -65,16 +65,16 @@ class VoiceWakeThread(threading.Thread):
         return self._running.is_set() and self.is_alive()
 
     def start_wake(self) -> tuple[bool, str]:
-        """回傳 (成功?, 原因代碼)；失敗細節寫入 self.last_message。"""
+        """Returns (ok?, reason code); failure details go into self.last_message."""
         if not self.cfg.get("enabled", True):
-            self.last_message = "voice.enabled = false（config.json）"
+            self.last_message = "voice.enabled = false (config.json)"
             return False, REASON_DISABLED
         if not self._check_deps():
-            self.last_message = "缺少依賴：pip install sherpa-onnx sounddevice"
+            self.last_message = "Missing dependencies: pip install sherpa-onnx sounddevice"
             return False, REASON_DEPS
         paths = self._resolve_paths()
         if paths is None:
-            self.last_message = "喚醒模型尚未下載（models/ 內找不到 sherpa-onnx-kws-*）"
+            self.last_message = "Wake model not downloaded yet (no sherpa-onnx-kws-* under models/)"
             return False, REASON_MODEL
         self._paths = paths
         self._running.set()
@@ -86,7 +86,7 @@ class VoiceWakeThread(threading.Thread):
 
     def _resolve_paths(self) -> dict | None:
         v = self.cfg
-        # 1) config.json 明確指定完整路徑時最優先
+        # 1) full paths explicitly set in config.json take priority
         if all(v.get(k) for k in ("tokens", "encoder", "decoder", "joiner")):
             return {
                 "tokens": v["tokens"],
@@ -95,7 +95,7 @@ class VoiceWakeThread(threading.Thread):
                 "joiner": v["joiner"],
                 "keywordsFile": v.get("keywordsFile", ""),
             }
-        # 2) 自動探測 models/（可由 voice.modelsDir 覆寫）
+        # 2) auto-detect under models/ (overridable via voice.modelsDir)
         root = v.get("modelsDir") or default_models_dir()
         return resolve_model_paths(root)
 
@@ -133,7 +133,7 @@ class VoiceWakeThread(threading.Thread):
         except Exception:
             log.exception("KeywordSpotter init failed")
             if self.on_error:
-                self.on_error("喚醒模型載入失敗，請檢查 config.json 的 voice 路徑")
+                self.on_error("Failed to load the wake model; check the voice paths in config.json")
             return
 
         log.info("voice wake started (keywords=%s)", p["keywordsFile"])
@@ -148,7 +148,7 @@ class VoiceWakeThread(threading.Thread):
                         kws.decode_stream(stream)
                         result = kws.get_result(stream)
                         if result:
-                            kws.reset_stream(stream)  # 命中後必須立即 reset
+                            kws.reset_stream(stream)  # must reset immediately after a hit
                             log.info("keyword detected: %s", result)
                             try:
                                 self.on_keyword(str(result))
@@ -161,7 +161,7 @@ class VoiceWakeThread(threading.Thread):
 
 
 class VoiceController:
-    """管理 VoiceWakeThread 生命週期（可重啟；下載完成後由 API 呼叫 start）。"""
+    """Manages the VoiceWakeThread lifecycle (restartable; start() is called by the API after a download)."""
 
     def __init__(
         self,
@@ -176,7 +176,7 @@ class VoiceController:
         self._lock = threading.Lock()
 
     def start(self) -> tuple[bool, str, str]:
-        """回傳 (成功?, 原因代碼, 訊息)。"""
+        """Returns (ok?, reason code, message)."""
         with self._lock:
             if self._thread and self._thread.alive:
                 return True, REASON_RUNNING, "already running"

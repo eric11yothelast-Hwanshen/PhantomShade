@@ -1,12 +1,13 @@
-"""本地 HTTP 狀態伺服器（127.0.0.1:47825）。
+"""Local HTTP state server (127.0.0.1:47825).
 
-端點設計參考 Wlaeg/antigravity-pet 的 hook-bridge 機制：
-  GET  /health    → {"ok": true, "version": "..."}（Agent hook 檢查桌寵是否存活）
-  POST /state     → Agent 狀態推送（idle/thinking/coding/building/error/done）
-  POST /say       → 主動氣泡通知（任意文字）
-  POST /approval  → 高風險指令審批：顯示氣泡按鈕，阻塞等待決定（最長 42s）
+Endpoint design follows Wlaeg/antigravity-pet's hook-bridge mechanism:
+  GET  /health    -> {"ok": true, "version": "..."} (agents check whether the pet is alive)
+  POST /state     -> agent state push (idle/thinking/coding/building/error/done)
+  POST /say       -> ad-hoc bubble notification (any text)
+  POST /approval  -> high-risk command approval: shows bubble buttons and
+                     blocks waiting for the decision (max 42s)
 
-若 config.token 非空，POST 請求需帶 X-Phantom-Token。
+When config.token is non-empty, POST requests must carry X-Phantom-Token.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ VALID_PHASES = {"thinking", "start", "end", "finishing", "error"}
 
 
 class ApprovalRegistry:
-    """request_id → (threading.Event, decision)：氣泡按鈕解除阻塞。"""
+    """request_id -> (threading.Event, decision): bubble buttons unblock the waiter."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -60,16 +61,16 @@ class ApprovalRegistry:
 
 
 class StateServer:
-    """綁定 pywebview 視窗，把 HTTP 事件以 evaluate_js 推進前端。"""
+    """Bound to the pywebview pet window; pushes HTTP events into the frontend via evaluate_js."""
 
     def __init__(self, token: str = "", on_message: Callable[[dict], None] | None = None,
                  cfg: dict | None = None) -> None:
         self.token = token
-        self.on_message = on_message  # 預留：轉發給 WebSocket 跨端通道
-        self.cfg = cfg or {}  # 同一個 config dict（api 修改後即時生效）
-        self.window = None  # webview.Window
+        self.on_message = on_message  # reserved: forward to the WebSocket cross-device channel
+        self.cfg = cfg or {}  # the shared config dict (api changes take effect immediately)
+        self.window = None  # webview.Window (pet window)
         self.approvals = ApprovalRegistry()
-        # 氣泡歷史（幻訊桌面對話串化/通知中心簡化版）：最近 20 則
+        # Bubble history (simplified notification center): last 20 entries
         self.history: list[dict] = []
         self._history_lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
@@ -82,6 +83,10 @@ class StateServer:
     def get_history(self, limit: int = 20) -> list[dict]:
         with self._history_lock:
             return list(self.history[-limit:])
+
+    def clear_history(self) -> None:
+        with self._history_lock:
+            self.history.clear()
 
     def start(self, port: int = PORT) -> int:
         server_ref = self
@@ -166,7 +171,7 @@ class StateServer:
                 else:
                     self._json(404, {"error": "not found"})
 
-            def log_message(self, fmt: str, *args: Any) -> None:  # 靜音
+            def log_message(self, fmt: str, *args: Any) -> None:  # silence
                 log.debug("http: " + fmt, *args)
 
         self._httpd = ThreadingHTTPServer((HOST, port), Handler)
@@ -183,7 +188,7 @@ class StateServer:
             self._httpd.shutdown()
             self._httpd = None
 
-    # ── 推送到前端 ───────────────────────────────────────────
+    # ── push to frontend ────────────────────────────────────
     def _eval(self, js: str) -> None:
         if self.window is None:
             return
@@ -201,19 +206,19 @@ class StateServer:
         self._eval(f"window.Phantom && window.Phantom.onState({json.dumps(payload, ensure_ascii=False)})")
 
     def push_bubble(self, text: str, level: str = "info", ttl_ms: int = 8000) -> None:
-        # 氣泡歷史（通知中心）：一律記錄（空字串=關閉氣泡不記錄）
+        # Bubble history (notification center): always record non-empty text
         if text:
             with self._history_lock:
                 self.history.append(
                     {"text": text[:300], "level": level, "ts": int(time.time() * 1000)}
                 )
-                del self.history[:-20]  # 只保留最近 20 則
+                del self.history[:-20]  # keep only the last 20 entries
         if self.on_message:
             try:
                 self.on_message({"type": "bubble.notify", "data": {"text": text, "level": level}})
             except Exception:
                 pass
-        # 勿擾模式（幻訊一鍵勿擾）：不彈出氣泡，只進歷史記錄
+        # Do Not Disturb: never show the bubble, history only
         if self.cfg.get("dnd") and text:
             log.info("bubble suppressed by DND: %s", text[:60])
             return

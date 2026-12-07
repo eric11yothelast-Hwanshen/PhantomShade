@@ -1,18 +1,21 @@
-"""WebSocket 跨端服務端（shared-protocol v1；Windows 端為 Server）。
+"""WebSocket cross-device server (shared-protocol v1; the Windows side is the server).
 
-依 shared-protocol/PROTOCOL.md v1 信封格式：
+Envelope format per shared-protocol/PROTOCOL.md v1:
     {"v":1, "id":"msg-uuid", "type":"...", "ts":ms, "src":"desktop-win", "data":{...}}
 
-支援訊息：
-- hello / hello.ack（握手；v1 token 僅記錄警告，不強制）
-- ping / pong（心跳；websockets 層另有 protocol-level ping/pong）
-- voice.command（Android → Windows：交給 CommandHandler 執行）
-- approval.response（Android 氣泡審批決定 → 解除本地 ApprovalRegistry 阻塞）
-- pet.state（跨螢幕狀態切換 → 通知本地 UI）
+Handled messages:
+- hello / hello.ack (handshake; the v1 token is only logged as a warning, not enforced)
+- ping / pong (heartbeat; websockets also does protocol-level ping/pong)
+- voice.command (Android -> Windows: handed to CommandHandler)
+- approval.response (Android bubble approval decision -> unblocks the local ApprovalRegistry)
+- pet.state (cross-screen state switch -> notifies the local UI)
+- url.open (Android -> desktop: open a URL on the desktop, PhantomCheck cross-device pack)
+- clipboard.sync (Android -> desktop: clipboard sync, requires cfg.clipboardSync)
+- device.status (Android -> desktop: device status, same as PhantomCheck DEVICE_STATUS)
 
-廣播：state.sync / bubble.notify（由 StateServer.on_message 轉發）。
+Broadcasts: state.sync / bubble.notify (forwarded by StateServer.on_message).
 
-依賴鎖 websockets>=12,<13：handler 簽名為 (websocket, path)。
+Dependency pin websockets>=12,<13: handler signature is (websocket, path).
 """
 from __future__ import annotations
 
@@ -52,7 +55,7 @@ def envelope(type_: str, data: dict, src: str = "desktop-win",
 
 
 class WsServer:
-    """背景執行緒跑 asyncio loop；broadcast() 可從任意執行緒呼叫（thread-safe）。"""
+    """Runs an asyncio loop on a background thread; broadcast() is callable from any thread (thread-safe)."""
 
     def __init__(
         self,
@@ -62,14 +65,14 @@ class WsServer:
         on_approval_response: Callable[[str, str], None] | None = None,
     ) -> None:
         ws_cfg = cfg.get("ws", {})
-        self.cfg = cfg  # 讀 clipboardSync 等設定（api 修改後即時生效）
+        self.cfg = cfg  # reads clipboardSync etc. (applies immediately after api changes)
         self.host = str(ws_cfg.get("host", "0.0.0.0"))
         self.port = int(ws_cfg.get("port", WS_PORT))
         self.token = str(cfg.get("token", "") or "")
         self.on_command = on_command
         self.on_pet_state = on_pet_state
         self.on_approval_response = on_approval_response
-        self.on_bubble: Callable[[str, str], None] = lambda text, level: None  # 主執行緒注入
+        self.on_bubble: Callable[[str, str], None] = lambda text, level: None  # injected by main thread
         self._clients: set = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._srv = None
@@ -81,7 +84,7 @@ class WsServer:
             target=self._run, daemon=True, name="phantom-ws"
         )
         self._thread.start()
-        for _ in range(50):  # 等 loop 起來
+        for _ in range(50):  # wait for the loop to come up
             if self._loop is not None:
                 break
             time.sleep(0.1)
@@ -92,7 +95,7 @@ class WsServer:
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
 
-        async def handler(ws, path):  # websockets>=12,<13 簽名
+        async def handler(ws, path):  # websockets>=12,<13 signature
             await self._client_loop(ws)
 
         try:
@@ -125,7 +128,7 @@ class WsServer:
     def client_count(self) -> int:
         return len(self._clients)
 
-    # ── client / message 處理 ────────────────────────────────
+    # ── client / message handling ────────────────────────────
     async def _client_loop(self, ws) -> None:
         peer = getattr(ws, "remote_address", None)
         self._clients.add(ws)
@@ -165,7 +168,7 @@ class WsServer:
 
         if mtype == "hello":
             if self.token and str(data.get("token", "")) != self.token:
-                # v1 不強制（PROTOCOL.md：未來版本才強制校驗），僅記錄
+                # v1 does not enforce (PROTOCOL.md: enforcement comes in a future version), just log
                 log.warning("hello without/with-wrong token from %s", src)
             await self._send(ws, envelope(
                 "hello.ack",
@@ -202,7 +205,7 @@ class WsServer:
                 except Exception:
                     log.exception("pet.state handling failed")
         elif mtype == "url.open":
-            # Android → 桌面：雙向開網址（幻訊 v5.0.0 跨端功能包）
+            # Android -> desktop: open a URL here (PhantomCheck v5.0.0 cross-device pack)
             url = str(data.get("url", "")).strip()
             if url.startswith(("http://", "https://")):
                 try:
@@ -212,33 +215,33 @@ class WsServer:
                 except Exception:
                     log.exception("url.open failed")
         elif mtype == "clipboard.sync":
-            # Android → 桌面：剪貼簿同步（需 cfg.clipboardSync 開啟）
+            # Android -> desktop: clipboard sync (requires cfg.clipboardSync enabled)
             text = str(data.get("text", ""))
             if text and self.cfg.get("clipboardSync"):
                 try:
                     from .win32_utils import set_clipboard_text
 
                     if set_clipboard_text(text[:2000]):
-                        self.on_bubble("📋 已接收手機剪貼簿內容", "info")
+                        self.on_bubble("📋 Clipboard received from phone", "info")
                 except Exception:
                     log.exception("clipboard.sync failed")
         elif mtype == "device.status":
-            # Android → 桌面：裝置狀態同步（幻訊 DEVICE_STATUS 同款）
+            # Android -> desktop: device status sync (same as PhantomCheck DEVICE_STATUS)
             battery = data.get("battery")
             charging = bool(data.get("charging", False))
-            device = str(data.get("device", "手機"))
+            device = str(data.get("device", "phone"))
             if isinstance(battery, (int, float)):
-                chg = "（充電中 ⚡）" if charging else ""
-                self.on_bubble(f"📱 {device} 電量 {int(battery)}%{chg}", "info")
+                chg = " (charging ⚡)" if charging else ""
+                self.on_bubble(f"📱 {device} battery {int(battery)}%{chg}", "info")
         else:
             log.debug("ws unhandled message type: %s", mtype)
 
-    # ── 廣播（任意執行緒可呼叫）──────────────────────────────
+    # ── broadcast (callable from any thread) ──────────────────
     def broadcast(self, type_: str, data: dict, dst: str | None = None) -> None:
         self.broadcast_raw(envelope(type_, data, dst=dst))
 
     def broadcast_message(self, msg: dict) -> None:
-        """StateServer.on_message 轉接：{"type": ..., "data": ...} → 完整信封。"""
+        """StateServer.on_message adapter: {"type": ..., "data": ...} -> full envelope."""
         if not msg or not msg.get("type"):
             return
         self.broadcast_raw(envelope(str(msg["type"]), msg.get("data") or {}))

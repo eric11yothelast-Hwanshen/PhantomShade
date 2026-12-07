@@ -1,8 +1,9 @@
-"""mDNS 區域網路服務廣播（zeroconf）。
+"""mDNS LAN service advertisement (zeroconf).
 
-服務名 _phantomshade._tcp. → Android 端 MdnsDiscovery
-（NsdManager，PROTOCOL.md 規範）自動發現 Windows 桌面端 WebSocket 位址。
-零額外依賴：python zeroconf 套件（純 Python）。
+Service name _phantomshade._tcp. -> discovered by the Android side's
+MdnsDiscovery (NsdManager, as specified in PROTOCOL.md), which finds the
+Windows desktop WebSocket address automatically.
+No extra dependencies: the python zeroconf package (pure Python).
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ class MdnsBroadcaster:
 
     @staticmethod
     def _lan_ip() -> str:
-        """以 UDP connect trick 取得對外 LAN IP（不實際發送封包）。"""
+        """Get the outbound LAN IP via the UDP connect trick (no packet is actually sent)."""
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             s.connect(("10.255.255.255", 1))
@@ -55,7 +56,7 @@ class MdnsBroadcaster:
             server=f"{host_short}.local.",
         )
         self._zc.register_service(self._info, allow_name_change=True)
-        log.info("mDNS service registered: %s → %s:%s", MDNS_SERVICE, ip, self.port)
+        log.info("mDNS service registered: %s -> %s:%s", MDNS_SERVICE, ip, self.port)
         return ip
 
     def stop(self) -> None:

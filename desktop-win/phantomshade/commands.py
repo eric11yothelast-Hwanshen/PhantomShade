@@ -1,13 +1,14 @@
-"""指令管線：桌寵狀態機（待機 idle → 聆聽中 listening → 處理中 processing）
-與骨架意圖匹配。
+"""Command pipeline: pet state machine (idle -> listening -> processing)
+plus skeleton intent matching.
 
-指令來源：
-- 語音喚醒詞命中（VoiceController.on_keyword）→ notify_listening()
-- 桌寵雙擊輸入框（PetApi.send_command）→ handle(text, "manual")
-- Android 端跨端轉發（WsServer voice.command）→ handle(text, source)
+Command sources:
+- Voice wake keyword hit (VoiceController.on_keyword) -> notify_listening()
+- Pet double-click input box (PetApi.send_command) -> handle(text, "manual")
+- Android cross-device forwarding (WsServer voice.command) -> handle(text, source)
 
-骨架階段採正則意圖匹配（開記事本/計算機/瀏覽器、晚安全端休眠、下載模型、
-關於、檢查更新、打開下載頁），其餘指令回聲確認；ASR 為後續里程碑。
+Skeleton stage uses regex intent matching (open notepad/calculator/browser,
+good-night sleep, download model, about, check update, open downloads page);
+everything else echoes back. ASR is a later milestone.
 """
 from __future__ import annotations
 
@@ -36,17 +37,17 @@ class CommandHandler:
         on_download_model: Callable[[str], object] | None = None,
         cfg: dict | None = None,
     ) -> None:
-        self.server = server  # StateServer：push_state / push_bubble
-        self.ws = ws  # WsServer（可後設；廣播 bubble.notify / pet.state）
+        self.server = server  # StateServer: push_state / push_bubble
+        self.ws = ws  # WsServer (set later; broadcasts bubble.notify / pet.state)
         self.on_download_model = on_download_model
-        self.cfg = cfg or {}  # 讀 update.channel / ws.port（關於卡片用）
+        self.cfg = cfg or {}  # reads update.channel / ws.port (About card)
         self._listening = False
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
 
-    # ── 狀態機 ───────────────────────────────────────────────
+    # ── state machine ───────────────────────────────────────
     def set_state(self, state: str, message: str = "") -> None:
-        """切換桌寵狀態（idle/listening/processing/...）並同步到前端與跨端。"""
+        """Switch pet state (idle/listening/processing/...) and sync to frontend + cross-device."""
         try:
             self.server.push_state(
                 {"state": state, "message": message, "ts": int(time.time() * 1000)}
@@ -55,7 +56,7 @@ class CommandHandler:
             log.exception("set_state failed")
 
     def notify_listening(self, keyword: str = "") -> None:
-        """喚醒詞命中 → 聆聽中；LISTEN_TIMEOUT_S 內沒有指令則回到待機。"""
+        """Wake word hit -> listening; falls back to idle after LISTEN_TIMEOUT_S."""
         with self._lock:
             self._listening = True
             if self._timer:
@@ -63,7 +64,7 @@ class CommandHandler:
             self._timer = threading.Timer(LISTEN_TIMEOUT_S, self._back_to_idle)
             self._timer.daemon = True
             self._timer.start()
-        self.set_state("listening", f"聽到喚醒詞「{keyword}」，請說指令…" if keyword else "聆聽中…")
+        self.set_state("listening", f'Heard "{keyword}", say a command...' if keyword else "Listening...")
 
     def _back_to_idle(self) -> None:
         with self._lock:
@@ -72,7 +73,7 @@ class CommandHandler:
             self._listening = False
         self.set_state("idle", "")
 
-    # ── 指令入口 ─────────────────────────────────────────────
+    # ── command entry ───────────────────────────────────────
     def handle(self, text: str, source: str = "manual") -> str:
         text = (text or "").strip()
         if not text:
@@ -81,7 +82,7 @@ class CommandHandler:
             self._listening = False
             if self._timer:
                 self._timer.cancel()
-        self.set_state("processing", f"執行中：{text}")
+        self.set_state("processing", f"Running: {text}")
         reply = self._dispatch(text)
         if reply:
             try:
@@ -94,138 +95,139 @@ class CommandHandler:
             except Exception:
                 log.exception("reply bubble failed")
         self.set_state("idle", "")
-        log.info("command handled (source=%s): %s → %s", source, text, reply)
+        log.info("command handled (source=%s): %s -> %s", source, text, reply)
         return reply
 
-    # ── 骨架意圖匹配 ─────────────────────────────────────────
+    # ── skeleton intent matching ─────────────────────────────
     def _dispatch(self, text: str) -> str:
         low = text.lower()
 
-        # 關於（版本 / 倉庫 / 更新通道 / 服務埠）
-        if re.search(r"關於|关于|版本資訊|版本信息|^關於|about", low):
+        # About (version / repo / update channel / service port)
+        if re.search(r"关于|關於|版本資訊|版本信息|about|version info", low):
             channel = self.cfg.get("update", {}).get("channel", "stable")
             ws_port = self.cfg.get("ws", {}).get("port", 47826)
             return (
-                f"👻 幻影 PhantomShade v{APP_VERSION}\n"
-                f"倉庫：{REPO_URL}\n"
-                f"更新通道：{channel} · 跨端 WS 埠：{ws_port}"
+                f"👻 PhantomShade v{APP_VERSION}\n"
+                f"Repo: {REPO_URL}\n"
+                f"Update channel: {channel} · Cross-device WS port: {ws_port}"
             )
 
-        # 檢查更新（背景執行，避免阻塞 WS 事件迴圈；結果直接氣泡）
-        if re.search(r"檢查更新|检查更新|檢查版本|有沒有更新|有没有更新|check.{0,8}update", low):
+        # Check for updates (runs in background; result arrives as a bubble)
+        if re.search(r"检查更新|檢查更新|檢查版本|检查版本|有沒有更新|有没有更新|check.{0,8}update|updates?", low):
             threading.Thread(
                 target=self._check_update_async, daemon=True, name="phantom-update-check"
             ).start()
-            return "正在檢查更新… ⏳"
+            return "Checking for updates... ⏳"
 
-        # 打開下載頁（GitHub Releases）
-        if re.search(r"下載頁|下载页|打開下載|打开下载|releases?|下載程式|下载程序", low):
+        # Open the downloads page (GitHub Releases)
+        if re.search(r"下載頁|下载页|打開下載|打开下载|releases?|下載程式|下载程序|download page", low):
             try:
                 webbrowser.open(RELEASES_URL)
             except Exception:
                 log.exception("open releases page failed")
-            return f"已開啟下載頁 📦（{RELEASES_URL}）"
+            return f"Opened the downloads page 📦 ({RELEASES_URL})"
 
-        # ── 跨端功能包（幻訊 v5.0.0 同款：找手機/快速筆記/開網址/剪貼簿）──
-        if re.search(r"找手機|找手机|尋找手機|寻找手机|find.{0,6}phone|手機在哪|手机在哪", low):
+        # ── cross-device feature pack (PhantomCheck v5.0.0): find phone / note / URL / clipboard ──
+        if re.search(r"找手機|找手机|尋找手機|寻找手机|find.{0,6}phone|手機在哪|手机在哪|where.{0,8}phone|ring my phone", low):
             if self.ws and self.ws.client_count:
                 self.ws.broadcast("findmyphone.ring", {"durationSec": 15})
-                return "已讓手機響鈴 🔔（15 秒）"
-            return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+                return "Ringing your phone 🔔 (15s)"
+            return "No phone connected: link the desktop from the Android console first"
 
-        m = re.search(r"筆記\s*(.+)|笔记\s*(.+)|note\s+(.+)", low)
+        m = re.search(r"筆記\s*(.+)|笔记\s*(.+)|note\s+(.+)|remind me to\s+(.+)", low)
         if m:
-            note = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            note = (m.group(1) or m.group(2) or m.group(3) or m.group(4) or "").strip()
             if not note:
-                return "用法：筆記 <內容>（例：筆記 買牛奶）"
+                return "Usage: note <content> (e.g. note buy milk)"
             if self.ws and self.ws.client_count:
                 self.ws.broadcast("note.push", {"text": note[:300]})
-                return f"已把筆記傳到手機通知 📝：{note[:60]}"
-            return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+                return f"Note sent to your phone 📝: {note[:60]}"
+            return "No phone connected: link the desktop from the Android console first"
 
-        m = re.search(r"(?:手機|手机)?(?:開|打開|开|打开)(?:這個)?網址\s*(\S+)|url\s+(\S+)", low)
+        m = re.search(r"(?:手機|手机)?(?:開|打開|开|打开)(?:這個)?網址\s*(\S+)|(?:手機|手机)?(?:開|打開|开|打开)网址\s*(\S+)|url\s+(\S+)|open (?:the )?url\s+(\S+)", low)
         if m:
-            url = (m.group(1) or m.group(2) or "").strip()
+            url = next(g for g in m.groups() if g) if any(m.groups()) else ""
+            url = (url or "").strip()
             if not re.match(r"^https?://", url):
                 url = "https://" + url
             if self.ws and self.ws.client_count:
                 self.ws.broadcast("url.open", {"url": url[:500]})
-                return f"已請手機開啟網址 📱：{url[:80]}"
-            return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+                return f"Asked your phone to open 📱: {url[:80]}"
+            return "No phone connected: link the desktop from the Android console first"
 
-        if re.search(r"剪貼簿|剪贴板|clipboard|複製到手機|复制到手机|同步剪貼簿", low):
+        if re.search(r"剪貼簿|剪贴板|clipboard|複製到手機|复制到手机|同步剪貼簿|copy to (?:my )?phone|sync clipboard", low):
             if not self.cfg.get("clipboardSync"):
-                return "剪貼簿同步未開啟：請到「設定」開啟剪貼簿同步"
+                return "Clipboard sync is off: enable it in Settings"
             if sys.platform == "win32":
                 from .win32_utils import get_clipboard_text
 
-                text = get_clipboard_text()
-                if not text:
-                    return "剪貼簿是空的"
+                clip = get_clipboard_text()
+                if not clip:
+                    return "The clipboard is empty"
                 if self.ws and self.ws.client_count:
-                    self.ws.broadcast("clipboard.sync", {"text": text[:2000]})
-                    return f"已把剪貼簿內容傳到手機 📋（{len(text)} 字）"
-                return "手機尚未連線：請先在 Android 端主控台連結桌面端"
-            return "此指令僅支援 Windows"
+                    self.ws.broadcast("clipboard.sync", {"text": clip[:2000]})
+                    return f"Clipboard sent to your phone 📋 ({len(clip)} chars)"
+                return "No phone connected: link the desktop from the Android console first"
+            return "This command is Windows-only"
 
-        # 勿擾模式（幻訊一鍵勿擾）
-        if re.search(r"勿擾|勿扰|安靜|安静|quiet", low):
+        # Do Not Disturb (one-tap DND)
+        if re.search(r"勿擾|勿扰|安靜|安静|quiet|do not disturb|dnd", low):
             return self._toggle_dnd()
 
-        # 說明 / 教學（外行人友善：完整操作指南）
-        if re.search(r"說明|说明|教學|教学|幫助|帮助|help|怎麼用|怎么用|指令", low):
+        # Help / tutorial (beginner-friendly: full operation guide)
+        if re.search(r"說明|说明|教學|教学|幫助|帮助|help|怎麼用|怎么用|指令|how to use|commands?", low):
             return (
-                "👻 幻影操作指南：\n"
-                "· 單擊我 → 快捷選單（設定/關於/歷史/勿擾）\n"
-                "· 雙擊我 → 輸入指令（開記事本/小算盤/瀏覽器、晚安、找手機、筆記 <內容>、檢查更新）\n"
-                "· 拖我 → 移動位置（自動記憶）\n"
-                "· 說喚醒詞 → 語音下指令\n"
-                "· 系統匣圖示 → 隱藏/顯示/離開"
+                "👻 PhantomShade guide:\n"
+                "· Single-click me -> quick menu (Settings / About / History / DND / Console)\n"
+                "· Double-click me -> type a command (notepad / calculator / browser, good night, find phone, note <text>, check update)\n"
+                "· Drag me -> move (position is remembered)\n"
+                "· Say the wake word -> voice command\n"
+                "· Tray icon -> hide / show / quit"
             )
 
-        if re.search(r"下載(喚醒)?模型|download.{0,12}model", low):
+        if re.search(r"下載(喚醒)?模型|下载(唤醒)?模型|download.{0,12}model", low):
             if self.on_download_model:
                 self.on_download_model("zh-en")
-                return "開始下載喚醒模型 ⏳（zh-en 中英雙語，約 38 MB）"
-            return "模型下載功能未啟用"
+                return "Downloading the wake model ⏳ (zh-en bilingual, ~38 MB)"
+            return "Model download is not available"
 
-        if re.search(r"晚安|休息一下|睡覺", text):
+        if re.search(r"晚安|休息一下|睡覺|good night|sleep|bedtime", text.lower()):
             if self.ws:
                 self.ws.broadcast(
                     "pet.state", {"state": "sleep", "reason": "voice", "origin": "desktop"}
                 )
-            return "晚安～幻影先休息了 👻（說喚醒詞可再叫醒我）"
+            return "Good night~ resting now 👻 (say the wake word to bring me back)"
 
-        if re.search(r"記事本|notepad", low):
+        if re.search(r"記事本|记事本|notepad", low):
             if sys.platform == "win32":
                 try:
                     os.startfile("notepad")  # noqa: S606
                 except Exception:
                     log.exception("start notepad failed")
-                return "已開啟記事本 📝"
-            return "此指令僅支援 Windows"
+                return "Opened Notepad 📝"
+            return "This command is Windows-only"
 
-        if re.search(r"計算機|計算器|小算盤|calculator", low):
+        if re.search(r"計算機|計算器|小算盤|计算器|calculator|calc", low):
             if sys.platform == "win32":
                 try:
                     os.startfile("calc")  # noqa: S606
                 except Exception:
                     log.exception("start calc failed")
-                return "已開啟小算盤 🧮"
-            return "此指令僅支援 Windows"
+                return "Opened Calculator 🧮"
+            return "This command is Windows-only"
 
-        if re.search(r"瀏覽器|浏览器|browser|上網|上网", low):
+        if re.search(r"瀏覽器|浏览器|browser|上網|上网|open browser", low):
             try:
                 webbrowser.open("https://www.google.com")
             except Exception:
                 log.exception("open browser failed")
-            return "已開啟瀏覽器 🌐"
+            return "Opened the browser 🌐"
 
-        # TODO: 喚醒後 ASR 離線轉文字（sherpa-onnx zipformer）→ 更完整意圖匹配
-        return f"已收到指令：{text}（ASR 意圖匹配開發中）"
+        # TODO: offline ASR after wake (sherpa-onnx zipformer) -> richer intent matching
+        return f'Received: {text} (ASR intent matching is in development)'
 
     def _toggle_dnd(self) -> str:
-        """切換勿擾模式並持久化（幻訊一鍵勿擾）。"""
+        """Toggle Do Not Disturb and persist it."""
         from .config import save_config
 
         self.cfg["dnd"] = not bool(self.cfg.get("dnd"))
@@ -234,22 +236,22 @@ class CommandHandler:
         except Exception:
             log.exception("save dnd failed")
         on = self.cfg["dnd"]
-        return "🔕 勿擾模式已開啟：氣泡只進歷史記錄、不再彈出" if on else "🔔 勿擾模式已關閉：恢復氣泡通知"
+        return "🔕 DND on: bubbles go to history only" if on else "🔔 DND off: bubbles restored"
 
     def _check_update_async(self) -> None:
-        """背景檢查更新（stable→releases/latest；beta→含 prerelease 取最高版）。"""
+        """Background update check (stable -> releases/latest; beta -> highest incl. prereleases)."""
         channel = self.cfg.get("update", {}).get("channel", "stable")
         result = check_update(channel)
         if result is None:
-            self.server.push_bubble("⚠ 檢查更新失敗（離線或 GitHub 限流），稍後再試", "warn", 8000)
+            self.server.push_bubble("⚠ Update check failed (offline or GitHub rate limit), try later", "warn", 8000)
         elif result["isNewer"]:
             self.server.push_bubble(
-                f"🎉 發現新版本 {result['latest']}！\n{result['url']}", "success", 15000
+                f"🎉 New version {result['latest']} available!\n{result['url']}", "success", 15000
             )
             if self.ws:
                 self.ws.broadcast(
                     "bubble.notify",
-                    {"text": f"🎉 桌面端有新版本 {result['latest']}", "level": "success"},
+                    {"text": f"🎉 Desktop update available: {result['latest']}", "level": "success"},
                 )
         else:
-            self.server.push_bubble(f"✅ 已是最新版本（v{APP_VERSION}）", "success", 6000)
+            self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)

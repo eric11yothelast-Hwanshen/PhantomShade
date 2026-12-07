@@ -1,3 +1,3 @@
-"""幻影 PhantomShade — Windows 桌面端核心套件"""
+"""PhantomShade - Windows desktop core package."""
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
