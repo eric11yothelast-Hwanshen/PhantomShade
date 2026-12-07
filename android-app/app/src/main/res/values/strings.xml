@@ -1,4 +1,139 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PhantomShade</string>
+
+    <!-- Common -->
+    <string name="common_on">On</string>
+    <string name="common_off">Off</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_switch_to_light">Switch to light theme</string>
+    <string name="common_switch_to_dark">Switch to dark theme</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_pet">Pet</string>
+    <string name="nav_link">Link</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_step_indicator">Step %1$d of %2$d</string>
+    <string name="onboarding_step1_title">Welcome to PhantomShade</string>
+    <string name="onboarding_step1_body">An AI desktop pet on your PC paired with a companion remote on your phone. Follow your AI agent\'s live status, send commands, ring your phone, and sync clipboards effortlessly.</string>
+    <string name="onboarding_step2_title">Set up the Windows desktop pet</string>
+    <string name="onboarding_step2_body">Download PhantomShade.exe from GitHub Releases and launch it on your PC. Keep your phone and PC on the same Wi-Fi network, and allow access if Windows Firewall prompts.</string>
+    <string name="onboarding_step3_title">Connect in a single tap</string>
+    <string name="onboarding_step3_body">Open the Link tab and tap Scan to find your PC automatically. You can also launch the floating pet on your phone to trigger commands from any screen.</string>
+    <string name="onboarding_btn_next">Next</string>
+    <string name="onboarding_btn_start">Get started</string>
+    <string name="onboarding_btn_skip">Skip</string>
+
+    <!-- Pet Screen -->
+    <string name="pet_hero_title">Floating Pet</string>
+    <string name="pet_status_running">Running</string>
+    <string name="pet_status_stopped">Stopped</string>
+    <string name="pet_perm_granted">Overlay granted</string>
+    <string name="pet_perm_missing">Overlay needed</string>
+    <string name="pet_btn_start">Start</string>
+    <string name="pet_btn_stop">Stop</string>
+    <string name="pet_perm_section_title">Overlay permission required</string>
+    <string name="pet_perm_description">Allow PhantomShade to display over other apps so the floating pet can appear on your screen.</string>
+    <string name="pet_perm_btn_grant">Grant access</string>
+    <string name="pet_perm_btn_recheck">Recheck</string>
+    <string name="pet_appearance_title">Pet size</string>
+    <string name="pet_size_small">S</string>
+    <string name="pet_size_medium">M</string>
+    <string name="pet_size_large">L</string>
+    <string name="pet_size_hint">Takes effect the next time the floating pet starts.</string>
+    <string name="pet_tips_title">Quick gestures</string>
+    <string name="pet_tip_drag">Drag the pet anywhere on screen to reposition it</string>
+    <string name="pet_tip_edge">Snap near a screen edge to dim out of your way</string>
+    <string name="pet_tip_double_tap">Double-tap the pet to send a quick command</string>
+
+    <!-- Link Screen -->
+    <string name="link_status_connected">Connected</string>
+    <string name="link_status_connecting">Connecting…</string>
+    <string name="link_status_disconnected">Offline</string>
+    <string name="link_peer_connected">Linked to %1$s:%2$s</string>
+    <string name="link_peer_connecting">Reaching %1$s:%2$s…</string>
+    <string name="link_peer_saved">Last desktop: %1$s:%2$s</string>
+    <string name="link_peer_none">No desktop paired yet. Tap Scan on the same Wi-Fi.</string>
+    <string name="link_manual_title">Manual connection</string>
+    <string name="link_input_host">Windows IP</string>
+    <string name="link_input_port">Port</string>
+    <string name="link_btn_connect">Connect</string>
+    <string name="link_btn_scan">Scan</string>
+    <string name="link_btn_scanning">Scanning…</string>
+    <string name="link_btn_disconnect">Disconnect</string>
+    <string name="link_troubleshoot_title">Connection checklist</string>
+    <string name="link_troubleshoot_1">Confirm the Windows desktop app is running and allowed by Firewall</string>
+    <string name="link_troubleshoot_2">Keep your phone and PC on the same Wi-Fi network</string>
+    <string name="link_troubleshoot_3">Verify the IP address and port match the desktop console</string>
+    <string name="link_events_title">Live events</string>
+    <string name="link_events_empty">No events yet. Connect or scan to start.</string>
+    <string name="link_battery_title">Report battery to desktop</string>
+    <string name="link_battery_subtitle">Send current battery level and charging status now</string>
+    <string name="link_battery_btn">Send</string>
+
+    <!-- Link & Voice Events -->
+    <string name="event_mdns_timeout">No desktop found nearby. Make sure the Windows app is running on the same Wi-Fi.</string>
+    <string name="event_mdns_found">Found \"%1$s\" at %2$s:%3$d, connecting…</string>
+    <string name="event_mdns_error">Discovery error: %1$s</string>
+    <string name="event_mdns_scanning">Scanning local network for Windows desktop…</string>
+    <string name="event_enter_host_first">Enter a Windows IP first, or tap Scan to discover automatically.</string>
+    <string name="event_command_sent">Command sent: %1$s</string>
+    <string name="event_command_not_connected">Not connected — command not forwarded: %1$s</string>
+    <string name="event_battery_sent">Battery and charging status sent to desktop.</string>
+    <string name="event_battery_not_connected">Not connected — link your Windows desktop before reporting battery.</string>
+    <string name="event_wake_detected">Wake word detected: %1$s</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_general_title">General</string>
+    <string name="settings_autostart_title">Start pet on boot</string>
+    <string name="settings_autostart_subtitle">Automatically summon the floating pet after reboot (requires overlay permission)</string>
+    <string name="settings_clipboard_title">Receive desktop clipboard</string>
+    <string name="settings_clipboard_subtitle">Update your phone clipboard when the desktop sends copied text</string>
+    <string name="settings_autoconnect_title">Auto-reconnect on launch</string>
+    <string name="settings_autoconnect_subtitle">Reconnect to your last Windows desktop when opening the app</string>
+
+    <string name="settings_updates_title">Updates</string>
+    <string name="settings_channel_title">Update channel</string>
+    <string name="settings_channel_subtitle">Choose stable releases or early beta builds</string>
+    <string name="settings_channel_stable">Stable</string>
+    <string name="settings_channel_stable_desc">Recommended official releases</string>
+    <string name="settings_channel_beta">Beta</string>
+    <string name="settings_channel_beta_desc">Early previews with upcoming improvements</string>
+    <string name="settings_channel_sheet_title">Select update channel</string>
+    <string name="settings_btn_check_updates">Check updates</string>
+    <string name="settings_btn_checking">Checking…</string>
+    <string name="settings_btn_downloads_page">Downloads</string>
+    <string name="settings_btn_download_install">Install %1$s</string>
+    <string name="settings_btn_downloading">Downloading %1$d%%</string>
+    <string name="settings_release_notes_title">Release notes</string>
+    <string name="settings_release_notes_expand">Expand release notes</string>
+    <string name="settings_release_notes_collapse">Collapse release notes</string>
+
+    <string name="update_check_failed">Update check failed. Check your connection or try again later.</string>
+    <string name="update_new_version">Version %1$s is available</string>
+    <string name="update_up_to_date">Up to date (v%1$s)</string>
+    <string name="update_perm_needed">Allow \"Install unknown apps\" for PhantomShade first.</string>
+    <string name="update_downloading">Downloading %1$s… Installs over the current version.</string>
+    <string name="update_download_start_failed">Could not start download: %1$s</string>
+    <string name="update_download_failed">Download failed (code %1$d). Check your connection and try again.</string>
+    <string name="update_download_stalled">Download did not start. Check your connection and try again.</string>
+    <string name="update_download_cancelled">Update download cancelled.</string>
+    <string name="update_download_ready">Download complete. Tap Install in the system prompt to update.</string>
+    <string name="update_download_listener_failed">Could not monitor download: %1$s</string>
+
+    <string name="settings_experimental_title">Experimental (Coming Soon)</string>
+    <string name="settings_voice_pending_title">Offline voice wake (In progress)</string>
+    <string name="settings_voice_pending_subtitle">Wake-word detection is being integrated and will unlock here once ready</string>
+    <string name="settings_voice_coming_soon">Coming soon</string>
+    <string name="settings_voice_ready_title">Offline voice wake</string>
+    <string name="settings_voice_ready_subtitle">Listen locally for your custom wake word</string>
+
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_version">PhantomShade v%1$s</string>
+    <string name="settings_about_tagline">AI agent-aware desktop pet × offline voice wake hub</string>
+    <string name="settings_about_repo_title">GitHub Repository</string>
+    <string name="settings_about_repo_subtitle">Source code, releases, and issue tracker</string>
 </resources>
