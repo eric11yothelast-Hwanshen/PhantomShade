@@ -40,6 +40,8 @@ class CommandHandler:
         ws=None,
         on_download_model: Callable[[str], object] | None = None,
         cfg: dict | None = None,
+        macro_engine=None,
+        tts_engine=None,
     ) -> None:
         self.server = server  # StateServer: push_state / push_bubble
         self.ws = ws  # WsServer (set later; broadcasts bubble.notify / pet.state)
@@ -50,9 +52,21 @@ class CommandHandler:
         self.on_open_console: Callable[[], object] | None = None
         self.on_hide_pet: Callable[[], object] | None = None
         self.on_show_pet: Callable[[], object] | None = None
+        # v0.7.0 (Shell 3): Macro Studio, Alias Table, Voice History, and offline TTS.
+        self.macro_engine = macro_engine
+        self.tts_engine = tts_engine
+        self.record_history = True
+        self._last_matched_id: str = ""
         self._listening = False
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
+
+    def _get_macro_engine(self):
+        if self.macro_engine is None:
+            from .macro_engine import MacroEngine
+
+            self.macro_engine = MacroEngine(server=self.server)
+        return self.macro_engine
 
     # ── state machine ───────────────────────────────────────
     def set_state(self, state: str, message: str = "") -> None:
@@ -84,28 +98,76 @@ class CommandHandler:
 
     # ── command entry ───────────────────────────────────────
     def handle(self, text: str, source: str = "manual") -> str:
-        text = (text or "").strip()
-        if not text:
+        raw_text = (text or "").strip()
+        if not raw_text:
             return ""
         with self._lock:
             self._listening = False
             if self._timer:
                 self._timer.cancel()
-        self.set_state("processing", f"Running: {text}")
-        reply = self._dispatch(text)
-        # Return to idle BEFORE pushing the reply bubble. The frontend hides the
-        # bubble on an idle state push, so pushing the reply first made it flash
-        # for a single frame and vanish (second review round finding).
-        self.set_state("idle", "")
+
+        # #37: Alias normalization before dispatch (multi-to-one, case & Trad/Simp tolerant)
+        normalized = raw_text
+        try:
+            from .macro_engine import normalize_with_aliases
+
+            aliases = self._get_macro_engine().store.get_aliases()
+            normalized = normalize_with_aliases(raw_text, aliases)
+        except Exception:
+            log.debug("alias normalization skipped", exc_info=True)
+
+        self.set_state("processing", f"Running: {normalized}")
+        self._last_matched_id = ""
+        reply = ""
+        bubble_level = "info"
+        errored = False
+        try:
+            reply = self._dispatch(normalized)
+        except Exception as exc:  # noqa: BLE001
+            # #86: never leave the pet stuck in 'processing' when an intent raises
+            errored = True
+            bubble_level = "error"
+            reply = f"⚠ Command failed: {exc}"
+            log.exception("command dispatch failed (source=%s): %s", source, normalized)
+        finally:
+            # Return to idle BEFORE pushing the reply bubble. The frontend hides the
+            # bubble on an idle state push, so pushing the reply first made it flash
+            # for a single frame and vanish (second review round finding).
+            self.set_state("idle", "")
+
         if reply:
             try:
                 # push_bubble already forwards to the phone via
                 # StateServer.on_message -> ws.broadcast_message; the explicit
                 # ws.broadcast("bubble.notify") here duplicated every reply.
-                self.server.push_bubble(reply, "info", self._reply_ttl_ms())
+                self.server.push_bubble(reply, bubble_level, self._reply_ttl_ms())
             except Exception:
                 log.exception("reply bubble failed")
-        log.info("command handled (source=%s): %s -> %s", source, text, reply)
+
+        # #34: Optional offline TTS feedback (respects DND and voice.json toggles)
+        if reply and self.tts_engine is not None:
+            try:
+                from .tts_engine import EVENT_COMMAND_DONE, EVENT_ERROR
+
+                self.tts_engine.speak(reply, EVENT_ERROR if errored else EVENT_COMMAND_DONE)
+            except Exception:
+                log.debug("tts speak failed", exc_info=True)
+
+        # #37: Record to voice_history.jsonl (500-entry ring buffer)
+        if self.record_history:
+            try:
+                matched = self._last_matched_id or ("error" if errored else "builtin")
+                self._get_macro_engine().store.append_history(
+                    source=source,
+                    raw_text=raw_text,
+                    normalized_text=normalized,
+                    matched=matched,
+                    result=reply,
+                )
+            except Exception:
+                log.debug("voice history append failed", exc_info=True)
+
+        log.info("command handled (source=%s): %s -> %s", source, normalized, reply)
         return reply
 
     def _reply_ttl_ms(self) -> int:
@@ -394,7 +456,14 @@ class CommandHandler:
         if re.search(r"測試氣泡|测试气泡|test (?:bubble|notification)", low):
             return "✅ Test notification: if you can read this, bubbles are working!"
 
-        # TODO: offline ASR after wake (sherpa-onnx zipformer) -> richer intent matching
+        # #35: Custom Macro Studio (matched after all built-in intents, before unknown command)
+        engine = self._get_macro_engine()
+        macro = engine.match(text)
+        if macro is not None:
+            self._last_matched_id = f"macro:{macro.get('id', '')}"
+            return engine.execute(macro)
+
+        self._last_matched_id = "unknown"
         return (
             f'🤔 Unknown command: {text}\n'
             'Type "help" to see everything I can do.'
@@ -420,15 +489,12 @@ class CommandHandler:
             self.server.push_bubble("⚠ Update check failed (offline or GitHub rate limit), try later", "warn", 8000)
         elif result["isNewer"]:
             # Update notices are critical: they bypass DND (policy).
+            # #73: push_bubble already forwards via StateServer.on_message -> ws.broadcast_message;
+            # do not call ws.broadcast("bubble.notify") explicitly or phones receive duplicates.
             self.server.push_bubble(
                 f"🎉 New version {result['latest']} available!\n{result['url']}", "success", 15000,
                 bypass_dnd=True,
             )
-            if self.ws:
-                self.ws.broadcast(
-                    "bubble.notify",
-                    {"text": f"🎉 Desktop update available: {result['latest']}", "level": "success"},
-                )
         else:
             self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)
 

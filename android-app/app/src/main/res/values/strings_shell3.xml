@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shell 3: Offline Voice Models, ASR Mode, TTS & Synced Macros -->
+    <string name="s3_voice_models_entry_title">Voice Models &amp; TTS</string>
+    <string name="s3_voice_models_entry_subtitle">Manage offline KWS/ASR models, voice routing, and speech feedback</string>
+    <string name="s3_voice_models_sheet_title">Offline Voice &amp; Speech</string>
+    <string name="s3_voice_models_missing_hint">Download the KWS and ASR models below to enable offline wake words and spoken commands.</string>
+    <string name="s3_model_installed">Installed</string>
+    <string name="s3_model_not_installed">Not installed</string>
+    <string name="s3_model_sha_label">SHA-256: %1$s</string>
+    <string name="s3_model_btn_download">Download</string>
+    <string name="s3_model_btn_cancel">Cancel</string>
+    <string name="s3_model_btn_delete">Delete</string>
+    <string name="s3_model_downloading">Downloading %1$d%%</string>
+
+    <string name="s3_asr_mode_title">After Wake Word</string>
+    <string name="s3_asr_mode_forward">Forward to PC</string>
+    <string name="s3_asr_mode_local">Run on Phone</string>
+
+    <string name="s3_tts_title">Voice feedback (TTS)</string>
+    <string name="s3_tts_subtitle">Read command replies aloud (silenced during DND)</string>
+    <string name="s3_tts_dnd_title">Voice Do Not Disturb</string>
+    <string name="s3_tts_dnd_subtitle">Silence all spoken TTS feedback</string>
+
+    <string name="s3_macros_title">Quick Macros</string>
+    <string name="s3_macros_empty">No macros synced from desktop yet.</string>
+    <string name="s3_event_macro_triggered">Triggered macro: %1$s</string>
+    <string name="s3_event_macros_synced">Synced %1$d macros from desktop</string>
+    <string name="s3_event_asr_recognized">Recognized (%1$s): %2$s</string>
+</resources>

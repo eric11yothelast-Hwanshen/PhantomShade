@@ -38,7 +38,8 @@ def main() -> int:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("--model", default="zh-en", choices=sorted(MODELS),
-                        help="model language: zh-en=Chinese & English (recommended), zh=Chinese, en=English")
+                        help="model key: zh-en/zh/en (KWS), sensevoice-int8 (ASR), silero-vad (VAD)")
+    parser.add_argument("--asr", action="store_true", help="download both Silero VAD and SenseVoice-small int8 ASR")
     parser.add_argument("--dir", default=None, help="model directory (default: auto-detect)")
     parser.add_argument("--force", action="store_true", help="re-download (ignore installed version)")
     parser.add_argument("--list", action="store_true", help="only list available models and install status")
@@ -49,12 +50,14 @@ def main() -> int:
     if args.list:
         status = model_status(models_dir)
         print(f"Models directory: {models_dir}")
-        print(f"Installed: {'yes' if status['installed'] else 'no'}"
+        print(f"KWS installed: {'yes' if status['installed'] else 'no'}"
               f" (integrity check: {'passed' if status['verified'] else 'unverified/failed'})")
+        print(f"ASR installed: {'yes' if status.get('asrInstalled') else 'no'}"
+              f" | VAD: {'yes' if status.get('vadInstalled') else 'no'}")
         print()
         for key, info in MODELS.items():
-            mark = "<- default" if key == "zh-en" else ""
-            print(f"  {key:6s}  {info['name']}  [{info['lang']}] {mark}")
+            mark = "<- default KWS" if key == "zh-en" else ("<- default ASR" if key == "sensevoice-int8" else "")
+            print(f"  {key:16s}  {info['name']}  [{info['lang']}] {mark}")
         return 0
 
     def progress(done: int, total: int) -> None:
@@ -62,18 +65,31 @@ def main() -> int:
         print(f"\rDownloading {pct:3d}%  {done / 1048576:6.1f} / {total / 1048576:.1f} MB",
               end="", flush=True)
 
-    print(f"Model: {MODELS[args.model]['name']} ({MODELS[args.model]['lang']})")
-    print(f"Directory: {models_dir}")
-    try:
-        result = download_model(
-            args.model, models_dir=models_dir, on_progress=progress, force=args.force
-        )
-    except KeyboardInterrupt:
-        print("\nCancelled (the next run resumes automatically)")
-        return 130
-    except Exception as e:  # noqa: BLE001
-        print(f"\nDownload failed: {e}")
-        return 1
+    if args.asr:
+        from phantomshade.model_downloader import download_asr_bundle
+        print("Downloading Silero VAD + SenseVoice-small int8 ASR bundle...")
+        print(f"Directory: {models_dir}")
+        try:
+            result = download_asr_bundle(models_dir=models_dir, on_progress=progress, force=args.force)
+        except KeyboardInterrupt:
+            print("\nCancelled (the next run resumes automatically)")
+            return 130
+        except Exception as e:  # noqa: BLE001
+            print(f"\nDownload failed: {e}")
+            return 1
+    else:
+        print(f"Model: {MODELS[args.model]['name']} ({MODELS[args.model]['lang']})")
+        print(f"Directory: {models_dir}")
+        try:
+            result = download_model(
+                args.model, models_dir=models_dir, on_progress=progress, force=args.force
+            )
+        except KeyboardInterrupt:
+            print("\nCancelled (the next run resumes automatically)")
+            return 130
+        except Exception as e:  # noqa: BLE001
+            print(f"\nDownload failed: {e}")
+            return 1
 
     print("\n✅ Download complete and integrity check passed")
     for k, v in (result or {}).items():

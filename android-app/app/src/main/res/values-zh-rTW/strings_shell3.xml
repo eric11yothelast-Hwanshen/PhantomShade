@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shell 3: 離線語音模型、ASR 模式、TTS 與同步巨集 -->
+    <string name="s3_voice_models_entry_title">語音模型與語音回饋</string>
+    <string name="s3_voice_models_entry_subtitle">管理離線喚醒／辨識模型、指令執行模式與 TTS 朗讀</string>
+    <string name="s3_voice_models_sheet_title">離線語音與回饋設定</string>
+    <string name="s3_voice_models_missing_hint">請先下載下方 KWS 與 ASR 模型，即可離線喚醒並說出完整語音指令。</string>
+    <string name="s3_model_installed">已安裝</string>
+    <string name="s3_model_not_installed">未安裝</string>
+    <string name="s3_model_sha_label">SHA-256：%1$s</string>
+    <string name="s3_model_btn_download">下載</string>
+    <string name="s3_model_btn_cancel">取消</string>
+    <string name="s3_model_btn_delete">刪除</string>
+    <string name="s3_model_downloading">下載中 %1$d%%</string>
+
+    <string name="s3_asr_mode_title">語音辨識後執行方式</string>
+    <string name="s3_asr_mode_forward">轉發給電腦執行</string>
+    <string name="s3_asr_mode_local">手機本機執行</string>
+
+    <string name="s3_tts_title">離線語音回饋（TTS）</string>
+    <string name="s3_tts_subtitle">以系統語音朗讀指令結果（勿擾模式自動靜音）</string>
+    <string name="s3_tts_dnd_title">語音勿擾模式</string>
+    <string name="s3_tts_dnd_subtitle">開啟時暫停所有 TTS 語音朗讀</string>
+
+    <string name="s3_macros_title">快捷巨集</string>
+    <string name="s3_macros_empty">尚未從電腦同步任何巨集。</string>
+    <string name="s3_event_macro_triggered">已觸發巨集：%1$s</string>
+    <string name="s3_event_macros_synced">已從電腦同步 %1$d 筆巨集</string>
+    <string name="s3_event_asr_recognized">語音辨識（%1$s）：%2$s</string>
+</resources>
