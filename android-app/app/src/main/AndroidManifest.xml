@@ -9,16 +9,24 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 開機自啟精靈（幻訊 BootReceiver 同款） -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 懸浮精靈前哨服務（Android 8+ 開機自啟必需；Android 14+ 需宣告型別） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!--
       usesCleartextTraffic：targetSdk 28+ 預設封鎖明文流量，
       但區域網路跨端連線是 ws://192.168.x.x（Windows 端無 TLS），
       不開放會直接連不上（v0.1.0 實測問題）。
+      allowBackup=false + dataExtractionRules：本機設定不進雲端備份（幻訊同款隱私制度）。
     -->
     <application
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/Theme.PhantomShade">
 
         <activity
@@ -31,9 +39,24 @@
             </intent-filter>
         </activity>
 
-        <!-- 全局懸浮精靈服務（TYPE_APPLICATION_OVERLAY） -->
+        <!-- 全局懸浮精靈服務（TYPE_APPLICATION_OVERLAY；前哨服務以利開機自啟） -->
         <service
             android:name=".overlay.FloatingPetService"
-            android:exported="false" />
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="桌面寵物懸浮窗（使用者明確啟動的桌寵精靈）" />
+        </service>
+
+        <!-- 開機自啟精靈 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

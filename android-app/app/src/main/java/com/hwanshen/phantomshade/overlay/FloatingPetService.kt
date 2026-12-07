@@ -3,16 +3,25 @@
 //   - dx²+dy² < 81 視為點擊（非拖拽）
 //   - TYPE_APPLICATION_OVERLAY + FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL
 //   - 鬆手後 ValueAnimator 貼邊吸附 + 半透明化
+//
+// v0.2.0：改為前哨服務（Foreground Service，specialUse 型）。
+// 原因：BootReceiver 開機自啟在 Android 8+ 只允許背景啟動「前哨服務」，
+// 純 Service 會被系統拒絕（IllegalStateException）→ 開機自啟靜默失敗。
+// 前哨通知為 LOW 重要度、常駐不干擾（幻訊懸浮精靈同款做法）。
 package com.hwanshen.phantomshade.overlay
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
@@ -24,6 +33,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.NotificationCompat
 
 /** 指令匯流排：懸浮精靈輸入框 → MainActivity 註冊的處理器（WebSocket 轉發等）。 */
 object CommandBus {
@@ -43,6 +53,7 @@ class FloatingPetService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        ensureChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -51,8 +62,43 @@ class FloatingPetService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // 前哨服務：開機自啟（startForegroundService）要求 5 秒內必須 startForeground
+        try {
+            startForeground(NOTIF_ID, buildNotification())
+        } catch (t: Throwable) {
+            // Android 13+ 未授權通知等少見情境：服務仍可運作，通知不顯示
+        }
         if (petView == null) showPet()
         return START_NOT_STICKY
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID, "懸浮精靈", NotificationManager.IMPORTANCE_LOW
+                ).apply { setShowBadge(false) }
+            )
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("幻影懸浮精靈運行中")
+            .setContentText("幽靈在桌面上陪著你 👻（點通知回到主控台）")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true)
+            .setContentIntent(
+                android.app.PendingIntent.getActivity(
+                    this, 0,
+                    Intent(this, com.hwanshen.phantomshade.MainActivity::class.java),
+                    if (Build.VERSION.SDK_INT >= 23)
+                        android.app.PendingIntent.FLAG_IMMUTABLE
+                    else 0
+                )
+            )
+            .build()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -212,5 +258,10 @@ class FloatingPetService : Service() {
         }
         petView = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "phantomshade_pet"
+        private const val NOTIF_ID = 1000
     }
 }

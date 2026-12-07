@@ -1,14 +1,20 @@
 // 幻影 PhantomShade — 主控制台（Kotlin + Jetpack Compose）
 //
-// v0.1.1 修復：
-// - targetSdk 35 強制 edge-to-edge → enableEdgeToEdge + safeDrawing insets，
-//   內容不再被瀏海/系統列遮擋
-// - 介面重整為分區卡片（懸浮精靈 / 語音喚醒 / 跨端連結 / 關於與更新）
-// - mDNS 一鍵掃描：自動發現 Windows 端並填入 IP/Port、自動連線
-// - 連線狀態即時指示（已連線 / 連線中 / 已斷線），LinkClient 具指數退避重連
+// v0.2.0（幻訊搬運輪）：
+// - 新手教學 3 步引導卡（首次啟動顯示，SharedPreferences onboarded）
+// - 深淺主題切換（pref darkTheme，預設深色）
+// - 設定卡：開機自啟精靈 Switch（pref autostartEnabled → BootReceiver）、
+//   剪貼簿同步 Switch（linkClient.clipboardSyncEnabled，預設關閉）
+// - 事件歷史可清除；「回報電量」一鍵送 device.status
+// - 更新通道偏好持久化（pref updateChannel）
+//
+// v0.1.1 修復（保留）：
+// - enableEdgeToEdge + safeDrawing insets（不被瀏海遮擋）
+// - 分區卡片、mDNS 一鍵掃描自動連線、連線狀態指示燈、指數退避重連
 package com.hwanshen.phantomshade
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -41,9 +47,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,18 +83,52 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge() // targetSdk 35：內容畫到系統列下，需自行處理 insets
         setContent {
-            MaterialTheme {
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences("phantomshade", Context.MODE_PRIVATE) }
+            var darkTheme by remember { mutableStateOf(prefs.getBoolean("darkTheme", true)) }
+            MaterialTheme(
+                colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AppScreen()
+                    AppScreen(
+                        darkTheme = darkTheme,
+                        onToggleTheme = {
+                            darkTheme = !darkTheme
+                            prefs.edit().putBoolean("darkTheme", darkTheme).apply()
+                        },
+                    )
                 }
             }
         }
     }
 
     @Composable
-    private fun AppScreen() {
+    private fun AppScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         val context = LocalContext.current
         val mainHandler = remember { Handler(Looper.getMainLooper()) }
+        val prefs = remember { context.getSharedPreferences("phantomshade", Context.MODE_PRIVATE) }
+
+        // ── 新手教學（首次啟動）────────────────────────────
+        var showOnboarding by remember { mutableStateOf(!prefs.getBoolean("onboarded", false)) }
+        var onboardingStep by remember { mutableStateOf(0) }
+        if (showOnboarding) {
+            OnboardingCard(
+                step = onboardingStep,
+                onNext = {
+                    if (onboardingStep < 2) {
+                        onboardingStep++
+                    } else {
+                        prefs.edit().putBoolean("onboarded", true).apply()
+                        showOnboarding = false
+                    }
+                },
+                onSkip = {
+                    prefs.edit().putBoolean("onboarded", true).apply()
+                    showOnboarding = false
+                },
+            )
+            return
+        }
 
         var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
         var serviceRunning by remember { mutableStateOf(false) }
@@ -95,19 +138,22 @@ class MainActivity : ComponentActivity() {
         var connected by remember { mutableStateOf(false) }
         var connecting by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
-        var updateChannel by remember { mutableStateOf("stable") }
+        var updateChannel by remember { mutableStateOf(prefs.getString("updateChannel", "stable") ?: "stable") }
         var updateResult by remember { mutableStateOf<String?>(null) }
         var checkingUpdate by remember { mutableStateOf(false) }
+        var autostartEnabled by remember { mutableStateOf(prefs.getBoolean("autostartEnabled", false)) }
+        var clipboardSync by remember { mutableStateOf(prefs.getBoolean("clipboardSync", false)) }
         val linkEvents = remember { mutableStateListOf<String>() }
 
         val linkClient = remember {
             LinkClient(
+                context,
                 onEvent = { e -> linkEvents.add(0, e) },
                 onStateChange = { ok ->
                     connected = ok
                     if (ok) connecting = false
                 },
-            )
+            ).apply { clipboardSyncEnabled = clipboardSync }
         }
 
         // mDNS 掃描逾時（8 秒沒發現就停止並提示）
@@ -168,11 +214,21 @@ class MainActivity : ComponentActivity() {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("幻影 PhantomShade", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "AI Agent 狀態感知桌寵 × 離線語音喚醒中樞 · v${Version.APP_VERSION}",
-                style = MaterialTheme.typography.bodySmall
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("幻影 PhantomShade", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "AI Agent 狀態感知桌寵 × 離線語音喚醒中樞 · v${Version.APP_VERSION}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                OutlinedButton(onClick = onToggleTheme) {
+                    Text(if (darkTheme) "☀ 淺色" else "🌙 深色")
+                }
+            }
 
             // ── 懸浮精靈 ────────────────────────────────
             SectionCard("懸浮精靈") {
@@ -237,7 +293,6 @@ class MainActivity : ComponentActivity() {
 
             // ── 跨端連結 ────────────────────────────────
             SectionCard("連結 Windows 桌面端（WebSocket）") {
-                // 連線狀態指示燈
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         modifier = Modifier
@@ -300,8 +355,61 @@ class MainActivity : ComponentActivity() {
                     "提示：連不上時請確認 ① 電腦端已啟動且防火牆已允許 ② 同一 Wi-Fi ③ IP/Port 正確",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Text("最近事件：", style = MaterialTheme.typography.labelLarge)
-                linkEvents.take(5).forEach { e -> Text("· $e", style = MaterialTheme.typography.bodySmall) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("最近事件：", style = MaterialTheme.typography.labelLarge)
+                    OutlinedButton(onClick = { linkEvents.clear() }) { Text("清除") }
+                }
+                linkEvents.take(8).forEach { e -> Text("· $e", style = MaterialTheme.typography.bodySmall) }
+            }
+
+            // ── 設定 ────────────────────────────────────
+            SectionCard("設定") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("開機自動啟動懸浮精靈", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "重開機後自動召喚精靈（需懸浮窗權限）",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(checked = autostartEnabled, onCheckedChange = {
+                        autostartEnabled = it
+                        prefs.edit().putBoolean("autostartEnabled", it).apply()
+                    })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("接收電腦剪貼簿", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "電腦端「複製到手機」時寫入手機剪貼簿（預設關閉）",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(checked = clipboardSync, onCheckedChange = {
+                        clipboardSync = it
+                        linkClient.clipboardSyncEnabled = it
+                        prefs.edit().putBoolean("clipboardSync", it).apply()
+                    })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        if (linkClient.connected) {
+                            linkClient.sendDeviceStatus()
+                            linkEvents.add(0, "已回報電量與充電狀態給電腦端")
+                        } else {
+                            linkEvents.add(0, "未連線：請先連結 Windows 端再回報電量")
+                        }
+                    }) { Text("回報電量") }
+                }
             }
 
             // ── 關於與更新 ──────────────────────────────
@@ -310,6 +418,7 @@ class MainActivity : ComponentActivity() {
                 Text(Version.REPO_URL, style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = {
                     updateChannel = if (updateChannel == "stable") "beta" else "stable"
+                    prefs.edit().putString("updateChannel", updateChannel).apply()
                 }) {
                     Text(
                         if (updateChannel == "stable") "更新通道：穩定版（點擊切換）"
@@ -339,6 +448,49 @@ class MainActivity : ComponentActivity() {
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    // ── 新手教學 3 步引導卡（幻訊 FirstRunGuide 同款精神）──────────
+    @Composable
+    private fun OnboardingCard(step: Int, onNext: () -> Unit, onSkip: () -> Unit) {
+        val titles = listOf("歡迎使用幻影 👻", "在電腦上安裝桌寵", "把手機變成遙控器")
+        val bodies = listOf(
+            "幻影 = 電腦上的 AI 桌寵 + 手機上的遙控器。\n" +
+                "電腦端會即時反映你的 AI Agent 狀態（思考中/寫程式/等待確認），手機端可以遠端下指令、找手機、傳剪貼簿。",
+            "到 GitHub Releases 下載 Windows 版（PhantomShade.exe），安裝後雙擊開啟即可。\n" +
+                "手機與電腦連同一個 Wi-Fi，電腦防火牆第一次要按「允許」。",
+            "回到主畫面點「掃描」，手機會自動找到你的電腦並連線。\n" +
+                "之後可以開啟「懸浮精靈」在手機桌面養寵物、開啟「語音喚醒」用喊的。",
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "第 ${step + 1} / 3 步",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(titles[step], style = MaterialTheme.typography.headlineSmall)
+                    Text(bodies[step], style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onNext) {
+                            Text(if (step < 2) "下一步" else "開始使用 🎉")
+                        }
+                        OutlinedButton(onClick = onSkip) { Text("略過") }
+                    }
+                }
+            }
         }
     }
 

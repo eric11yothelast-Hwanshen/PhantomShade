@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  幻影 PhantomShade — 資料抽取規則（Android 12+）
+  allowBackup=false 的補充：明確排除雲端備份與裝置移轉，
+  避免本機設定（IP、連線紀錄）被備份到 Google 帳號（幻訊同款隱私制度）。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" />
+        <exclude domain="database" />
+        <exclude domain="file" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" />
+        <exclude domain="database" />
+        <exclude domain="file" />
+    </device-transfer>
+</data-extraction-rules>

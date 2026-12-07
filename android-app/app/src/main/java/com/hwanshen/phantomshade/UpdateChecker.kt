@@ -6,6 +6,7 @@
 // 原則：
 // - 無 token（匿名 60 次/小時足夠）；403/429 與離線一律靜默回 null
 // - 阻塞式：呼叫端須在背景執行緒呼叫（如 Thread { } 或 coroutine IO）
+// - notes：Release 更新內容（body），供關於卡片捲動顯示（幻訊 ReleaseNotesPreviewBox 同款）
 package com.hwanshen.phantomshade
 
 import okhttp3.OkHttpClient
@@ -16,7 +17,12 @@ import java.util.concurrent.TimeUnit
 
 object UpdateChecker {
 
-    data class UpdateInfo(val latest: String, val url: String, val isNewer: Boolean)
+    data class UpdateInfo(
+        val latest: String,
+        val url: String,
+        val isNewer: Boolean,
+        val notes: String,
+    )
 
     private val client = OkHttpClient.Builder()
         .callTimeout(10, TimeUnit.SECONDS)
@@ -61,6 +67,7 @@ object UpdateChecker {
                 latest = latest,
                 url = best.optString("html_url", Version.RELEASES_URL),
                 isNewer = semverKey(latest) > semverKey(Version.APP_VERSION),
+                notes = best.optString("body", "").take(4000),
             )
         } catch (t: Throwable) {
             null
