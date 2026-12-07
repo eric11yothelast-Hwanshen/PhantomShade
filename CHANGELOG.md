@@ -1,5 +1,167 @@
 # Changelog
 
+## v0.7.0 (2026-12-08)
+
+Five-shell parallel feature round (planned by Vibe, implemented by Antigravity): cross-device security (TLS/WSS + pairing + QR), a full pet customization engine, an offline voice closed loop (KWS + VAD + ASR + TTS) with Macro Studio, desktop experience & packaging with modular CI/CD governance, and Android engineering maturity (permissions hub, keep-alive, Room, widgets, E2E smoke tests). All 94 tracked items plus 22 newly-audited defects (#73–#94) landed; file-ownership discipline kept the five PRs conflict-free except three architect-resolved integrations (LinkClient three-way merge, SettingsScreen [S3] wiring, ext loader `__init__`).
+
+本輪為五殼平行功能輪（Vibe 規劃、Antigravity 實作）：跨端安全（TLS/WSS＋裝置配對＋QR）、桌寶完整自訂引擎、離線語音閉環（KWS＋VAD＋ASR＋TTS）與巨集工坊、桌面完整體驗與打包暨模組化 CI/CD 治理、Android 工程成熟度（權限中心、保活、Room、小工具、E2E 冒煙）。72 項功能缺口與 22 項實碼審計追加缺陷（#73–#94）全數落地。
+
+### Shell 1 — 跨端連線安全 / Cross-Device Security (#01–#13, #64, #66, #74–#77, #83, #84, #91, #94)
+
+### Security & Transport
+- **#01 Enforced WebSocket Token Auth**: `WsServer` now enforces per-device / pairing token validation during `hello` (`ws.authMode`: `"compatible"` grace migration → auto-switches to `"strict"` after pairing); invalid or missing tokens in `strict` mode receive `hello.ack {"ok": false, "error": "unauthorized"}` and are closed with code `4001`.
+- **#02 Unauthenticated Command Gate**: `WsServer` maintains `authenticated_clients` and rejects any command (`voice.command`, `url.open`, `clipboard.sync`, `approval.response`, `device.status`, `pet.state`, `findmyphone.ring`, `note.push`) received prior to a successful `hello`, returning an `error` envelope and recording a `rejected` audit entry.
+- **#03 Cross-Device TLS / WSS + TOFU Fingerprint Pinning**: Added `phantomshade/tls_cert.py` (RSA 2048 self-signed PEM under `%LOCALAPPDATA%/PhantomShade/tls/`, SHA-256 64-hex fingerprint logged at startup); `WsServer` serves `wss://`; Android `LinkClient` pins the server certificate SHA-256 via custom OkHttp `SSLSocketFactory` / `X509TrustManager` and surfaces explicit `FingerprintMismatchException` errors on mismatch.
+- **#04 / #94 Trusted Device Store & Token Separation**: Added `phantomshade/link_store.py` (`link_store.json`, atomic temp+`os.replace`) storing per-device tokens, TLS fingerprints, `lastSeen`, and permission bitmasks, completely separated from `config.json`'s HTTP hook token; supports one-click device revocation (force disconnect + reject reconnect) and pairing key rotation.
+
+### Pairing, Discovery & Diagnostics
+- **#05 Desktop QR Pairing & Ext Module**: Added `phantomshade/qr_gen.py`, `phantomshade/ext/link_ext.py` (`EXT_ID="pairing"`, `EXT_TITLE="PhantomShade Pairing"`, `EXT_WINDOW_URL="ui/pairing.html"`), and `ui/pairing.html` / `pairing.css` / `pairing.js` displaying the v1 pairing QR payload, one-click copy, firewall status, per-device permissions, and audit log viewer.
+- **#06 Android QR Scanner & Defensive Parser**: Added `link/QrPairingParser.kt` (sealed result, zero crash on malformed/invalid inputs), `link/QrScanActivity.kt` (Camera2 + ZXing bridge, dependencies declared in `android-app/app/deps_shell1.gradle`), and `Scan QR` / `Paste pairing code` actions in `LinkScreen.kt`.
+- **#07 / #77 mDNS Serial Resolution Queue**: Added `link/MdnsResolveQueue.kt` and upgraded `MdnsDiscovery.kt` to serialize legacy `resolveService()` calls (preventing `FAILURE_ALREADY_ACTIVE(3)`), use `registerServiceInfoCallback` on Android 14+ (API 34+), clean up on `onServiceLost`, and translate error codes into user-readable diagnostics.
+- **#08 Historical Host Fallback**: Added `link/FallbackConnector.kt` + `LinkSecurityStore.kt` to prioritize the most recently successful paired desktop host and probe candidates sequentially (2s timeout), showing clear multicast-blocked guidance when all fail.
+- **#09 Windows Firewall Helper**: Added `phantomshade/firewall_helper.py` checking `netsh advfirewall` rule `"PhantomShade Link"` for TCP 47826 & UDP 5353 with UAC one-click allow and manual command fallback.
+- **#10 Cross-Device Audit Log**: Added `phantomshade/audit_log.py` (500-entry ring-buffered `audit_log.jsonl`) recording all remote trigger paths with desktop filtering in `pairing.html` and recent-20 sent command history in Android `LinkScreen.kt`.
+- **#11 Live RTT & Disconnect Diagnostics**: Added `link.rtt` 5-second probes, color-coded RTT indicator (<50ms green / <150ms yellow / red), reconnect countdown seconds, and explicit disconnect reason labels in `LinkScreen.kt`.
+- **#12 Protocol Consistency Automation & #74 Drift Fix**: Added `command.ack`, `link.rtt`, and `error` across `shared-protocol/schema/message-v1.json`, `types/protocol.py`, `types/Protocol.kt`, and `LinkProtocol.kt`, plus `desktop-win/tests/test_protocol_consistency.py` scanning `ws_server.py` and `LinkClient.kt`.
+- **#13 Per-Device Permission Matrix**: Added 4 per-device switches (`allowUrlOpen`, `allowClipboardSync`, `allowVoiceCommand`, `allowApproval`) enforced in `WsServer`, editable in `pairing.html`, and displayed in Android `LinkScreen.kt`.
+
+### Audit Bug Fixes & Tests
+- **#64 Android JUnit Suite**: Added `ProtocolTest.kt`, `LinkQrParserTest.kt`, `LinkReconnectTest.kt`, `LinkMdnsQueueTest.kt`, and `LinkFallbackTest.kt`.
+- **#66 Desktop Security Tests**: Added `desktop-win/tests/test_shell1_link.py` and `desktop-win/tests/test_shell1_security.py` (zero side effects).
+- **#74–#77, #83, #84, #91, #94**: Fixed `command.ack` protocol drift & Android handling; added stable `deviceId` + token to `sendHello`; throttled `device.status` bubbles to >=5% battery delta or charging flip; fixed `ringAndVibrate` `AudioAttributes` + strong `Ringtone` reference; tightened `url.open` scheme check to `http://` / `https://`; separated URL format errors from exponential backoff reconnect; separated HTTP hook token from per-device WS tokens.
+
+
+### Shell 2 — 桌寵自訂引擎 / Pet Customization Engine (#14–#28, #66, #71, #79, #80, #82, #92)
+
+- **皮膚包引擎與外觀工坊 (#14, #15, #16, #17, #25)**：新增 `phantomshade/skin_engine.py`、`phantomshade/appearance.py`、`phantomshade/ext/pet_engine_ext.py` 與 `ui/skin_studio.html`，支援標準 `skin.json` 驗證與熱切換、`.zip`/資料夾一鍵匯入（驗證失敗不落地）、多格式圖像（PNG/WebP/SVG/GIF/APNG）與 `<canvas>` Sprite Sheet 分幀動畫、Live2D 介面佔位、11 狀態素材映射與 `idle` 回退，以及自訂音效包（獨立音量/靜音、缺檔靜默跳過）。
+  Added `skin_engine.py`, `appearance.py`, `ext/pet_engine_ext.py`, and `ui/skin_studio.html` for validated hot-swappable skin packs, safe `.zip`/folder import, multi-format image & `<canvas>` sprite sheet animation, Live2D hook placeholder, 11-state mapping with `idle` fallback, and custom sound packs.
+- **無段縮放、視覺微調與邊界避讓 (#18, #19, #20, #82)**：支援 50%–250% 無段縮放滑桿（並於 `pet_engine_ext` 夾限 `petScale` 至 `0.5–2.5`）、水平翻轉、待機/懸停透明度、外發光色、滑鼠穿透模式（`WS_EX_TRANSPARENT` 冪等切換 + `Alt`/`Ctrl`/`Shift` 暫時解鎖與徽章）、氣泡/選單貼邊智慧方向展開，以及動態 `Tools` 子選單（`api.list_ext_windows()`）。
+  Added continuous 50%–250% scale slider with `[0.5, 2.5]` clamping (#82), flipH, idle/hover opacity, glow color, click-through mode with modifier-key temporary unlock, smart screen-edge popup avoidance, and dynamic `Tools` submenu.
+- **自主行為、物理互動與專注陪伴 (#21, #22, #23, #24)**：新增 `phantomshade/pet_behavior.py` 實作工作列自主漫步（全螢幕/隱藏/滑鼠靠近 <80px 自動暫停）、前景視窗頂部停靠（最小化/全螢幕回落工作列）、拖曳釋放物理模式（停留/貼邊/重力落回與彈跳）、滑鼠撫摸彩蛋、久置打瞌睡（`GetLastInputInfo`）與尊重 DND 的番茄鐘提醒。
+  Added `pet_behavior.py` for autonomous taskbar patrol, foreground window sitting, stay/edge/gravity drop physics, petting easter-egg reactions, idle sleep monitoring, and DND-respecting Pomodoro reminders.
+- **Android 懸浮精靈升級與缺陷修復 (#26, #27, #28, #79, #80, #92)**：重構 `FloatingPetService.kt` 與 `PetScreen.kt`，支援相簿 PNG/GIF 頭像匯入至 `filesDir` 與圓形/圓角/原比例透明裁切（無圖回退 👽）、50%–200% 無段大小與貼邊半透明/露出比例即時套用（#92）、單擊展開環形快捷選單取代 Toast 轟炸（#79）、`START_STICKY` 服務自動恢復（#80），以及透過既有 `state.sync` 同步桌面狀態徽章與皮膚名稱（#28）。
+  Upgraded `FloatingPetService.kt` and `PetScreen.kt` with custom PNG/GIF avatars + shape clipping, live-applied scale/opacity/edge-peek settings (#92), single-tap radial quick menu replacing Toast spam (#79), `START_STICKY` recovery (#80), and synced desktop state badge / skin name (#28).
+- **測試與文件 (#66, #71)**：新增 `desktop-win/tests/test_shell2_skins.py`（涵蓋皮膚包驗證、匯入完整性、物理/行為純邏輯、`pet.js` Node 單元測試與 `pet.css` WCAG AA ≥ 4.5:1 對比度斷言）與 `docs/SKIN_PACK_GUIDE.md`。
+  Added `test_shell2_skins.py` (including skin integrity, Node-executed JS checks, and `pet.css` WCAG AA >= 4.5:1 contrast assertions) and `docs/SKIN_PACK_GUIDE.md`.
+
+
+### Shell 3 — 離線語音閉環與巨集工坊 / Voice Loop & Macro Studio (#29–#38, #64, #73, #85, #86, #89, #90, #93)
+
+### 新增功能 / Added
+- **#29 桌面端離線 VAD + ASR 語音閉環**：新增 `phantomshade/asr_engine.py`，喚醒詞命中後在同一 `sounddevice.InputStream` 自動啟動 Silero VAD（threshold=0.5、min_silence=0.5s、min_speech=0.25s、max_speech=12s）與離線 SenseVoice-small int8（或 Zipformer）辨識，辨識結果自動送入 `CommandHandler.handle(text, "asr")`；未安裝 ASR 模型時優雅降級並彈出一鍵下載審批氣泡。
+  **#29 Desktop Offline VAD + ASR Closed Loop**: Added `phantomshade/asr_engine.py` reusing the active `sounddevice.InputStream` after wake-word detection for Silero VAD segmentation and offline SenseVoice-small int8 / Zipformer transcription routed into `CommandHandler.handle(text, "asr")`, with graceful degradation and one-click download approval when ASR models are absent.
+- **#30 麥克風裝置選擇器與即時音量條（VU Meter）**：`voice_wake.py` 支援 `deviceIndex` 選取、`list_input_devices()` 與 100ms RMS/dB 即時音量回報；`ui/voice_studio.html` 提供裝置下拉選單、即時分貝條與 `keywordsThreshold`（0.1–0.6）即時熱重載滑桿。
+  **#30 Microphone Selector & Live VU Meter**: Added `deviceIndex` selection, `list_input_devices()`, and 100ms RMS/dB metering in `voice_wake.py`, exposed in `ui/voice_studio.html` alongside a live `keywordsThreshold` (0.1–0.6) hot-reload slider.
+- **#31 桌面視覺化喚醒詞編輯器**：新增 `phantomshade/keywords_editor.py` 與 `ui/voice_studio.html` 喚醒詞表格介面，支援觸發詞自動轉拼音聲母韻母（不認識字元顯示手工範例提示）、權重分數、停用/刪除、無損 round-trip 寫回 `keywords.txt` 與儲存後熱重載。
+  **#31 Visual Wake-Word Editor**: Added `phantomshade/keywords_editor.py` and table UI in `ui/voice_studio.html` with auto pinyin initial/final conversion, boost weights, lossless `keywords.txt` round-trip, and hot-reload on save.
+- **#32 Android 端 sherpa-onnx AAR / JNI 整合**：新增 `android-app/app/deps_shell3.gradle` 鎖定官方 `sherpa-onnx-2.0.3.aar`（GitHub Releases + SHA-256 校驗），使 `VoiceWakeManager.nativeAvailable` 可正式啟用並保留無庫優雅降級。
+  **#32 Android sherpa-onnx AAR / JNI Integration**: Added `android-app/app/deps_shell3.gradle` pinning official `sherpa-onnx-2.0.3.aar` (GitHub Releases with SHA-256 verification) so `VoiceWakeManager.nativeAvailable` enables cleanly while keeping graceful degradation.
+- **#33 Android 模型下載器與離線 KWS + ASR**：新增 `voice/ModelDownloader.kt`（HTTP Range 斷點續傳、SHA-256 校驗、進度/取消、安裝至 `filesDir/models/`）、`onnx/OfflineRecognizer.kt` 與 `ui/screens/VoiceModelsSheet.kt`（經 `SettingsScreen.kt` 單行 `VoiceModelsEntry(state) // [S3]` 接入），`VoiceWakeManager` 改由 `filesDir` 載入模型並支援「轉發給電腦執行」或「手機本機執行」。
+  **#33 Android Model Downloader & Offline KWS + ASR**: Added `voice/ModelDownloader.kt` (HTTP Range resume, SHA-256 verify, progress/cancel, `filesDir/models/`), `onnx/OfflineRecognizer.kt`, and `ui/screens/VoiceModelsSheet.kt` (integrated via `VoiceModelsEntry(state) // [S3]`), updating `VoiceWakeManager` to load from `filesDir` with Local vs Forward-to-PC ASR modes.
+- **#34 雙端離線語音回饋（TTS）**：桌面端新增 `phantomshade/tts_engine.py`（WinRT SpeechSynthesizer → pyttsx3 → 靜默三層降級，`voice.json` 獨立管理開關/音量/觸發時機）；Android 端新增 `tts/TtsSpeaker.kt`（系統 `TextToSpeech`）；雙端均遵守勿擾（DND）模式。
+  **#34 Cross-Platform Offline TTS**: Added desktop `phantomshade/tts_engine.py` (WinRT → pyttsx3 → silent fallback, configured in `voice.json`) and Android `tts/TtsSpeaker.kt` (system `TextToSpeech`), both honoring DND.
+- **#35 視覺化自訂指令與巨集工坊（Macro Studio）**：新增 `phantomshade/macro_engine.py` 與 `%LOCALAPPDATA%\PhantomShade\macros.json`，支援 `launch_exe`（限絕對路徑）、`open_url`、`send_hotkey`、`webhook` 與須經審批氣泡核准的 `run_powershell` / `run_python`，於內建意圖之後、未知指令之前匹配。
+  **#35 Visual Macro Studio**: Added `phantomshade/macro_engine.py` and `macros.json` supporting `launch_exe` (absolute path guard), `open_url`, `send_hotkey`, `webhook`, and approval-gated `run_powershell` / `run_python`, matched after built-in intents and before unknown fallback.
+- **#36 巨集跨端同步與手機一鍵觸發**：桌面端變更巨集時廣播 `macros.sync`（`{"macros":[{"id","label","trigger"}]}`）；Android 端 `LinkClient` 解析並提供 `MacroQuickBar` 一鍵發送 `voice.command`。
+  **#36 Cross-Device Macro Sync & One-Tap Trigger**: Desktop broadcasts `macros.sync`; Android `LinkClient` parses it and exposes `MacroQuickBar` to trigger macros via `voice.command`.
+- **#37 語音指令歷史與辨識糾錯別名表**：新增 `%LOCALAPPDATA%\PhantomShade\voice_history.jsonl`（500 筆環形緩衝）與雙端別名正規化（多對一、大小寫與繁簡容錯），`voice_studio.html` 提供歷史列表與「一鍵加入別名」按鈕。
+  **#37 Voice Command History & Alias Correction**: Added 500-entry ring buffer `voice_history.jsonl` and cross-platform alias normalization (multi-to-one, case-insensitive, Trad/Simp tolerant) with one-click "Add Alias" in `voice_studio.html`.
+- **#64 Android JUnit 單元測試**：新增 `MacroSyncAndAliasTest.kt` 與 `VoiceModelDownloaderAndStateTest.kt`，涵蓋 `macros.sync` 解析、別名正規化、`ModelDownloader` 斷點續傳/SHA-256 驗證與狀態邏輯。
+  **#64 Android JUnit Tests**: Added `MacroSyncAndAliasTest.kt` and `VoiceModelDownloaderAndStateTest.kt` covering `macros.sync` parsing, alias normalization, `ModelDownloader` resume/SHA-256 verification, and state invariants.
+
+### 修復 / Fixed
+- **#38 / #78 Android 前景服務狀態同步**：`AppStateHolder.startFloatingPet` 改用 `ContextCompat.startForegroundService` 並透過 `ActivityManager` 查詢同步 `serviceRunning`。
+  **#38 / #78 Android Foreground Service State Sync**: `AppStateHolder.startFloatingPet` now uses `ContextCompat.startForegroundService` and synchronizes `serviceRunning` from running services.
+- **#73 修正更新通知重複廣播**：移除 `commands.py::_check_update_async` 重複的 `ws.broadcast("bubble.notify")`。
+  **#73 Fix Duplicate Update Broadcast**: Removed duplicate explicit `ws.broadcast("bubble.notify")` in `commands.py::_check_update_async`.
+- **#85 修正 VoiceController.stop() 競態**：`stop()` 等待背景執行緒結束（`join(timeout=2.0)`）避免立即重啟雙開 PortAudio InputStream。
+  **#85 Fix VoiceController.stop() Race**: `stop()` now joins the worker thread (`timeout=2.0s`) to prevent PortAudio double-open on immediate restart.
+- **#86 修正 CommandHandler.handle() 例外卡住 processing**：為 `_dispatch` 加上 `try/except/finally`，確保異常時回覆錯誤氣泡並回到 `idle`。
+  **#86 Fix CommandHandler.handle() Stuck Processing**: Wrapped `_dispatch` in `try/except/finally` so exceptions always push an error bubble and return to `idle`.
+- **#89 / #90 / #93 Android 生命週期與事件上限**：`linkEvents` 上限 200 筆；`LinkClient` 與 `CommandBus.handler` 移至 app-scope `AppSessionRuntime`，旋轉不重建連線、退背景不清空 `CommandBus.handler`。
+  **#89 / #90 / #93 Android Lifecycle & Event Cap**: Capped `linkEvents` at 200; moved `LinkClient` and `CommandBus.handler` into app-scoped `AppSessionRuntime` so rotation does not recreate the socket and `dispose()` does not null `CommandBus.handler`.
+
+
+### Shell 4 — 桌面體驗、打包與工程治理 / Desktop Experience, Packaging & Governance (#39–#50, #66–#69, #71, #72, #81)
+
+## 新增功能 / Added
+
+- **#39 原生啟動畫面（Splash Screen）**：新增 `desktop-win/phantomshade/splash_window.py`（純 ctypes Win32 GDI 品牌幽靈啟動卡），於 `webview.start()` 之前即刻顯示並於桌寵視窗 `shown` 事件淡出銷毀，消除 PyInstaller 冷啟動空白期；可在控制台開關。
+- **#40 應用程式與多狀態系統匣圖示**：新增 `desktop-win/scripts/make_icons.py` 與多尺寸 `desktop-win/assets/icon.ico`（16–256 px），更新 `desktop-win/build.spec` 打包圖示與資源；系統匣圖示支援依狀態換色（正常＝紫、聆聽＝青、斷線＝灰、勿擾＝紅、有更新＝綠點角標）。
+- **#41 正式 Windows 安裝程式（Inno Setup）**：新增 `desktop-win/packaging/PhantomShade.iss`（per-user `PrivilegesRequired=lowest`、開始功能表捷徑、HKCU Run 開機自啟選項、固定 GUID 無感覆蓋升級、解除安裝可選清理使用者資料）。
+- **#42 持久化桌面通知中心**：`state_server.py` 通知歷史由記憶體清單升級為 SQLite WAL（`%LOCALAPPDATA%\PhantomShade\history.db`，保留 1000 筆、啟動自動清理 90 天前），支援關鍵字搜尋、來源過濾（`agent-hook` / `voice` / `phone` / `system`）與一鍵 JSON 匯出。
+- **#43 全域快捷鍵與獨立快速指令面板（Command Palette）**：新增 `phantomshade/hotkey_manager.py`（ctypes `RegisterHotKey`，預設 `Alt+Space`，衝突記 log 並氣泡提示）與獨立視窗 `ui/palette.html` / `ui/palette.js`，模糊搜尋內建指令、巨集（可選 `macro_engine`）與擴充工具視窗。
+- **#44 迷你控制列與擴充系統匣選單**：新增懸浮控制列 `ui/mini_dock.html`，並擴充系統匣選單（靜音麥克風、可選滑鼠穿透、勿擾、顯示／隱藏、中斷手機連線、指令面板、迷你控制列與動態 Tools 子選單）。
+- **#45 桌面端多語系架構（i18n）**：新增 `phantomshade/i18n.py` 與 `ui/locales/console.{en,zh-TW}.json`，支援英文／繁體中文即時切換與英文 fallback（不外洩裸 key）。
+- **#46 控制台主題與強調色系統**：`ui/console.css` 全面 CSS 變數化，支援深色／淺色／跟隨系統三模式、自訂強調色與毛玻璃卡片，淺色模式文字對比度全數 ≥ 4.5:1（WCAG AA）。
+- **#47 系統診斷面板與脫敏診斷 ZIP 匯出**：擴充 `api.get_diagnostics()` / `get_diagnostics_json()`（Python、WebView2、47825/47826 埠號佔用、防火牆、麥克風數、模型 SHA-256、TLS 指紋），新增 `export_diagnostics_zip()` 自動遮罩 Token 與敏感指紋。
+- **#48 AI Agent Hooks 一鍵安裝精靈**：新增 `phantomshade/hooks_wizard.py` 與控制台設定區塊，自動偵測 OpenCode / Claude Code / Antigravity 設定路徑，寫入前完整預覽並備份 `.bak`，附「模擬 Coding / Error 狀態測試」按鈕。
+- **#49 多螢幕熱插拔動態重定位保護**：新增 `phantomshade/display_guard.py`（`WM_DISPLAYCHANGE` + 2 秒 `virtual_screen` 輪詢兜底），螢幕拔除或解析度變更時自動將超出可視區的桌寵拉回主螢幕安全邊界。
+- **#50 自我更新對話框增強**：`updater.py` 放寬更新日誌截斷至 12000 字元，`self_update.py` 暴露 `sha256Verified` 狀態，控制台以防 XSS 的最小 Markdown 渲染顯示更新日誌、安裝檔大小與 SHA-256 校驗徽章。
+- **桌面擴充載入器（Ext Loader）**：新增 `phantomshade/ext/__init__.py`（`pkgutil` 掃描 `*_ext.py`、隔離匯入失敗），`api.py` 提供 `list_ext_windows()` / `open_ext_window(ext_id)`，系統匣與控制台 Tools 區動態列出所有擴充視窗。
+
+## 修復 / Fixed
+
+- **#81 `main.py` 全螢幕偵測與執行緒關閉硬化**：`fullscreen_watcher` 加入 `threading.Event` 退出旗標（`quit_all` 與 `finally` 時 set），改用 `display_guard.is_fullscreen_on_monitor(hwnd)` 以 `MonitorFromWindow` 比對前景視窗所屬監視器尺寸。
+
+## 工程治理與 CI/CD / Governance & CI
+
+- **#66 測試套件重構與對比度測試**：重構 `desktop-win/tests/test_logic.py` 為 `unittest` 可發現套件（完整保留所有既有斷言與輸出格式，共 127 checks），並新增 `desktop-win/tests/test_shell4_console.py`（涵蓋 SQLite、診斷脫敏、Palette 搜尋、i18n、多螢幕重定位、Markdown XSS、Hooks 精靈、Ext Loader 與 `console.css` WCAG 對比度斷言）。
+- **#67 模組化 GitHub Actions 工作流**：拆分原單一 `build.yml` 為 `build.yml`（glob 執行 `test_*.py` + Android `:app:testDebugUnitTest`）、`release.yml`（保留 `prerelease/v*` 與 `release/v*` 雙階段發佈、`context.sha` 打 tag、`check_versions.py` 驗證、選配 keystore 簽章、`SHA256SUMS.txt`）與 `security.yml`（每週排程 + PR：gitleaks、`pip-audit`、Gradle dependency submission）。
+- **#68 CI 整合 Windows Inno Setup 安裝包**：`release.yml` 以檔案存在守衛編譯 `desktop-win/packaging/PhantomShade.iss`，同版產出 `PhantomShade-Setup-vX.Y.Z.exe` 與 `PhantomShade-Portable-vX.Y.Z.exe` 並雙雙寫入 `SHA256SUMS.txt`。
+- **#69 / #71 / #72 治理文件與開發環境**：新增 `AGENTS.md`、`README.zh-TW.md`、`CONTRIBUTING.md`、`scripts/check_versions.py` 與 `.devcontainer/devcontainer.json`。
+
+
+### Shell 5 — Android 工程成熟度 / Android Engineering Maturity (#51–#63, #65, #70, #87, #88)
+
+## 繁體中文（台灣）
+
+### 新增（Added）
+- **#51 集中式權限中心（`PermissionHubActivity`）**：一站式檢測懸浮視窗、麥克風、通知、忽略電池最佳化、安裝未知來源與單 App 語言，提供一鍵跳轉系統設定（皆附 `package:` URI）與小米 MIUI/HyperOS 背景彈出及自啟動文字引導。
+- **#52 主頁系統健康橫幅（`SystemHealthBanner`）**：於主頁頂部自動檢測懸浮權限、離線語音模型狀態（經 prefs/檔案檢查）、電池最佳化與通知權限，全部健康時自動隱藏，異常時可一鍵前往權限中心或於本次 session 暫時收合。
+- **#53 多層背景保活與看門狗（`service/`）**：新增 15 分鐘 `HeartbeatWorker`（WorkManager）、10 分鐘 `WatchdogReceiver`（`MY_PACKAGE_REPLACED` + `AlarmManager`）與螢幕喚醒 `ScreenStateReceiver`，嚴格尊重使用者開關並保持 `BootReceiver` 不回歸。
+- **#54 Room 本地資料庫（`data/`）**：導入 `AppDatabase`（`exportSchema=true`）與 `LinkCommand`、`VoiceHistory`、`PushedItem`、`PendingCommand` 四張表、DAO、`ShadeRepository` 介面契約與 `DbMaintenance`（90 天清理、JSON 匯出、WAL checkpoint + VACUUM）。
+- **#55 Android Keystore 加密儲存層（`security/SecureStore.kt`）**：以 `EncryptedSharedPreferences`（`AES256_GCM` MasterKey）加密保存配對 Bearer Token、TLS 憑證指紋與 `deviceId`，內建明文自動遷移清除與 Keystore 損毀自癒（`resetCorruptedStore`）。
+- **#56 自適應應用程式圖示與通知列小圖示**：補齊向量前景 `ic_launcher_foreground.xml`、品牌底色 `#121722`、`mipmap-anydpi-v26/ic_launcher(_round).xml` 與白色單色通知圖示 `ic_stat_shade.xml`。
+- **#57 深淺色資源與 Android 12+ 動態取色**：補齊 `values/colors.xml`、`values-night/colors.xml`、`values-v31/dimens.xml`；支援三態主題（跟隨系統／淺色／深色）與 Android 12+ Material You 動態取色開關。
+- **#58 Android 13+ 單一 App 語言設定**：新增 `res/xml/locales_config.xml`、`AppLocaleHelper` 與設定頁語言切換（跟隨系統／English／繁體中文），雙語字串完整對齊。
+- **#59 頁面轉場動畫與骨架屏載入狀態**：集中動畫常數於 `ShadeMotion`，`AppRoot` 分頁切換改用 spring 曲線，並新增 draw-phase shimmer 骨架屏 `Skeleton.kt`（mDNS 掃描與語音模型初始化載入態）。
+- **#60 設定頁結構化目錄與即時搜尋**：新增 `SettingsCatalog` 並重構 `SettingsScreen`，整合 6 大分類（外觀／連線／語音／保活／更新／關於）與頂部即時搜尋列。
+- **#61 主畫面桌面小工具（`widget/`）**：新增三款桌面小工具（懸浮桌寵切換、語音指令觸發、桌面連線狀態＋最近 2 個巨集快捷按鈕）與 `WidgetUpdater` 統一防抖／定時刷新。
+- **#62 標準 Gradle Wrapper 與依賴管理優化**：補齊 Gradle 8.11.1 Wrapper（相容 AGP 8.7.3）並優化 `gradle.properties`；於 `app/build.gradle` 接線 `deps_shell1/2/3.gradle` 依賴收集迴圈。
+- **#63 ProGuard / R8 規則與正式簽章配置**：開啟 release `minifyEnabled` + `shrinkResources`，補齊 sherpa-onnx JNI / Room / Security Crypto / OkHttp / WorkManager 混淆規則，並支援環境變數驅動正式簽章（未設定時 fallback debug key 並記錄提示）。
+- **#65 Android Compose UI / E2E Smoke Tests**：新增 `androidTest/.../e2e/` 測試套件（`TestSupport`、`AppNavigationSmokeTest`、`PermissionHubSmokeTest`、`SettingsPersistenceSmokeTest`、`LinkScreenSmokeTest`）。
+- **#70 隱私權與安全政策文件**：新增中英雙語 `PRIVACY.md`、`SECURITY.md`、`DISCLAIMER.md`。
+
+### 修復（Fixed）
+- **#87 更新下載網域白名單**：`UpdateChecker` 與 `UpdateInstaller` 對 `apkUrl` / `sha256Url` 強制檢查 GitHub 官方 HTTPS 網域白名單（`github.com`、`githubusercontent.com`、`githubassets.com`、`github-releases.com`），不符即拒絕下載。
+- **#88 通知權限請求分流**：`MainActivity` 對 `POST_NOTIFICATIONS` 導入 `shouldShowRequestPermissionRationale` 分流，永久拒絕後不再重複彈窗，改由健康橫幅與權限中心引導。
+
+---
+
+## English
+
+### Added
+- **#51 Centralized Permission Hub (`PermissionHubActivity`)**: One-stop status inspection and package-URI system settings deep-links for Overlay, Microphone, Notifications, Battery Optimization, Unknown App Sources, and Per-App Language, plus MIUI/HyperOS Autostart & Background Pop-up guidance.
+- **#52 Home System Health Banner (`SystemHealthBanner`)**: Automatically surfaces revoked overlay permission, missing offline voice models (via prefs/files check), battery restrictions, and denied notifications below TopAppBar; auto-hides when healthy and supports session dismiss.
+- **#53 Multi-Layer Keep-Alive & Watchdog (`service/`)**: Added 15-min `HeartbeatWorker` (WorkManager), 10-min `WatchdogReceiver` (`MY_PACKAGE_REPLACED` + `AlarmManager`), and debounced `ScreenStateReceiver`, strictly honoring user opt-in while preserving `BootReceiver` behavior.
+- **#54 Room Local Database (`data/`)**: Added `AppDatabase` (`exportSchema=true`) with `LinkCommand`, `VoiceHistory`, `PushedItem`, and `PendingCommand` tables, DAOs, `ShadeRepository` contract, and `DbMaintenance` (90-day pruning, JSON export, safe WAL checkpoint + VACUUM).
+- **#55 Android Keystore Encrypted Store (`security/SecureStore.kt`)**: Encrypted storage for pairing Bearer token, TLS certificate fingerprint, and `deviceId` via `EncryptedSharedPreferences` (`AES256_GCM`), with automatic plaintext migration/wiping and Keystore corruption recovery (`resetCorruptedStore`).
+- **#56 Adaptive App Icons & Status Icon**: Added vector ghost foreground, `#121722` brand background, `mipmap-anydpi-v26/ic_launcher(_round).xml`, and monochrome white `ic_stat_shade.xml`.
+- **#57 Night Resources & Android 12+ Dynamic Color**: Added `values/colors.xml`, `values-night/colors.xml`, `values-v31/dimens.xml`, tri-state theme mode (`system`/`light`/`dark`), and Android 12+ Material You dynamic color toggle.
+- **#58 Android 13+ Per-App Language**: Added `res/xml/locales_config.xml`, `AppLocaleHelper`, and in-app language picker (`System`/`English`/`繁體中文`) with full bilingual string coverage.
+- **#59 Motion Specs & Shimmer Skeletons**: Centralized spring/decay curves in `ShadeMotion`, switched `AppRoot` tab transitions to spring physics, and added draw-phase shimmer skeletons (`Skeleton.kt`) for mDNS scanning and voice model initialization.
+- **#60 Structured Settings Catalog & Search**: Added `SettingsCatalog` and refactored `SettingsScreen` into 6 categories (Appearance / Link / Voice / Keep-alive / Updates / About) with real-time search.
+- **#61 Home Screen App Widgets (`widget/`)**: Added 3 home-screen widgets (Floating Pet toggle, Voice Command trigger, Desktop Link status + 2 recent macro shortcuts) coordinated by `WidgetUpdater`.
+- **#62 Standard Gradle Wrapper & Build Optimization**: Added Gradle 8.11.1 wrapper (AGP 8.7.3 compatible), optimized `gradle.properties`, and wired the `deps_shell1/2/3.gradle` collector loop in `app/build.gradle`.
+- **#63 ProGuard / R8 Hardening & Release Signing**: Enabled release `minifyEnabled` + `shrinkResources`, expanded R8 rules for sherpa-onnx JNI / Room / Security Crypto / OkHttp / WorkManager, and added env-var-driven release signing with debug-key fallback.
+- **#65 Android Compose UI / E2E Smoke Tests**: Added `androidTest/.../e2e/` smoke test suite (`TestSupport`, `AppNavigationSmokeTest`, `PermissionHubSmokeTest`, `SettingsPersistenceSmokeTest`, `LinkScreenSmokeTest`).
+- **#70 Privacy & Security Policies**: Added bilingual `PRIVACY.md`, `SECURITY.md`, and `DISCLAIMER.md`.
+
+### Fixed
+- **#87 Update Download Domain Allowlist**: Enforced GitHub HTTPS host allowlist (`github.com`, `githubusercontent.com`, `githubassets.com`, `github-releases.com`) in `UpdateChecker` and `UpdateInstaller` for both `apkUrl` and `sha256Url`.
+- **#88 Notification Permission Rationale Branching**: Added `shouldShowRequestPermissionRationale` handling in `MainActivity` so permanently denied `POST_NOTIFICATIONS` stops auto-prompting and defers to PermissionHub.
+
 ## v0.6.0 (2026-12-07)
 
 Android UI/UX overhaul round. The Android console was rebuilt from a single 712-line `MainActivity.kt` into a tabbed, token-based design system with full English / Traditional Chinese localization. Zero business logic changed: every WebSocket / mDNS / overlay / update / clipboard / battery flow, lifecycle hook and SharedPreferences key survives exactly as in v0.5.0. The Windows desktop app is unchanged in this round (a matching console reskin is planned separately).
