@@ -125,7 +125,71 @@ def main() -> int:
     check("notepad reply (or Windows-only)", ("Notepad" in r) or ("Windows" in r))
 
     r = h._dispatch("some random sentence")
-    check("unknown command echo", "Received" in r)
+    check("unknown command suggests help", "help" in r and "Unknown command" in r)
+
+    print("== v0.4.0 command intents ==")
+    r = h._dispatch("update now")
+    check("self-update acknowledges", "update" in r.lower())
+    r = h._dispatch("test bubble")
+    check("test bubble reply", "Test notification" in r)
+    r = h._dispatch("what time is it")
+    check("time reply has digits", any(c.isdigit() for c in r))
+    r = h._dispatch("what is the date")
+    check("date reply has digits", any(c.isdigit() for c in r))
+    r = h._dispatch("volume up")
+    check("volume up reply (or Windows-only)", ("Volume" in r) or ("Windows" in r))
+    r = h._dispatch("mute")
+    check("mute reply (or Windows-only)", ("Muted" in r) or ("Windows" in r))
+    r = h._dispatch("next track")
+    check("next track reply (or Windows-only)", ("Next" in r) or ("Windows" in r))
+    r = h._dispatch("play pause")
+    check("playpause reply (or Windows-only)", ("Play" in r) or ("Windows" in r))
+    r = h._dispatch("lock screen")
+    check("lock reply (or Windows-only)", ("Locking" in r) or ("Windows" in r))
+    r = h._dispatch("battery")
+    check("battery reply (or Windows-only)", ("Battery" in r or "battery" in r) or ("Windows" in r))
+
+    print("== v0.4.0 updater asset parsing ==")
+    from phantomshade.updater import _pick_assets
+
+    rel = {
+        "assets": [
+            {"name": "PhantomShade-v0.4.0-win64.exe", "browser_download_url": "https://x/app.exe", "size": 123},
+            {"name": "PhantomShade-v0.4.0-win64.exe.sha256", "browser_download_url": "https://x/app.exe.sha256", "size": 96},
+            {"name": "app-release.apk", "browser_download_url": "https://x/app.apk", "size": 456},
+        ]
+    }
+    assets = _pick_assets(rel)
+    check("exe asset picked", assets["exeUrl"] == "https://x/app.exe")
+    check("sha256 sidecar picked", assets["sha256Url"] == "https://x/app.exe.sha256")
+    check("asset size picked", assets["assetSize"] == 123)
+    assets = _pick_assets({"assets": []})
+    check("no assets -> None urls", assets["exeUrl"] is None and assets["sha256Url"] is None)
+
+    print("== v0.4.0 self-update state ==")
+    from phantomshade import self_update as su
+
+    st = su.get_state()
+    check("initial phase idle", st["phase"] == "idle")
+    check("cancel when idle returns False", su.cancel_update() is False)
+    check("apply when idle returns False", su.apply_update() is False)
+    check("download without exeUrl fails", su.download_update({"exeUrl": None}) is False)
+    st = su.get_state()
+    check("no-asset error message", "no Windows installer" in st["error"])
+
+    print("== v0.4.0 command history ==")
+    from phantomshade.api import COMMAND_HISTORY_MAX
+
+    check("history cap is 20", COMMAND_HISTORY_MAX == 20)
+    check("commandHistory default empty", DEFAULTS.get("commandHistory") == [])
+
+    print("== v0.4.0 config defaults ==")
+    check("auto-download defaults on", DEFAULTS["update"]["autoDownload"] is True)
+
+    print("== v0.4.0 position guard ==")
+    from phantomshade.win32_utils import is_position_visible
+
+    check("visible position accepted", is_position_visible(100, 100) is True)
 
     print("== DND toggle ==")
     r1 = h._toggle_dnd()

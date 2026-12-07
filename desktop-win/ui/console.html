@@ -19,6 +19,8 @@
       <span class="chip-status" id="st-voice">Voice: -</span>
       <span class="chip-status" id="st-link">Link: -</span>
       <span class="chip-status" id="st-tray">Tray: -</span>
+      <span class="chip-status new hidden" id="st-update" style="display:none">🔔 Update!</span>
+      <button class="btn" id="btn-refresh" title="Refresh all panels now">↻ Refresh</button>
     </div>
     <button id="btn-quit" class="quit">✖ Quit PhantomShade</button>
   </header>
@@ -55,6 +57,15 @@
       <div class="row"><span>History (last 20)</span><span class="ctrl">
         <button class="btn" id="hist-clear">🗑 Clear history</button>
       </span></div>
+      <div class="row"><span>Filter by level</span><span class="ctrl">
+        <button class="btn opt active" id="hf-all">All</button>
+        <button class="btn opt" id="hf-success">✅ Success</button>
+        <button class="btn opt" id="hf-warn">⚠ Warn</button>
+        <button class="btn opt" id="hf-error">⛔ Error</button>
+      </span></div>
+      <div class="row"><span>Test</span><span class="ctrl">
+        <button class="btn" id="hist-test">🔔 Send a test bubble</button>
+      </span></div>
       <div id="history" class="history"></div>
     </section>
 
@@ -69,8 +80,21 @@
         <button class="btn opt" id="ac-on">On</button>
         <button class="btn opt" id="ac-off">Off</button>
       </span></div>
+      <div class="row"><span>Auto-download new versions</span><span class="ctrl">
+        <button class="btn opt" id="ad-on">On</button>
+        <button class="btn opt" id="ad-off">Off</button>
+      </span></div>
       <div class="row"><span>Check now</span><span class="ctrl">
         <button class="btn primary" id="upd-check">Check for Updates</button>
+        <button class="btn success" id="upd-dl">⬇ Download & Install</button>
+        <button class="btn danger hidden" id="upd-cancel" style="display:none">🛑 Cancel download</button>
+      </span></div>
+      <div id="upd-progress" class="progress hidden" style="display:none">
+        <div class="progress-fill" id="upd-progress-fill"></div>
+        <div class="muted" id="upd-progress-label">Downloading...</div>
+      </div>
+      <div class="row hidden" id="upd-apply-row" style="display:none"><span>Update ready</span><span class="ctrl">
+        <button class="btn success" id="upd-apply">🔁 Restart to Update</button>
       </span></div>
       <div id="upd-result" class="result muted">Click "Check for Updates" to see the result.</div>
     </section>
@@ -115,7 +139,7 @@
         <input type="text" id="cmd-input" placeholder="e.g. notepad / find my phone / note buy milk / good night" />
         <button class="btn primary" id="cmd-run">Run</button>
       </span></div>
-      <div class="muted">Command results appear as bubbles on the pet and in the notification history.</div>
+      <div class="muted">↑/↓ walks through your command history · Command results appear as bubbles on the pet and in the notification history.</div>
     </section>
 
     <!-- About -->
