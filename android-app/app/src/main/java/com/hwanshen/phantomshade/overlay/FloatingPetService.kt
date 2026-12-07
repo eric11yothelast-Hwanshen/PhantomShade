@@ -159,7 +159,7 @@ class FloatingPetService : Service() {
         val input = EditText(this).apply {
             hint = "對幻影說指令…"
             setTextColor(Color.WHITE)
-            hintTextColor = 0x88FFFFFF
+            setHintTextColor(0x88FFFFFF.toInt())
             background = null
         }
         val send = Button(this).apply { text = "執行" }
