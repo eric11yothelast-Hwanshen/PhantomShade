@@ -81,6 +81,9 @@ object UpdateInstaller {
      * Returns the download ID (use it with any DownloadManager query for progress).
      */
     fun downloadApk(context: Context, url: String, versionTag: String): Long {
+        if (!UpdateChecker.isAllowedDownloadUrl(url)) {
+            throw SecurityException("Download host not in GitHub allowlist: $url")
+        }
         val dir = updatesDir(context) ?: context.cacheDir
         // Clean older staged APKs so the folder never grows
         dir.listFiles()?.forEach { it.delete() }
@@ -98,7 +101,7 @@ object UpdateInstaller {
         // v0.5.0 (second review round): remember the .sha256 sidecar published
         // next to this APK so the download can be verified before installing.
         val info = UpdateChecker.lastInfo
-        if (info != null && info.apkUrl == url && info.sha256Url != null) {
+        if (info != null && info.apkUrl == url && UpdateChecker.isAllowedDownloadUrl(info.sha256Url)) {
             pendingSha256[id] = info.sha256Url!!
         }
         return id
@@ -194,6 +197,7 @@ object UpdateInstaller {
 
     /** First whitespace-separated token of the sidecar ("<hex>  <filename>"). */
     private fun fetchSha256(url: String): String? {
+        if (!UpdateChecker.isAllowedDownloadUrl(url)) return null
         return try {
             java.net.URL(url).readText(Charsets.UTF_8)
                 .trim()

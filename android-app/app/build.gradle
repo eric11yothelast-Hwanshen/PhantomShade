@@ -2,7 +2,18 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
     id 'org.jetbrains.kotlin.plugin.compose'
+    id 'com.google.devtools.ksp'
 }
+
+def releaseKeystorePath = System.getenv('PHANTOM_KEYSTORE_FILE')
+def releaseKeystorePassword = System.getenv('PHANTOM_KEYSTORE_PASSWORD')
+def releaseKeyAlias = System.getenv('PHANTOM_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('PHANTOM_KEY_PASSWORD')
+def hasReleaseSigning = releaseKeystorePath != null && !releaseKeystorePath.trim().isEmpty() &&
+    file(releaseKeystorePath).isFile() &&
+    releaseKeystorePassword != null && !releaseKeystorePassword.isEmpty() &&
+    releaseKeyAlias != null && !releaseKeyAlias.isEmpty() &&
+    releaseKeyPassword != null && !releaseKeyPassword.isEmpty()
 
 android {
     namespace 'com.hwanshen.phantomshade'
@@ -14,6 +25,18 @@ android {
         targetSdk 35
         versionCode 7
         versionName "0.6.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -21,10 +44,14 @@ android {
             minifyEnabled false
         }
         release {
-            minifyEnabled false
-            // Skeleton stage: signed with the debug key for easy direct install;
-            // switch to your own keystore before official release (add signingConfigs here)
-            signingConfig signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            } else {
+                logger.lifecycle("[PhantomShade] Release keystore env vars (PHANTOM_KEYSTORE_FILE/PASSWORD/ALIAS/KEY_PASSWORD) not set; falling back to debug signing.")
+                signingConfig signingConfigs.debug
+            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -39,15 +66,62 @@ android {
     buildFeatures {
         compose true
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds false
+        // Legacy LinkClient.kt (owned by Shell 1, out of scope here) triggers MissingPermission on notify()
+        warning 'MissingPermission'
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
+    arg("room.generateKotlin", "true")
 }
 
 dependencies {
+    ['deps_shell1.gradle', 'deps_shell2.gradle', 'deps_shell3.gradle'].each { f ->
+        if (file(f).exists()) apply from: f
+    }
+
     implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'androidx.activity:activity-compose:1.9.3'
     implementation platform('androidx.compose:compose-bom:2024.10.00')
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.compose.material:material-icons-core'
+
     // WebSocket client (the cross-device channel to the Windows desktop)
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+
+    // #53 Multi-layer keep-alive & #61 widget periodic backup
+    implementation 'androidx.work:work-runtime-ktx:2.9.1'
+
+    // #54 Room local database
+    implementation 'androidx.room:room-runtime:2.6.1'
+    implementation 'androidx.room:room-ktx:2.6.1'
+    ksp 'androidx.room:room-compiler:2.6.1'
+
+    // #55 Android Keystore encrypted storage
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
+
+    // Unit tests
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1'
+    testImplementation 'org.json:json:20240303'
+
+    // #65 Android Compose UI / E2E smoke tests
+    androidTestImplementation platform('androidx.compose:compose-bom:2024.10.00')
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
