@@ -12,22 +12,29 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import com.hwanshen.phantomshade.overlay.FloatingPetService
+import com.hwanshen.phantomshade.service.HeartbeatWorker
+import com.hwanshen.phantomshade.service.KeepAlivePolicy
 
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         try {
-            val prefs = context.getSharedPreferences("phantomshade", Context.MODE_PRIVATE)
+            val appCtx = context.applicationContext
+            if (KeepAlivePolicy.isKeepAliveEnabled(appCtx)) {
+                KeepAlivePolicy.ensureWatchdogScheduled(appCtx)
+                HeartbeatWorker.schedule(appCtx)
+            }
+            val prefs = appCtx.getSharedPreferences("phantomshade", Context.MODE_PRIVATE)
             if (!prefs.getBoolean("autostartEnabled", false)) return
-            if (!Settings.canDrawOverlays(context)) return
+            if (!Settings.canDrawOverlays(appCtx)) return
             // Android 8+ only allows starting a foreground service from the background;
             // FloatingPetService calls startForeground in onStartCommand
             // (within the 5-second deadline), which complies.
             if (Build.VERSION.SDK_INT >= 26) {
-                context.startForegroundService(Intent(context, FloatingPetService::class.java))
+                appCtx.startForegroundService(Intent(appCtx, FloatingPetService::class.java))
             } else {
-                context.startService(Intent(context, FloatingPetService::class.java))
+                appCtx.startService(Intent(appCtx, FloatingPetService::class.java))
             }
         } catch (t: Throwable) {
             // Silent: a failed autostart never disturbs the user (start it manually next time)

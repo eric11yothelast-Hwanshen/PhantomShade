@@ -4,12 +4,16 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,6 +27,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+
+enum class ThemeMode(val prefValue: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark"),
+    ;
+
+    companion object {
+        const val KEY_THEME_MODE = "themeMode"
+        const val KEY_DYNAMIC_COLOR = "dynamicColor"
+
+        fun fromPref(raw: String?, legacyDarkTheme: Boolean = true): ThemeMode = when (raw) {
+            "system" -> SYSTEM
+            "light" -> LIGHT
+            "dark" -> DARK
+            else -> if (legacyDarkTheme) DARK else LIGHT
+        }
+    }
+}
 
 val ColorScheme.shadeSemantic: ShadeSemanticColors
     @Composable get() = LocalShadeSemanticColors.current
@@ -172,11 +195,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun PhantomShadeTheme(
     darkTheme: Boolean,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) ShadeDarkColorScheme else ShadeLightColorScheme
-    val semanticColors = if (darkTheme) ShadeDarkSemanticColors else ShadeLightSemanticColors
     val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> ShadeDarkColorScheme
+        else -> ShadeLightColorScheme
+    }
+    val semanticColors = if (darkTheme) ShadeDarkSemanticColors else ShadeLightSemanticColors
     val view = LocalView.current
 
     if (!view.isInEditMode) {
@@ -200,4 +230,22 @@ fun PhantomShadeTheme(
             content = content,
         )
     }
+}
+
+@Composable
+fun PhantomShadeTheme(
+    themeMode: ThemeMode,
+    dynamicColor: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val effectiveDark = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    PhantomShadeTheme(
+        darkTheme = effectiveDark,
+        dynamicColor = dynamicColor,
+        content = content,
+    )
 }

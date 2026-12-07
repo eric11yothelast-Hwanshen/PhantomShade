@@ -136,4 +136,87 @@
     <string name="settings_about_tagline">AI agent-aware desktop pet × offline voice wake hub</string>
     <string name="settings_about_repo_title">GitHub Repository</string>
     <string name="settings_about_repo_subtitle">Source code, releases, and issue tracker</string>
+
+    <!-- #51 Permission Hub -->
+    <string name="perm_hub_title">Permission Center</string>
+    <string name="perm_hub_subtitle">Inspect and fix all system permissions in one place</string>
+    <string name="perm_hub_summary_all_ok">All permissions look good</string>
+    <string name="perm_hub_summary_pending">%1$d item(s) need attention</string>
+    <string name="perm_hub_status_granted">Granted</string>
+    <string name="perm_hub_status_denied">Action needed</string>
+    <string name="perm_hub_status_unknown">Unknown</string>
+    <string name="perm_hub_btn_fix">Open</string>
+    <string name="perm_hub_btn_manage">Manage</string>
+    <string name="perm_hub_overlay_title">Display over other apps</string>
+    <string name="perm_hub_overlay_desc">Required to show the floating pet overlay</string>
+    <string name="perm_hub_mic_title">Microphone</string>
+    <string name="perm_hub_mic_desc">Used locally for offline voice wake detection</string>
+    <string name="perm_hub_notif_title">Notifications</string>
+    <string name="perm_hub_notif_desc">Required for foreground service status and desktop alerts</string>
+    <string name="perm_hub_battery_title">Ignore battery optimizations</string>
+    <string name="perm_hub_battery_desc">Prevents Android from killing the floating pet in background</string>
+    <string name="perm_hub_install_title">Install unknown apps</string>
+    <string name="perm_hub_install_desc">Allows in-app installation of verified GitHub Release APKs</string>
+    <string name="perm_hub_locale_title">App language</string>
+    <string name="perm_hub_locale_desc">Choose a dedicated display language for PhantomShade</string>
+    <string name="perm_hub_miui_title">Xiaomi / MIUI / HyperOS Extra Steps</string>
+    <string name="perm_hub_miui_autostart">1. App info → Autostart: turn ON so boot &amp; watchdog recovery work reliably.</string>
+    <string name="perm_hub_miui_bg_popup">2. App info → Other permissions → Display pop-up windows while running in the background: set to Allow.</string>
+    <string name="perm_hub_open_app_info">Open App Info</string>
+    <string name="perm_hub_open_failed">Could not open system settings screen.</string>
+
+    <!-- #52 System Health Banner -->
+    <string name="health_banner_title">System health needs attention (%1$d)</string>
+    <string name="health_banner_fix">Fix</string>
+    <string name="health_banner_dismiss">Hide</string>
+    <string name="health_issue_overlay">Overlay permission was revoked</string>
+    <string name="health_issue_voice_model">Offline voice model is not downloaded</string>
+    <string name="health_issue_battery">Battery optimization is still restricting PhantomShade</string>
+    <string name="health_issue_notification">Notification permission is denied</string>
+
+    <!-- #53 Keep-Alive -->
+    <string name="settings_keepalive_category">Keep-alive</string>
+    <string name="settings_keepalive_title">Background watchdog</string>
+    <string name="settings_keepalive_subtitle">Periodically check and revive the floating pet if it was explicitly started</string>
+    <string name="settings_perm_hub_title">Permission Center</string>
+    <string name="settings_perm_hub_subtitle">Overlay, microphone, notifications, battery &amp; OEM tips</string>
+
+    <!-- #57 Theme & Dynamic Color -->
+    <string name="settings_appearance_category">Appearance</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_subtitle">Follow system or lock light / dark appearance</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color_title">Dynamic color (Android 12+)</string>
+    <string name="settings_dynamic_color_subtitle">Match Material You wallpaper palette; off uses PhantomShade brand colors</string>
+    <string name="settings_dynamic_color_unsupported">Requires Android 12 or newer</string>
+
+    <!-- #58 Per-App Language -->
+    <string name="settings_language_title">App language</string>
+    <string name="settings_language_subtitle">Override system language for PhantomShade</string>
+    <string name="settings_language_system">Follow system</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_zh_tw">繁體中文</string>
+    <string name="settings_language_sheet_title">Choose language</string>
+
+    <!-- #60 Settings Catalog & Search -->
+    <string name="settings_search_placeholder">Search settings…</string>
+    <string name="settings_search_empty">No matching settings found.</string>
+    <string name="settings_link_category">Link</string>
+    <string name="settings_voice_category">Voice</string>
+
+    <!-- #61 Home Screen App Widgets -->
+    <string name="widget_pet_toggle_label">Floating Pet</string>
+    <string name="widget_pet_toggle_desc">Toggle the PhantomShade floating pet with one tap</string>
+    <string name="widget_pet_toggle_btn">Toggle</string>
+    <string name="widget_voice_trigger_label">Voice Command</string>
+    <string name="widget_voice_trigger_desc">Quickly open or trigger PhantomShade voice commands</string>
+    <string name="widget_voice_trigger_hint">Tap to send command</string>
+    <string name="widget_voice_trigger_btn">Speak</string>
+    <string name="widget_link_status_label">Desktop Link</string>
+    <string name="widget_link_status_desc">Desktop link status indicator and 2 quick macro shortcuts</string>
+    <string name="widget_link_connect_desktop">Connect to desktop</string>
+    <string name="widget_link_connected">Desktop linked</string>
+    <string name="widget_link_macro_empty">—</string>
 </resources>

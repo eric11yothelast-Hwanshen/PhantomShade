@@ -136,4 +136,87 @@
     <string name="settings_about_tagline">AI 代理感知桌面寵物 × 離線語音喚醒中樞</string>
     <string name="settings_about_repo_title">GitHub 專案倉庫</string>
     <string name="settings_about_repo_subtitle">查看原始碼、發行版本與問題回報</string>
+
+    <!-- #51 集中式權限中心 -->
+    <string name="perm_hub_title">權限中心</string>
+    <string name="perm_hub_subtitle">一站式檢測並修復所有系統權限</string>
+    <string name="perm_hub_summary_all_ok">所有權限狀態良好</string>
+    <string name="perm_hub_summary_pending">有 %1$d 項權限需要處理</string>
+    <string name="perm_hub_status_granted">已授權</string>
+    <string name="perm_hub_status_denied">需處理</string>
+    <string name="perm_hub_status_unknown">未知</string>
+    <string name="perm_hub_btn_fix">前往設定</string>
+    <string name="perm_hub_btn_manage">管理</string>
+    <string name="perm_hub_overlay_title">懸浮視窗</string>
+    <string name="perm_hub_overlay_desc">在其他應用程式上層顯示懸浮桌寵所必需</string>
+    <string name="perm_hub_mic_title">麥克風</string>
+    <string name="perm_hub_mic_desc">僅於本機離線偵測語音喚醒詞</string>
+    <string name="perm_hub_notif_title">通知權限</string>
+    <string name="perm_hub_notif_desc">用於前景服務常駐狀態與桌面推送提醒</string>
+    <string name="perm_hub_battery_title">忽略電池最佳化</string>
+    <string name="perm_hub_battery_desc">避免系統休眠時中止懸浮桌寵與保活機制</string>
+    <string name="perm_hub_install_title">安裝未知來源應用程式</string>
+    <string name="perm_hub_install_desc">用於應用程式內安裝已驗證的 GitHub Release APK</string>
+    <string name="perm_hub_locale_title">單 App 語言</string>
+    <string name="perm_hub_locale_desc">為 PhantomShade 指定獨立的顯示語言</string>
+    <string name="perm_hub_miui_title">小米 / MIUI / HyperOS 額外引導</string>
+    <string name="perm_hub_miui_autostart">1. 應用程式資訊 → 自啟動管理：開啟以確保開機與看門狗可正常拉起。</string>
+    <string name="perm_hub_miui_bg_popup">2. 應用程式資訊 → 其他權限 → 背景彈出介面：設為「一律允許」。</string>
+    <string name="perm_hub_open_app_info">開啟應用程式資訊</string>
+    <string name="perm_hub_open_failed">無法開啟系統設定畫面。</string>
+
+    <!-- #52 主頁系統健康橫幅 -->
+    <string name="health_banner_title">系統健康狀態需要留意（%1$d）</string>
+    <string name="health_banner_fix">修復</string>
+    <string name="health_banner_dismiss">收合</string>
+    <string name="health_issue_overlay">懸浮視窗權限已被撤銷</string>
+    <string name="health_issue_voice_model">尚未下載離線語音模型</string>
+    <string name="health_issue_battery">尚未關閉電池最佳化限制</string>
+    <string name="health_issue_notification">通知權限已被拒絕</string>
+
+    <!-- #53 多層保活 -->
+    <string name="settings_keepalive_category">保活</string>
+    <string name="settings_keepalive_title">背景看門狗保活</string>
+    <string name="settings_keepalive_subtitle">僅在曾啟動懸浮桌寵時，定期巡檢並於異常中止後自動拉起</string>
+    <string name="settings_perm_hub_title">權限中心</string>
+    <string name="settings_perm_hub_subtitle">懸浮視窗、麥克風、通知、電池與 OEM 引導</string>
+
+    <!-- #57 深淺色主題與動態取色 -->
+    <string name="settings_appearance_category">外觀</string>
+    <string name="settings_theme_title">主題模式</string>
+    <string name="settings_theme_subtitle">跟隨系統或固定淺色／深色外觀</string>
+    <string name="settings_theme_system">跟隨系統</string>
+    <string name="settings_theme_light">淺色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_dynamic_color_title">動態取色（Android 12+）</string>
+    <string name="settings_dynamic_color_subtitle">套用桌布 Material You 配色；關閉時使用 PhantomShade 品牌色</string>
+    <string name="settings_dynamic_color_unsupported">需要 Android 12 或以上版本</string>
+
+    <!-- #58 單 App 語言 -->
+    <string name="settings_language_title">應用程式語言</string>
+    <string name="settings_language_subtitle">獨立設定 PhantomShade 的顯示語言</string>
+    <string name="settings_language_system">跟隨系統</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_zh_tw">繁體中文</string>
+    <string name="settings_language_sheet_title">選擇顯示語言</string>
+
+    <!-- #60 設定目錄與搜尋 -->
+    <string name="settings_search_placeholder">搜尋設定項目…</string>
+    <string name="settings_search_empty">找不到符合的設定項目。</string>
+    <string name="settings_link_category">連線</string>
+    <string name="settings_voice_category">語音</string>
+
+    <!-- #61 桌面小工具 -->
+    <string name="widget_pet_toggle_label">懸浮桌寵</string>
+    <string name="widget_pet_toggle_desc">一鍵開啟或關閉 PhantomShade 懸浮桌寵</string>
+    <string name="widget_pet_toggle_btn">切換</string>
+    <string name="widget_voice_trigger_label">語音指令</string>
+    <string name="widget_voice_trigger_desc">快速開啟或觸發 PhantomShade 語音指令</string>
+    <string name="widget_voice_trigger_hint">點擊發送指令</string>
+    <string name="widget_voice_trigger_btn">觸發</string>
+    <string name="widget_link_status_label">桌面連線</string>
+    <string name="widget_link_status_desc">顯示電腦連線狀態與最近 2 個巨集快捷按鈕</string>
+    <string name="widget_link_connect_desktop">連線至桌面端</string>
+    <string name="widget_link_connected">已連線桌面端</string>
+    <string name="widget_link_macro_empty">—</string>
 </resources>

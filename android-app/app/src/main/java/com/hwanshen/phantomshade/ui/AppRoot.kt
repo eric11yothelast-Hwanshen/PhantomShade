@@ -5,11 +5,6 @@ import android.content.BroadcastReceiver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,13 +49,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.service.KeepAlivePolicy
+import com.hwanshen.phantomshade.service.ScreenStateReceiver
+import com.hwanshen.phantomshade.ui.components.LinkScanSkeleton
+import com.hwanshen.phantomshade.ui.components.ShadeMotion
+import com.hwanshen.phantomshade.ui.components.SystemHealthBanner
 import com.hwanshen.phantomshade.ui.screens.LinkScreen
 import com.hwanshen.phantomshade.ui.screens.OnboardingScreen
 import com.hwanshen.phantomshade.ui.screens.PetScreen
 import com.hwanshen.phantomshade.ui.screens.SettingsScreen
-import com.hwanshen.phantomshade.ui.theme.ShadeTokens
+import com.hwanshen.phantomshade.ui.theme.ThemeMode
 import com.hwanshen.phantomshade.ui.theme.shadeSemantic
 import com.hwanshen.phantomshade.update.UpdateInstaller
+import com.hwanshen.phantomshade.widget.WidgetUpdater
 import kotlin.math.roundToInt
 
 private enum class ShadeTab {
@@ -71,13 +72,17 @@ private enum class ShadeTab {
 
 /**
  * Root composable hosting the onboarding gate, hoisted [AppStateHolder], lifecycle hooks,
- * TopAppBar, 3-tab AnimatedContent switcher, and bottom NavigationBar.
+ * TopAppBar, #52 SystemHealthBanner, 3-tab AnimatedContent switcher, and bottom NavigationBar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    themeMode: ThemeMode = if (darkTheme) ThemeMode.DARK else ThemeMode.LIGHT,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    dynamicColor: Boolean = false,
+    onToggleDynamicColor: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val state = remember { AppStateHolder(context) }
@@ -87,7 +92,29 @@ fun AppRoot(
     ) { }
 
     DisposableEffect(Unit) {
-        onDispose { state.dispose() }
+        val screenReceiver = try {
+            ScreenStateReceiver.register(context)
+        } catch (_: Throwable) {
+            null
+        }
+        onDispose {
+            ScreenStateReceiver.unregisterQuietly(context, screenReceiver)
+            state.dispose()
+        }
+    }
+
+    // Keep-alive & widget state sync without modifying AppStateHolder
+    LaunchedEffect(state.serviceRunning) {
+        KeepAlivePolicy.markPetUserStarted(context, state.serviceRunning)
+        WidgetUpdater.scheduleRefresh(context, immediate = true)
+    }
+
+    LaunchedEffect(state.connected) {
+        context.getSharedPreferences(AppStateHolder.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("linkConnected", state.connected)
+            .apply()
+        WidgetUpdater.scheduleRefresh(context, immediate = true)
     }
 
     if (state.showOnboarding) {
@@ -103,6 +130,7 @@ fun AppRoot(
     LaunchedEffect(state) {
         state.attachCommandBus()
         state.autoReconnectIfNeeded()
+        WidgetUpdater.ensurePeriodicBackupScheduled(context)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -137,7 +165,7 @@ fun AppRoot(
     }
 
     var selectedTab by remember { mutableStateOf(ShadeTab.PET) }
-    val slideOffsetPx = with(LocalDensity.current) { 8.dp.toPx().roundToInt() }
+    val slideOffsetPx = with(LocalDensity.current) { 12.dp.toPx().roundToInt() }
     val semantic = MaterialTheme.colorScheme.shadeSemantic
 
     Scaffold(
@@ -177,6 +205,8 @@ fun AppRoot(
                     ),
                 )
                 HorizontalDivider(color = semantic.cardBorder)
+                // #52 System Health Banner directly below TopAppBar
+                SystemHealthBanner()
             }
         },
         bottomBar = {
@@ -279,10 +309,7 @@ fun AppRoot(
                 .padding(innerPadding),
             transitionSpec = {
                 val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                (fadeIn(tween(ShadeTokens.TabTransitionEnterMs)) +
-                    slideInHorizontally(tween(ShadeTokens.TabTransitionEnterMs)) {
-                        direction * slideOffsetPx
-                    }) togetherWith fadeOut(tween(ShadeTokens.TabTransitionExitMs))
+                ShadeMotion.tabTransitionSpec(direction = direction, slideOffsetPx = slideOffsetPx)
             },
             label = "mainTabContent",
         ) { tab ->
@@ -293,8 +320,21 @@ fun AppRoot(
                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                 )
-                ShadeTab.LINK -> LinkScreen(state = state)
-                ShadeTab.SETTINGS -> SettingsScreen(state = state)
+                ShadeTab.LINK -> Column(modifier = Modifier.fillMaxSize()) {
+                    if (state.scanning) {
+                        LinkScanSkeleton(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    LinkScreen(state = state, modifier = Modifier.weight(1f))
+                }
+                ShadeTab.SETTINGS -> SettingsScreen(
+                    state = state,
+                    themeMode = themeMode,
+                    onSelectThemeMode = onSelectThemeMode,
+                    dynamicColor = dynamicColor,
+                    onToggleDynamicColor = onToggleDynamicColor,
+                )
             }
         }
     }

@@ -39,6 +39,31 @@ object UpdateChecker {
         private set
 
     /**
+     * #87 Download domain allowlist (mirrors desktop self_update._ALLOWED_DOWNLOAD_HOSTS).
+     * Only HTTPS URLs on GitHub's official download hosts are accepted.
+     */
+    private val ALLOWED_DOWNLOAD_HOSTS = setOf(
+        "github.com",
+        "githubusercontent.com",
+        "githubassets.com",
+        "github-releases.com",
+    )
+
+    fun isAllowedDownloadUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        return try {
+            val parsed = java.net.URI(url.trim())
+            if (!"https".equals(parsed.scheme, ignoreCase = true)) return false
+            val host = parsed.host?.lowercase()?.trimEnd('.') ?: return false
+            ALLOWED_DOWNLOAD_HOSTS.any { allowed ->
+                host == allowed || host.endsWith(".$allowed")
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * Pick the release APK asset URL.
      *
      * v0.5.0: CI publishes both app-debug.apk and app-release.apk. The old
@@ -55,6 +80,7 @@ object UpdateChecker {
             val name = a.optString("name", "").lowercase()
             val url = a.optString("browser_download_url", "")
             if (url.isEmpty() || !name.endsWith(".apk")) continue
+            if (!isAllowedDownloadUrl(url)) continue
             var score = 0
             if (name.contains("phantomshade")) score += 2
             if (name.contains("release")) score += 4
@@ -79,7 +105,10 @@ object UpdateChecker {
         for (i in 0 until assets.length()) {
             val a = assets.optJSONObject(i) ?: continue
             val name = a.optString("name", "")
-            if (name == "$wanted.sha256") return a.optString("browser_download_url", "").ifEmpty { null }
+            if (name == "$wanted.sha256") {
+                val url = a.optString("browser_download_url", "").ifEmpty { null }
+                return if (isAllowedDownloadUrl(url)) url else null
+            }
         }
         return null
     }

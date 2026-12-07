@@ -1,6 +1,43 @@
-# 幻影 PhantomShade — ProGuard/R8 規則
-# sherpa-onnx JNI（未來導入 AAR 時保留 native 橋接類別）
+# 幻影 PhantomShade — ProGuard / R8 規則（R8 full mode 安全配置）
+
+# 1. sherpa-onnx JNI 原生橋接類別（KeywordSpotter / Vad / OnlineStream 等不得混淆）
 -keep class com.hwanshen.phantomshade.onnx.** { *; }
-# OkHttp
+-keep class com.k2fsa.sherpa.onnx.** { *; }
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+
+# 2. Room 資料庫實體與實作類別
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
+-keep class com.hwanshen.phantomshade.data.** { *; }
+
+# 3. 協議資料類別與跨殼擴充（保護反射 / 序列化欄位與成員）
+-keepclassmembers class com.hwanshen.phantomshade.link.** { *; }
+-keepclassmembers class com.hwanshen.phantomshade.voice.** { *; }
+-keepattributes Signature, InnerClasses, EnclosingMethod, *Annotation*
+
+# 4. AndroidX Security Crypto / Tink（EncryptedSharedPreferences）
+-keep class com.google.crypto.tink.** { *; }
+-dontwarn com.google.crypto.tink.**
+-dontwarn org.joda.time.**
+
+# 5. OkHttp / Okio（補充 consumer rules）
 -dontwarn okhttp3.**
 -dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# 6. WorkManager Worker 類別（系統反射實例化）
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+
+# 7. Kotlin Coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** {
+    volatile <fields>;
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="shade_background">#F7F8FC</color>
+    <color name="shade_surface">#FFFFFF</color>
+    <color name="shade_surface_variant">#EEF0F7</color>
+    <color name="shade_on_surface">#0F172A</color>
+    <color name="shade_on_surface_variant">#475569</color>
+    <color name="shade_primary">#6D5BD0</color>
+    <color name="shade_primary_container">#E8E4FB</color>
+    <color name="shade_status_ok">#059669</color>
+    <color name="shade_status_pending">#D97706</color>
+    <color name="shade_status_idle">#64748B</color>
+    <color name="shade_status_error">#DC2626</color>
+    <color name="shade_card_border">#1F0F172A</color>
+</resources>
