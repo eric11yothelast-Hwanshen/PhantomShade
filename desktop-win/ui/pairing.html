@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Pairing</title>
+  <link rel="stylesheet" href="pairing.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">🔐</span>
+      <div>
+        <div class="title">PhantomShade Pairing &amp; Security</div>
+        <div class="subtitle" id="sub-host">WSS TLS · Fingerprint Pinning · Device Trust</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="badge" id="badge-mode">Mode: —</span>
+      <button class="btn" id="btn-refresh">↻ Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- QR Pairing Card -->
+    <section class="card">
+      <h2>📱 Pair New Phone (QR Code)</h2>
+      <div class="qr-layout">
+        <div class="qr-box">
+          <img id="qr-img" class="hidden" alt="Pairing QR Code" />
+          <canvas id="qr-canvas" width="220" height="220"></canvas>
+          <div id="qr-error" class="muted hidden"></div>
+        </div>
+        <div class="qr-details">
+          <div class="kv"><span>Host</span><code id="info-host">—</code></div>
+          <div class="kv"><span>LAN Address</span><code id="info-addr">—</code></div>
+          <div class="kv"><span>TLS Fingerprint (SHA-256)</span><code id="info-fp" class="mono-wrap">—</code></div>
+          <div class="kv"><span>Auth Mode</span>
+            <span class="ctrl">
+              <button class="btn opt" id="mode-strict">Strict</button>
+              <button class="btn opt" id="mode-compat">Compatible</button>
+            </span>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btn-copy-payload">📋 Copy Pairing Code</button>
+            <button class="btn warn" id="btn-reset-key">🔄 Reset Pairing Key</button>
+          </div>
+          <div class="muted" id="copy-status"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Windows Firewall Helper Card -->
+    <section class="card">
+      <h2>🛡 Windows Firewall</h2>
+      <div class="row">
+        <span>Rule: <code>PhantomShade Link</code></span>
+        <span class="badge" id="fw-status">Checking…</span>
+      </div>
+      <div class="row">
+        <span id="fw-ports">TCP 47826 (WSS) · UDP 5353 (mDNS)</span>
+        <button class="btn primary" id="btn-fw-allow">⚡ One-Click Allow (UAC)</button>
+      </div>
+      <div id="fw-message" class="muted"></div>
+      <pre id="fw-manual" class="code-block hidden"></pre>
+    </section>
+
+    <!-- Paired Devices & Permission Matrix -->
+    <section class="card full-width">
+      <div class="card-head">
+        <h2>🤝 Trusted Devices &amp; Permissions</h2>
+        <span class="muted" id="dev-count">0 devices</span>
+      </div>
+      <div id="devices-list" class="devices-list">
+        <div class="muted">No paired devices yet. Scan the QR code from the Android app.</div>
+      </div>
+    </section>
+
+    <!-- Cross-Device Audit Log -->
+    <section class="card full-width">
+      <div class="card-head">
+        <h2>📜 Cross-Device Audit Log</h2>
+        <div class="ctrl">
+          <select id="audit-filter" aria-label="Filter by source device">
+            <option value="">All devices</option>
+          </select>
+          <button class="btn" id="btn-audit-clear">🗑 Clear</button>
+        </div>
+      </div>
+      <div id="audit-list" class="audit-list">
+        <div class="muted">No audit events recorded yet.</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="pairing.js"></script>
+</body>
+</html>

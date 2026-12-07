@@ -3,17 +3,16 @@
 Envelope format per shared-protocol/PROTOCOL.md v1:
     {"v":1, "id":"msg-uuid", "type":"...", "ts":ms, "src":"desktop-win", "data":{...}}
 
-Handled messages:
-- hello / hello.ack (handshake; the v1 token is only logged as a warning, not enforced)
-- ping / pong (heartbeat; websockets also does protocol-level ping/pong)
-- voice.command (Android -> Windows: handed to CommandHandler)
-- approval.response (Android bubble approval decision -> unblocks the local ApprovalRegistry)
-- pet.state (cross-screen state switch -> notifies the local UI)
-- url.open (Android -> desktop: open a URL on the desktop, PhantomCheck cross-device pack)
-- clipboard.sync (Android -> desktop: clipboard sync, requires cfg.clipboardSync)
-- device.status (Android -> desktop: device status, same as PhantomCheck DEVICE_STATUS)
-
-Broadcasts: state.sync / bubble.notify (forwarded by StateServer.on_message).
+v0.7.0 Security Shell (Shell 1):
+- #01 Enforced token auth on `hello` (`strict` vs `compatible` migration mode;
+  invalid/missing token in strict mode replies `hello.ack` ok:false + closes with 4001)
+- #02 Blocks any command before `hello` authentication completes (replies `error` + audit)
+- #03 Self-signed TLS (`wss://`) via `tls_cert.load_or_create_tls()`, logs 64-hex SHA-256 fp
+- #04/#94 Per-device tokens stored in `link_store.json` (separate from HTTP hook `config.token`)
+- #10 Audit log (`audit_log.jsonl`) on all remote trigger paths
+- #11 `link.rtt` (and `ping`/`pong`) latency measurement with server timestamp
+- #13 Per-device permission switches (allowUrlOpen / allowClipboardSync / allowVoiceCommand / allowApproval)
+- #76 `device.status` bubble throttling (only on >=5% battery delta or charging flip)
 
 Dependency pin websockets>=12,<13: handler signature is (websocket, path).
 """
@@ -26,19 +25,52 @@ import platform
 import threading
 import time
 import uuid
-from typing import Callable
+from typing import Any, Callable
 
 import websockets
 from websockets.exceptions import ConnectionClosed
+
+from .audit_log import AuditLog
+from .link_store import LinkStore
+from .tls_cert import TlsMaterial, load_or_create_tls
 
 log = logging.getLogger(__name__)
 
 WS_PORT = 47826
 MAX_MESSAGE_BYTES = 1 << 20  # 1 MB
+CLOSE_CODE_UNAUTHORIZED = 4001
+CLOSE_CODE_REVOKED = 4003
+
+# Message types that require a completed `hello` handshake (#02)
+PROTECTED_TYPES = frozenset(
+    {
+        "voice.command",
+        "url.open",
+        "clipboard.sync",
+        "approval.response",
+        "device.status",
+        "pet.state",
+        "findmyphone.ring",
+        "note.push",
+    }
+)
+
+# Map message type -> permission key in LinkStore (#13)
+PERMISSION_MAP = {
+    "url.open": "allowUrlOpen",
+    "clipboard.sync": "allowClipboardSync",
+    "voice.command": "allowVoiceCommand",
+    "approval.response": "allowApproval",
+}
 
 
-def envelope(type_: str, data: dict, src: str = "desktop-win",
-             dst: str | None = None, reply_to: str | None = None) -> dict:
+def envelope(
+    type_: str,
+    data: dict,
+    src: str = "desktop-win",
+    dst: str | None = None,
+    reply_to: str | None = None,
+) -> dict:
     msg: dict = {
         "v": 1,
         "id": uuid.uuid4().hex,
@@ -63,23 +95,77 @@ class WsServer:
         on_command: Callable[[str, str], None] | None = None,
         on_pet_state: Callable[[str, str], None] | None = None,
         on_approval_response: Callable[[str, str], None] | None = None,
+        *,
+        link_store: LinkStore | None = None,
+        audit_log: AuditLog | None = None,
+        tls_material: TlsMaterial | None = None,
+        use_tls: bool | None = None,
     ) -> None:
-        ws_cfg = cfg.get("ws", {})
-        self.cfg = cfg  # reads clipboardSync etc. (applies immediately after api changes)
+        ws_cfg = cfg.get("ws", {}) if isinstance(cfg, dict) else {}
+        self.cfg = cfg  # reads clipboardSync / ws.authMode etc. dynamically
         self.host = str(ws_cfg.get("host", "0.0.0.0"))
         self.port = int(ws_cfg.get("port", WS_PORT))
-        self.token = str(cfg.get("token", "") or "")
+        # #94: config.token is reserved for local HTTP hooks; WS uses LinkStore per-device tokens
+        self.link_store: LinkStore = link_store if link_store is not None else LinkStore()
+        self.audit_log: AuditLog = audit_log if audit_log is not None else AuditLog()
+        self._use_tls: bool = bool(ws_cfg.get("tls", True)) if use_tls is None else bool(use_tls)
+        self.tls_material: TlsMaterial | None = tls_material
+
         self.on_command = on_command
         self.on_pet_state = on_pet_state
         self.on_approval_response = on_approval_response
         self.on_bubble: Callable[[str, str], None] = lambda text, level: None  # injected by main thread
+
         self._clients: set = set()
+        self._authenticated_clients: dict[Any, dict[str, Any]] = {}
+        self._last_device_status: dict[str, tuple[int, bool]] = {}
+        self._device_status_map: dict[str, dict[str, Any]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._srv = None
         self._thread: threading.Thread | None = None
 
+    @property
+    def tls_fingerprint(self) -> str:
+        if self.tls_material is not None:
+            return self.tls_material.fingerprint
+        return ""
+
+    @property
+    def authenticated_clients(self) -> set:
+        return set(self._authenticated_clients.keys())
+
+    @property
+    def client_count(self) -> int:
+        return len(self._clients)
+
+    @property
+    def authenticated_count(self) -> int:
+        return len(self._authenticated_clients)
+
+    def get_device_statuses(self) -> dict[str, dict[str, Any]]:
+        return dict(self._device_status_map)
+
+    def get_connected_device_ids(self) -> set[str]:
+        return {
+            str(meta.get("deviceId", ""))
+            for meta in self._authenticated_clients.values()
+            if meta.get("deviceId")
+        }
+
+    def _ensure_tls(self) -> TlsMaterial | None:
+        if not self._use_tls:
+            return None
+        if self.tls_material is None:
+            try:
+                self.tls_material = load_or_create_tls()
+            except Exception:
+                log.exception("TLS certificate initialization failed; falling back to plain ws://")
+                return None
+        return self.tls_material
+
     # ── lifecycle ───────────────────────────────────────────
     def start(self) -> int:
+        mat = self._ensure_tls()
         self._thread = threading.Thread(
             target=self._run, daemon=True, name="phantom-ws"
         )
@@ -88,7 +174,17 @@ class WsServer:
             if self._loop is not None:
                 break
             time.sleep(0.1)
-        log.info("ws server listening on ws://0.0.0.0:%s", self.port)
+        scheme = "wss" if mat is not None else "ws"
+        if mat is not None:
+            log.info(
+                "ws server listening on %s://%s:%s (fingerprint=%s)",
+                scheme,
+                self.host,
+                self.port,
+                mat.fingerprint,
+            )
+        else:
+            log.info("ws server listening on %s://%s:%s", scheme, self.host, self.port)
         return self.port
 
     def _run(self) -> None:
@@ -98,11 +194,22 @@ class WsServer:
         async def handler(ws, path):  # websockets>=12,<13 signature
             await self._client_loop(ws)
 
+        ssl_ctx = None
+        if self.tls_material is not None:
+            try:
+                ssl_ctx = self.tls_material.create_ssl_context()
+            except Exception:
+                log.exception("Failed to create SSLContext; falling back to plain ws://")
+
         try:
             self._srv = self._loop.run_until_complete(
                 websockets.serve(
-                    handler, self.host, self.port,
-                    ping_interval=20, ping_timeout=60,
+                    handler,
+                    self.host,
+                    self.port,
+                    ssl=ssl_ctx,
+                    ping_interval=20,
+                    ping_timeout=60,
                     max_size=MAX_MESSAGE_BYTES,
                 )
             )
@@ -124,9 +231,30 @@ class WsServer:
         if self._thread:
             self._thread.join(timeout=3.0)
 
-    @property
-    def client_count(self) -> int:
-        return len(self._clients)
+    def disconnect_device(self, device_id: str) -> int:
+        """Force-disconnect all active connections belonging to a revoked device (#04)."""
+        targets = [
+            ws
+            for ws, meta in list(self._authenticated_clients.items())
+            if meta.get("deviceId") == device_id
+        ]
+        if not targets:
+            return 0
+        for ws in targets:
+            self._authenticated_clients.pop(ws, None)
+            self._clients.discard(ws)
+            loop = self._loop
+            if loop is not None and loop.is_running():
+                asyncio.run_coroutine_threadsafe(
+                    self._safe_close(ws, CLOSE_CODE_REVOKED, "revoked"), loop
+                )
+        return len(targets)
+
+    async def _safe_close(self, ws, code: int, reason: str) -> None:
+        try:
+            await ws.close(code=code, reason=reason)
+        except Exception:
+            pass
 
     # ── client / message handling ────────────────────────────
     async def _client_loop(self, ws) -> None:
@@ -143,6 +271,7 @@ class WsServer:
         except Exception:
             log.exception("ws client loop error")
         finally:
+            self._authenticated_clients.pop(ws, None)
             self._clients.discard(ws)
             log.info("ws client disconnected: %s (clients=%d)", peer, len(self._clients))
 
@@ -151,6 +280,9 @@ class WsServer:
             await ws.send(json.dumps(msg, ensure_ascii=False))
         except Exception:
             log.exception("ws send failed")
+
+    def _auth_mode(self) -> str:
+        return self.link_store.get_auth_mode(self.cfg)
 
     async def _handle(self, ws, raw: str) -> None:
         try:
@@ -164,45 +296,169 @@ class WsServer:
         mtype = str(msg.get("type", ""))
         mid = str(msg.get("id", ""))
         data = msg.get("data") or {}
+        if not isinstance(data, dict):
+            data = {}
         src = str(msg.get("src", "unknown"))
 
+        # ── 1. Heartbeat & RTT (#11) ─────────────────────────
+        if mtype == "ping":
+            await self._send(
+                ws,
+                envelope(
+                    "pong",
+                    {
+                        "clientTs": data.get("clientTs", 0),
+                        "serverTs": int(time.time() * 1000),
+                    },
+                    reply_to=mid or None,
+                ),
+            )
+            return
+
+        if mtype == "link.rtt":
+            await self._send(
+                ws,
+                envelope(
+                    "link.rtt",
+                    {
+                        "seq": int(data.get("seq", 0) or 0),
+                        "clientTs": int(data.get("clientTs", 0) or 0),
+                        "serverTs": int(time.time() * 1000),
+                    },
+                    reply_to=mid or None,
+                ),
+            )
+            return
+
+        # ── 2. Handshake & Token Auth (#01, #04, #75, #94) ───
         if mtype == "hello":
-            if self.token and str(data.get("token", "")) != self.token:
-                # v1 does not enforce (PROTOCOL.md: enforcement comes in a future version), just log
-                log.warning("hello without/with-wrong token from %s", src)
-            await self._send(ws, envelope(
-                "hello.ack",
-                {"device": platform.node(), "platform": "windows", "ok": True},
-                reply_to=mid or None,
-                dst=src,
-            ))
-        elif mtype == "ping":
-            await self._send(ws, envelope("pong", {}, reply_to=mid or None))
-        elif mtype == "voice.command":
+            await self._handle_hello(ws, mid, src, data)
+            return
+
+        # ── 3. Unauthenticated command gate (#02) ────────────
+        client_meta = self._authenticated_clients.get(ws)
+        if client_meta is None:
+            if mtype in PROTECTED_TYPES or mtype:
+                self.audit_log.record(
+                    msg_type=mtype,
+                    result="rejected",
+                    device_id="",
+                    device_name=src,
+                    summary="unauthenticated command before hello",
+                )
+                await self._send(
+                    ws,
+                    envelope(
+                        "error",
+                        {
+                            "code": "not_authenticated",
+                            "message": "hello handshake required",
+                            "forType": mtype,
+                        },
+                        reply_to=mid or None,
+                    ),
+                )
+            return
+
+        dev_id = str(client_meta.get("deviceId", ""))
+        dev_name = str(client_meta.get("deviceName", src))
+
+        # Update lastSeen on activity
+        if dev_id:
+            self.link_store.update_last_seen(dev_id)
+
+        # ── 4. Per-device permission matrix (#13) ────────────
+        perm_key = PERMISSION_MAP.get(mtype)
+        if perm_key and dev_id and not self.link_store.has_permission(dev_id, perm_key):
+            self.audit_log.record(
+                msg_type=mtype,
+                result="blocked-by-permission",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=f"blocked by {perm_key}=false",
+            )
+            await self._send(
+                ws,
+                envelope(
+                    "error",
+                    {
+                        "code": "permission_denied",
+                        "message": f"Permission denied ({perm_key})",
+                        "forType": mtype,
+                    },
+                    reply_to=mid or None,
+                ),
+            )
+            if mtype == "voice.command":
+                await self._send(
+                    ws,
+                    envelope(
+                        "command.ack",
+                        {"ok": False, "error": "permission_denied"},
+                        reply_to=mid or None,
+                    ),
+                )
+            return
+
+        # ── 5. Dispatch authenticated commands ───────────────
+        if mtype == "voice.command":
             text = str(data.get("text", "")).strip()
             source = str(data.get("source", "manual"))
             if text and self.on_command:
                 ok = False
+                err_msg = ""
                 try:
-                    # Command handling can block for seconds (webbrowser.open,
-                    # clipboard, subprocess intents). It used to run inline in
-                    # the asyncio loop, stalling every heartbeat and message for
-                    # all connected phones; run it on the default executor.
                     await asyncio.get_running_loop().run_in_executor(
                         None, self.on_command, text, source
                     )
                     ok = True
-                except Exception:
+                except Exception as exc:
+                    err_msg = str(exc)[:120]
                     log.exception("voice.command handling failed")
-                await self._send(ws, envelope("command.ack", {"ok": ok}, reply_to=mid or None))
+                self.audit_log.record(
+                    msg_type="voice.command",
+                    result="allowed" if ok else "failed",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary=text[:120],
+                )
+                ack_data: dict[str, Any] = {"ok": ok}
+                if err_msg:
+                    ack_data["error"] = err_msg
+                await self._send(
+                    ws, envelope("command.ack", ack_data, reply_to=mid or None)
+                )
+            else:
+                self.audit_log.record(
+                    msg_type="voice.command",
+                    result="failed",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary="empty command or no handler",
+                )
+                await self._send(
+                    ws,
+                    envelope("command.ack", {"ok": False, "error": "empty_command"}, reply_to=mid or None),
+                )
+
         elif mtype == "approval.response":
             request_id = str(data.get("requestId", ""))
             decision = str(data.get("decision", ""))
             if request_id and decision in ("allow", "deny", "ask") and self.on_approval_response:
+                ok = False
                 try:
                     self.on_approval_response(request_id, decision)
+                    ok = True
                 except Exception:
                     log.exception("approval.response handling failed")
+                self.audit_log.record(
+                    msg_type="approval.response",
+                    result="allowed" if ok else "failed",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary=f"{request_id}:{decision}",
+                )
+
         elif mtype == "pet.state":
             state = str(data.get("state", ""))
             reason = str(data.get("reason", ""))
@@ -211,37 +467,208 @@ class WsServer:
                     self.on_pet_state(state, reason)
                 except Exception:
                     log.exception("pet.state handling failed")
+
         elif mtype == "url.open":
-            # Android -> desktop: open a URL here (PhantomCheck v5.0.0 cross-device pack)
             url = str(data.get("url", "")).strip()
             if url.startswith(("http://", "https://")):
+                ok = False
                 try:
                     import webbrowser
 
                     webbrowser.open(url[:500])
+                    ok = True
                 except Exception:
                     log.exception("url.open failed")
+                self.audit_log.record(
+                    msg_type="url.open",
+                    result="allowed" if ok else "failed",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary=url[:120],
+                )
+            else:
+                self.audit_log.record(
+                    msg_type="url.open",
+                    result="rejected",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary=f"invalid scheme: {url[:60]}",
+                )
+
         elif mtype == "clipboard.sync":
-            # Android -> desktop: clipboard sync (requires cfg.clipboardSync enabled)
             text = str(data.get("text", ""))
             if text and self.cfg.get("clipboardSync"):
+                ok = False
                 try:
                     from .win32_utils import set_clipboard_text
 
                     if set_clipboard_text(text[:2000]):
                         self.on_bubble("📋 Clipboard received from phone", "info")
+                        ok = True
                 except Exception:
                     log.exception("clipboard.sync failed")
+                self.audit_log.record(
+                    msg_type="clipboard.sync",
+                    result="allowed" if ok else "failed",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary=f"{len(text)} chars",
+                )
+            else:
+                self.audit_log.record(
+                    msg_type="clipboard.sync",
+                    result="rejected",
+                    device_id=dev_id,
+                    device_name=dev_name,
+                    summary="clipboardSync disabled or empty",
+                )
+
+        elif mtype == "findmyphone.ring":
+            self.audit_log.record(
+                msg_type="findmyphone.ring",
+                result="allowed",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=f"durationSec={data.get('durationSec', 30)}",
+            )
+
         elif mtype == "device.status":
-            # Android -> desktop: device status sync (same as PhantomCheck DEVICE_STATUS)
+            # #76: Only show bubble when battery delta >= 5% or charging state flips
             battery = data.get("battery")
             charging = bool(data.get("charging", False))
-            device = str(data.get("device", "phone"))
+            device = str(data.get("device", dev_name or "phone"))
+            status_key = dev_id or device
             if isinstance(battery, (int, float)):
-                chg = " (charging ⚡)" if charging else ""
-                self.on_bubble(f"📱 {device} battery {int(battery)}%{chg}", "info")
+                bat_int = int(battery)
+                self._device_status_map[status_key] = {
+                    "deviceId": dev_id,
+                    "device": device,
+                    "battery": bat_int,
+                    "charging": charging,
+                    "ts": int(time.time() * 1000),
+                }
+                prev = self._last_device_status.get(status_key)
+                should_bubble = (
+                    prev is None
+                    or abs(bat_int - prev[0]) >= 5
+                    or charging != prev[1]
+                )
+                if should_bubble:
+                    self._last_device_status[status_key] = (bat_int, charging)
+                    chg = " (charging ⚡)" if charging else ""
+                    self.on_bubble(f"📱 {device} battery {bat_int}%{chg}", "info")
+                self.audit_log.record(
+                    msg_type="device.status",
+                    result="allowed",
+                    device_id=dev_id,
+                    device_name=device,
+                    summary=f"battery={bat_int}% charging={charging}",
+                )
         else:
             log.debug("ws unhandled message type: %s", mtype)
+
+    async def _handle_hello(self, ws, mid: str, src: str, data: dict[str, Any]) -> None:
+        device_id = str(data.get("deviceId", "") or "").strip()
+        device_name = str(data.get("device", src) or src).strip()[:64]
+        token = str(data.get("token", "") or "").strip()
+        auth_mode = self._auth_mode()
+
+        ok, reason, rec = self.link_store.authenticate(
+            device_id=device_id,
+            device_name=device_name,
+            token=token,
+            fingerprint=self.tls_fingerprint,
+        )
+
+        if ok and rec is not None:
+            eff_id = rec["deviceId"]
+            self._authenticated_clients[ws] = {
+                "deviceId": eff_id,
+                "deviceName": rec.get("name", device_name),
+                "authenticated": True,
+                "mode": auth_mode,
+            }
+            self.audit_log.record(
+                msg_type="hello",
+                result="allowed",
+                device_id=eff_id,
+                device_name=rec.get("name", device_name),
+                summary=f"authenticated ({reason})",
+            )
+            await self._send(
+                ws,
+                envelope(
+                    "hello.ack",
+                    {
+                        "device": platform.node(),
+                        "platform": "windows",
+                        "ok": True,
+                        "authMode": self._auth_mode(),
+                        "permissions": rec.get("permissions", {}),
+                    },
+                    reply_to=mid or None,
+                    dst=src,
+                ),
+            )
+            return
+
+        if auth_mode == "compatible":
+            log.warning("hello without valid token from %s (allowed in compatible mode)", device_name)
+            compat_id = device_id or f"legacy-{src}"
+            self._authenticated_clients[ws] = {
+                "deviceId": compat_id,
+                "deviceName": device_name,
+                "authenticated": True,
+                "mode": "compatible",
+            }
+            self.audit_log.record(
+                msg_type="hello",
+                result="allowed",
+                device_id=compat_id,
+                device_name=device_name,
+                summary=f"compatible mode ({reason})",
+            )
+            await self._send(
+                ws,
+                envelope(
+                    "hello.ack",
+                    {
+                        "device": platform.node(),
+                        "platform": "windows",
+                        "ok": True,
+                        "authMode": "compatible",
+                        "permissions": self.link_store.get_permissions(compat_id),
+                    },
+                    reply_to=mid or None,
+                    dst=src,
+                ),
+            )
+            return
+
+        # Strict mode rejection (#01)
+        log.warning("hello rejected (%s) from %s", reason, device_name)
+        self.audit_log.record(
+            msg_type="hello",
+            result="rejected",
+            device_id=device_id,
+            device_name=device_name,
+            summary=f"unauthorized ({reason})",
+        )
+        await self._send(
+            ws,
+            envelope(
+                "hello.ack",
+                {
+                    "device": platform.node(),
+                    "platform": "windows",
+                    "ok": False,
+                    "error": "unauthorized",
+                },
+                reply_to=mid or None,
+                dst=src,
+            ),
+        )
+        await self._safe_close(ws, CLOSE_CODE_UNAUTHORIZED, "unauthorized")
 
     # ── broadcast (callable from any thread) ──────────────────
     def broadcast(self, type_: str, data: dict, dst: str | None = None) -> None:
@@ -261,12 +688,18 @@ class WsServer:
 
     async def _broadcast(self, msg: dict) -> None:
         raw = json.dumps(msg, ensure_ascii=False)
+        # Only broadcast to authenticated clients when strict, or all connected when compatible
+        targets = (
+            list(self._authenticated_clients.keys())
+            if self._auth_mode() == "strict"
+            else list(self._clients)
+        )
         dead = []
-        for ws in list(self._clients):
+        for ws in targets:
             try:
                 await ws.send(raw)
             except Exception:
                 dead.append(ws)
         for ws in dead:
+            self._authenticated_clients.pop(ws, None)
             self._clients.discard(ws)
-

@@ -6,7 +6,7 @@ JSON message protocol shared by both platforms (Windows desktop `desktop-win`, A
   - Windows desktop, local integrations: HTTP loopback `127.0.0.1:47825` (`/state`, `/say`, `/approval`, `/health`), see `desktop-win/hooks/README.md`.
   - Windows ↔ Android cross-device: WebSocket (Windows side is the server, Android side is the client; the Android app discovers the Windows address automatically via the mDNS service `_phantomshade._tcp.`).
 - **Encoding**: UTF-8 JSON, one message per text frame.
-- **Security**: the cross-device WebSocket is intended for LAN use only; the `hello` handshake may carry a `token` (set in the desktop config); enforcement is planned for a future version.
+- **Security**: the cross-device WebSocket runs over TLS (`wss://`, self-signed certificate with SHA-256 TOFU fingerprint pinning) with per-device token authentication during `hello` (`ws.authMode`: `"strict"` enforces token + closes with `4001`; `"compatible"` allows legacy clients until paired).
 
 ## 1. Message envelope
 
@@ -38,10 +38,11 @@ All messages share the same envelope:
 
 ```json
 { "v": 1, "type": "hello", "ts": 0, "src": "android-app",
-  "data": { "device": "Pixel Tablet", "platform": "android", "token": "" } }
+  "data": { "deviceId": "uuid", "device": "Pixel Tablet", "platform": "android", "token": "<per-device-or-pairing-token>" } }
 ```
 
-`hello.ack` replies with desktop info: `{ "data": { "device": "Dev-PC", "platform": "windows", "ok": true } }`
+`hello.ack` replies with desktop info (and granted permissions): `{ "data": { "device": "Dev-PC", "platform": "windows", "ok": true, "authMode": "strict", "permissions": { "allowUrlOpen": true, "allowClipboardSync": true, "allowVoiceCommand": true, "allowApproval": true } } }`.
+If authentication fails in `strict` mode, the server replies `{ "data": { "device": "Dev-PC", "platform": "windows", "ok": false, "error": "unauthorized" } }` and closes the socket with code `4001`.
 
 ### 2.2 `state.sync` — agent state sync (core)
 

@@ -1,5 +1,11 @@
 package com.hwanshen.phantomshade.ui.screens
 
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,13 +31,30 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.link.DisconnectReason
+import com.hwanshen.phantomshade.link.FallbackConnector
+import com.hwanshen.phantomshade.link.LinkClient
+import com.hwanshen.phantomshade.link.LinkProtocolConstants
+import com.hwanshen.phantomshade.link.LinkSecurityStore
+import com.hwanshen.phantomshade.link.QrPairingParser
+import com.hwanshen.phantomshade.link.QrParseResult
+import com.hwanshen.phantomshade.link.QrScanActivity
+import com.hwanshen.phantomshade.link.ReconnectPolicy
 import com.hwanshen.phantomshade.ui.AppStateHolder
 import com.hwanshen.phantomshade.ui.components.GlassCard
 import com.hwanshen.phantomshade.ui.components.GlassTier
@@ -41,9 +64,15 @@ import com.hwanshen.phantomshade.ui.components.StatusPill
 import com.hwanshen.phantomshade.ui.components.StatusTone
 import com.hwanshen.phantomshade.ui.theme.ShadeTokens
 import com.hwanshen.phantomshade.ui.theme.shadeSemantic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
- * Tab 2: Desktop WebSocket link status, manual IP/Port + mDNS Scan, troubleshooting checklist,
+ * Tab 2: Desktop WebSocket link status, QR Scan / Paste Pairing, WSS TLS & RTT diagnostics,
+ * historical host fallback, granted desktop permissions, recent 20 sent commands audit,
  * live event log, and battery status reporting.
  */
 @Composable
@@ -51,9 +80,83 @@ fun LinkScreen(
     state: AppStateHolder,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val live by LinkClient.liveState.collectAsState()
+    var pairingFeedback by remember { mutableStateOf<String?>(null) }
+    var tryingFallback by remember { mutableStateOf(false) }
+
+    fun applyPairingCode(raw: String?) {
+        when (val parsed = QrPairingParser.parse(raw)) {
+            is QrParseResult.Valid -> {
+                val p = parsed.payload
+                LinkSecurityStore.savePairing(context, p)
+                state.host = p.ip
+                state.port = p.port.toString()
+                pairingFeedback = context.getString(R.string.link_qr_paired, p.name, p.ip, p.port)
+                state.connectManual()
+            }
+            is QrParseResult.VersionMismatch -> {
+                pairingFeedback = context.getString(
+                    R.string.link_qr_invalid,
+                    "v${parsed.foundVersion} != v${parsed.expectedVersion}",
+                )
+            }
+            is QrParseResult.Invalid -> {
+                pairingFeedback = context.getString(R.string.link_qr_invalid, parsed.reason)
+            }
+        }
+    }
+
+    val qrLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val raw = result.data?.getStringExtra(QrScanActivity.EXTRA_QR_RESULT)
+            applyPairingCode(raw)
+        }
+    }
+
+    fun runFallbackHosts() {
+        if (tryingFallback) return
+        val candidates = FallbackConnector.orderCandidates(
+            pairedHosts = LinkSecurityStore.getPairedHosts(context),
+            savedHost = state.host,
+            savedPort = state.port.toIntOrNull() ?: LinkProtocolConstants.DEFAULT_PORT,
+        )
+        if (candidates.isEmpty()) {
+            pairingFeedback = context.getString(R.string.link_fallback_none)
+            return
+        }
+        tryingFallback = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                FallbackConnector.probeSequentially(candidates, FallbackConnector.DEFAULT_PROBE_TIMEOUT_MS) { cand, timeoutMs ->
+                    runCatching {
+                        Socket().use { s ->
+                            s.connect(InetSocketAddress(cand.host, cand.port), timeoutMs.toInt())
+                            true
+                        }
+                    }.getOrDefault(false)
+                }
+            }
+            tryingFallback = false
+            val winner = result.succeeded
+            if (winner != null) {
+                state.host = winner.host
+                state.port = winner.port.toString()
+                pairingFeedback = context.getString(R.string.link_fallback_trying, winner.host, winner.port)
+                state.connectManual()
+            } else {
+                pairingFeedback = context.getString(R.string.link_multicast_blocked)
+            }
+        }
+    }
+
     val statusTone = when {
         state.connected -> StatusTone.OK
-        state.connecting || state.scanning -> StatusTone.PENDING
+        state.connecting || state.scanning || tryingFallback -> StatusTone.PENDING
+        live.disconnectReason != DisconnectReason.NONE -> StatusTone.ERROR
         else -> StatusTone.IDLE
     }
     val statusText = when {
@@ -73,6 +176,22 @@ fun LinkScreen(
             stringResource(R.string.link_peer_none)
     }
 
+    val rttColor = when (ReconnectPolicy.rttTier(live.rttMs)) {
+        "green" -> Color(0xFF22C55E)
+        "yellow" -> Color(0xFFF59E0B)
+        "red" -> Color(0xFFEF4444)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    val disconnectReasonText = when (live.disconnectReason) {
+        DisconnectReason.NETWORK_ERROR -> stringResource(R.string.link_reason_network)
+        DisconnectReason.AUTH_REJECTED -> stringResource(R.string.link_reason_auth)
+        DisconnectReason.FINGERPRINT_MISMATCH -> stringResource(R.string.link_reason_fp_mismatch)
+        DisconnectReason.SERVER_CLOSED -> stringResource(R.string.link_reason_server_closed)
+        DisconnectReason.INVALID_URL -> stringResource(R.string.link_reason_invalid_url)
+        DisconnectReason.NONE -> null
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -80,7 +199,7 @@ fun LinkScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // ── Connection Status + Manual Controls Card ────────
+        // ── Connection Status + RTT + QR Pairing + Manual Controls Card ──
         GlassCard(tier = GlassTier.FLOATING) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -90,7 +209,7 @@ fun LinkScreen(
                 StatusPill(
                     text = statusText,
                     tone = statusTone,
-                    pulse = state.connecting || state.scanning,
+                    pulse = state.connecting || state.scanning || tryingFallback,
                 )
                 Text(
                     text = peerSubtitle,
@@ -100,6 +219,102 @@ fun LinkScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            // Live TLS + RTT + Reconnect Diagnostics Row (#03, #11)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(
+                        if (live.tlsPinned) R.string.link_tls_pinned else R.string.link_tls_unpinned
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = if (state.connected && live.rttMs >= 0L) {
+                        stringResource(R.string.link_rtt_label, live.rttMs)
+                    } else {
+                        stringResource(R.string.link_rtt_unknown)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = rttColor,
+                )
+            }
+
+            if (live.reconnectInSec > 0 && !state.connected) {
+                Text(
+                    text = stringResource(R.string.link_reconnect_countdown, live.reconnectInSec),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (disconnectReasonText != null && !state.connected) {
+                Text(
+                    text = disconnectReasonText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            if (!pairingFeedback.isNullOrBlank()) {
+                Text(
+                    text = pairingFeedback.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.shadeSemantic.cardBorder)
+
+            // QR Scan + Paste Pairing Code + Try Saved Hosts (#06, #08)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        runCatching {
+                            qrLauncher.launch(Intent(context, QrScanActivity::class.java))
+                        }.onFailure {
+                            pairingFeedback = context.getString(R.string.link_qr_scan_fallback)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.link_btn_scan_qr),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                        if (clip.isNullOrBlank()) {
+                            pairingFeedback = context.getString(R.string.link_qr_clipboard_empty)
+                        } else {
+                            applyPairingCode(clip)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.link_btn_paste_pairing),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.shadeSemantic.cardBorder)
@@ -195,6 +410,93 @@ fun LinkScreen(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+            }
+
+            OutlinedButton(
+                onClick = { runFallbackHosts() },
+                enabled = !tryingFallback,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.link_btn_try_history),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        // ── Granted Desktop Permissions (#13) ───────────────
+        GlassCard {
+            SectionHeader(title = stringResource(R.string.link_perms_title))
+            val p = live.permissions
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatusPill(
+                    text = stringResource(R.string.link_perm_url),
+                    tone = if (p.allowUrlOpen) StatusTone.OK else StatusTone.IDLE,
+                )
+                StatusPill(
+                    text = stringResource(R.string.link_perm_clipboard),
+                    tone = if (p.allowClipboardSync) StatusTone.OK else StatusTone.IDLE,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatusPill(
+                    text = stringResource(R.string.link_perm_voice),
+                    tone = if (p.allowVoiceCommand) StatusTone.OK else StatusTone.IDLE,
+                )
+                StatusPill(
+                    text = stringResource(R.string.link_perm_approval),
+                    tone = if (p.allowApproval) StatusTone.OK else StatusTone.IDLE,
+                )
+            }
+        }
+
+        // ── Recent 20 Sent Commands Audit (#10) ─────────────
+        GlassCard {
+            SectionHeader(title = stringResource(R.string.link_sent_audit_title))
+            if (live.recentSent.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.link_sent_audit_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    live.recentSent.take(20).forEach { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${entry.type}: ${entry.summary}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = entry.result,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (entry.result == "ok" || entry.result == "sent") {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

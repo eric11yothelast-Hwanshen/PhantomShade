@@ -1,0 +1,7 @@
+// Shell 1 (v0.7.0) cross-device security dependencies
+// Loaded automatically by app/build.gradle's deps_*.gradle loop (provided by Shell 5).
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

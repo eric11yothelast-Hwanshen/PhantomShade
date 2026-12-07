@@ -14,9 +14,9 @@ Src = Literal["desktop-win", "android-app", "agent-hook", "mcp"]
 Dst = Literal["desktop-win", "android-app", "broadcast"]
 MessageType = Literal[
     "hello", "hello.ack",
-    "state.sync", "bubble.notify", "voice.command", "pet.state",
+    "state.sync", "bubble.notify", "voice.command", "command.ack", "pet.state",
     "approval.request", "approval.response",
-    "ping", "pong",
+    "ping", "pong", "link.rtt", "error",
     "findmyphone.ring", "note.push", "clipboard.sync", "url.open",
     "device.status", "device.status.request",
 ]
@@ -98,6 +98,26 @@ class PetStateSwitch:
     state: str
     reason: str = ""
     origin: str = "desktop"
+
+
+@dataclass
+class CommandAck:
+    ok: bool
+    error: str = ""
+
+
+@dataclass
+class LinkRtt:
+    clientTs: int
+    serverTs: int = 0
+    seq: int = 0
+
+
+@dataclass
+class ErrorPayload:
+    code: str
+    message: str = ""
+    forType: str = ""
 
 
 @dataclass
