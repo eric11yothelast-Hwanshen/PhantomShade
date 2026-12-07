@@ -1,13 +1,13 @@
-// 幻影 PhantomShade — WebSocket 跨端客戶端
-// 依 shared-protocol/PROTOCOL.md v1 信封格式收發訊息。
+// PhantomShade - WebSocket cross-device client
+// Sends and receives messages in the shared-protocol/PROTOCOL.md v1 envelope format.
 //
-// v0.2.0（幻訊 v5.0.0 跨端功能包 + v0.1.1 重連策略）：
-// - 指數退避自動重連：1s → 2s → 4s … 上限 30s，連上後歸零
-// - onStateChange 回呼：UI 即時顯示「已連線 / 連線中 / 已斷線」
-// - 收端功能：findmyphone.ring（響鈴震動）、note.push（通知）、
-//   clipboard.sync（剪貼簿，需開啟）、url.open（瀏覽器）、
-//   device.status.request（回報電量）
-// - 連線成功自動回報裝置狀態（device.status）
+// v0.2.0 (PhantomCheck v5.0.0 cross-device pack + v0.1.1 reconnect strategy):
+// - Exponential-backoff auto-reconnect: 1s -> 2s -> 4s ... capped at 30s, reset on connect
+// - onStateChange callback: the UI shows "Connected / Connecting / Disconnected" live
+// - Receiving features: findmyphone.ring (ring + vibrate), note.push (notification),
+//   clipboard.sync (clipboard, must be enabled), url.open (browser),
+//   device.status.request (report battery)
+// - Reports device status automatically on connect (device.status)
 package com.hwanshen.phantomshade.link
 
 import android.content.ClipData
@@ -51,7 +51,7 @@ class LinkClient(
     @Volatile private var state = State.DISCONNECTED
     @Volatile private var wantConnected = false
     @Volatile private var targetUrl: String? = null
-    @Volatile var clipboardSyncEnabled = false // 幻訊同款：預設關閉
+    @Volatile var clipboardSyncEnabled = false // same as PhantomCheck: default off
     private var retryCount = 0
 
     val connected: Boolean
@@ -82,7 +82,7 @@ class LinkClient(
         } catch (t: Throwable) {
             webSocket = null
             setState(State.DISCONNECTED)
-            onEvent("位址無效：${t.message}")
+            onEvent("Invalid address: ${t.message}")
             scheduleReconnect()
             false
         }
@@ -93,8 +93,8 @@ class LinkClient(
             retryCount = 0
             setState(State.CONNECTED)
             sendHello()
-            onEvent("已連線：$targetUrl")
-            sendDeviceStatus() // 連上即回報電量（幻訊 DEVICE_STATUS 同款）
+            onEvent("Connected: $targetUrl")
+            sendDeviceStatus() // report battery right after connecting (same as PhantomCheck DEVICE_STATUS)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -103,97 +103,97 @@ class LinkClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             clearSocket()
-            onEvent("連線失敗：${t.message}")
+            onEvent("Connection failed: ${t.message}")
             scheduleReconnect()
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             clearSocket()
-            onEvent("已斷線（$code）")
+            onEvent("Disconnected ($code)")
             scheduleReconnect()
         }
     }
 
-    // ── 收端功能（跨端功能包）──────────────────────────────
+    // ── receiving features (cross-device pack) ───────────────
     private fun handleIncoming(text: String) {
         val msg = try {
             JSONObject(text)
         } catch (t: Throwable) {
-            onEvent("收到：$text")
+            onEvent("Received: $text")
             return
         }
         when (msg.optString("type")) {
-            "hello.ack" -> onEvent("握手成功（桌面端已回應）")
+            "hello.ack" -> onEvent("Handshake complete (desktop replied)")
             "pong" -> Unit
             "state.sync" -> {
                 val data = msg.optJSONObject("data") ?: return
                 val state = data.optString("state", "")
                 val message = data.optString("message", "")
-                onEvent("桌面狀態：$state${if (message.isNotEmpty()) " · $message" else ""}")
+                onEvent("Desktop state: $state${if (message.isNotEmpty()) " · $message" else ""}")
             }
             "bubble.notify" -> {
                 val data = msg.optJSONObject("data") ?: return
                 val bubbleText = data.optString("text", "")
                 if (bubbleText.isNotEmpty()) {
-                    onEvent("桌寵氣泡：$bubbleText")
+                    onEvent("Pet bubble: $bubbleText")
                     showToast(bubbleText)
                 }
             }
             "findmyphone.ring" -> {
-                onEvent("📞 桌面端正在找手機！")
+                onEvent("📞 The desktop is looking for this phone!")
                 ringAndVibrate()
             }
             "note.push" -> {
                 val data = msg.optJSONObject("data") ?: return
                 val note = data.optString("text", "")
                 if (note.isNotEmpty()) {
-                    onEvent("📝 快速筆記：$note")
+                    onEvent("📝 Quick note: $note")
                     showToast("📝 $note")
-                    notify("快速筆記", note, 1002)
+                    notify("Quick note", note, 1002)
                 }
             }
             "clipboard.sync" -> {
                 if (!clipboardSyncEnabled) {
-                    onEvent("收到剪貼簿同步但未開啟（設定 → 剪貼簿同步）")
+                    onEvent("Clipboard sync received but disabled (Settings -> Clipboard sync)")
                     return
                 }
                 val data = msg.optJSONObject("data") ?: return
                 val clipText = data.optString("text", "")
                 if (clipText.isNotEmpty()) {
                     setClipboard(clipText)
-                    onEvent("📋 已接收桌面剪貼簿（${clipText.length} 字）")
-                    showToast("📋 已接收電腦剪貼簿內容")
+                    onEvent("📋 Desktop clipboard received (${clipText.length} chars)")
+                    showToast("📋 Desktop clipboard received")
                 }
             }
             "url.open" -> {
                 val data = msg.optJSONObject("data") ?: return
                 val url = data.optString("url", "")
                 if (url.startsWith("http")) {
-                    onEvent("🌐 開啟網址：$url")
+                    onEvent("🌐 Opening URL: $url")
                     openUrl(url)
                 }
             }
             "device.status.request" -> sendDeviceStatus()
             "pet.state" -> {
                 val data = msg.optJSONObject("data") ?: return
-                onEvent("寵物狀態：${data.optString("state", "")}")
+                onEvent("Pet state: ${data.optString("state", "")}")
             }
-            else -> onEvent("收到：${msg.optString("type")}")
+            else -> onEvent("Received: ${msg.optString("type")}")
         }
     }
 
     private fun ringAndVibrate() {
         mainHandler.post {
             try {
-                showToast("📞 電腦在找這支手機！")
+                showToast("📞 Your PC is looking for this phone!")
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 val ringtone: Ringtone? = RingtoneManager.getRingtone(context, uri)
                 ringtone?.audioAttributes
                 ringtone?.play()
-                // 30 秒後停止（避免無限響）
+                // stop after 30 seconds (avoid ringing forever)
                 mainHandler.postDelayed({ ringtone?.stop() }, 30_000L)
             } catch (t: Throwable) {
-                // 靜音模式或無鈴聲：至少震動
+                // silent mode or no ringtone: at least vibrate
             }
             try {
                 val vibrator = if (Build.VERSION.SDK_INT >= 31) {
@@ -211,7 +211,7 @@ class LinkClient(
                 }
             } catch (t: Throwable) {
             }
-            notify("尋找手機", "桌面端正在尋找這支手機 🔔", 1001)
+            notify("Find my phone", "The desktop is looking for this phone 🔔", 1001)
         }
     }
 
@@ -224,7 +224,7 @@ class LinkClient(
                     }
                 )
             } catch (t: Throwable) {
-                showToast("無法開啟網址：$url")
+                showToast("Cannot open URL: $url")
             }
         }
     }
@@ -244,7 +244,7 @@ class LinkClient(
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             nm.createNotificationChannel(
                 android.app.NotificationChannel(
-                    CHANNEL_ID, "幻影跨端通知", android.app.NotificationManager.IMPORTANCE_DEFAULT
+                    CHANNEL_ID, "PhantomShade cross-device notifications", android.app.NotificationManager.IMPORTANCE_DEFAULT
                 )
             )
         }
@@ -261,7 +261,7 @@ class LinkClient(
                 .build()
             NotificationManagerCompat.from(context).notify(id, n)
         } catch (t: Throwable) {
-            // Android 13+ 未授權通知：略過（Toast 已顯示）
+            // Android 13+ without notification permission: skip (the Toast already showed)
         }
     }
 
@@ -274,12 +274,12 @@ class LinkClient(
         }
     }
 
-    // ── 送端功能 ─────────────────────────────────────────
+    // ── sending features ─────────────────────────────────────
     fun send(text: String): Boolean = synchronized(this) {
         webSocket?.send(text) ?: false
     }
 
-    /** voice.command：把語音/手動指令轉發到 Windows 桌面端執行。 */
+    /** voice.command: forwards a voice/manual command to the Windows desktop for execution. */
     fun sendVoiceCommand(text: String, source: String = "manual"): Boolean {
         val msg = JSONObject().apply {
             put("v", 1)
@@ -292,7 +292,7 @@ class LinkClient(
         return send(msg.toString())
     }
 
-    /** device.status：回報電量與充電狀態（幻訊 DEVICE_STATUS 同款）。 */
+    /** device.status: reports battery level and charging state (same as PhantomCheck DEVICE_STATUS). */
     fun sendDeviceStatus(): Boolean {
         val battery: Int
         val charging: Boolean
@@ -331,7 +331,7 @@ class LinkClient(
         send(msg.toString())
     }
 
-    // ── 生命週期 ─────────────────────────────────────────
+    // ── lifecycle ────────────────────────────────────────────
     private fun clearSocket() {
         synchronized(this) { webSocket = null }
         setState(State.DISCONNECTED)
@@ -343,16 +343,16 @@ class LinkClient(
         if (changed) onStateChange(s == State.CONNECTED)
     }
 
-    /** 指數退避：1s、2s、4s、8s、16s、30s（上限）。 */
+    /** Exponential backoff: 1s, 2s, 4s, 8s, 16s, capped at 30s. */
     private fun scheduleReconnect() {
         if (!wantConnected) return
         val delay = (1000L shl retryCount.coerceAtMost(5)).coerceAtMost(30_000L)
         retryCount++
-        onEvent("將於 ${delay / 1000}s 後重試連線…")
+        onEvent("Retrying connection in ${delay / 1000}s...")
         mainHandler.postDelayed({ doConnect() }, delay)
     }
 
-    /** 主動斷線：停止自動重連。 */
+    /** Explicit disconnect: stops auto-reconnect. */
     fun close() {
         wantConnected = false
         mainHandler.removeCallbacksAndMessages(null)

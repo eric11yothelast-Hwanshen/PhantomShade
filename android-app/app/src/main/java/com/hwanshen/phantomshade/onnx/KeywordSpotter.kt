@@ -1,6 +1,6 @@
-// 幻影 PhantomShade — sherpa-onnx Keyword Spotting JNI 介面
-// 依 k2-fsa/sherpa-onnx 官方 kotlin-api 之 API 形狀重建。
-// 骨架階段未內建 libsherpa-onnx-jni.so；導入官方 AAR 或 jniLibs 後即可運作。
+// PhantomShade - sherpa-onnx Keyword Spotting JNI interface
+// Rebuilt to match the API shape of the official k2-fsa/sherpa-onnx kotlin-api.
+// The skeleton stage does not bundle libsherpa-onnx-jni.so; works once the official AAR or jniLibs are integrated.
 package com.hwanshen.phantomshade.onnx
 
 import android.content.res.AssetManager
@@ -80,7 +80,7 @@ class KeywordSpotter(
 
     fun release() = finalize()
 
-    /** 建立串流；keywords 可傳入運行時自訂詞（免重訓），如 "x iǎo yǐng @小影"。 */
+    /** Creates a stream; keywords can pass runtime custom phrases (no retraining), e.g. "x iǎo yǐng @小影". */
     fun createStream(keywords: String = ""): OnlineStream {
         val p = createStream(ptr, keywords)
         require(p != 0L) { "Failed to create keyword spotter stream" }
@@ -93,7 +93,7 @@ class KeywordSpotter(
 
     fun getResult(stream: OnlineStream): KeywordResult = getResult(ptr, stream.ptr)
 
-    /** 命中關鍵詞後必須立即 reset。 */
+    /** Must reset immediately after a keyword hit. */
     fun reset(stream: OnlineStream) = reset(ptr, stream.ptr)
 
     private external fun newFromAsset(assetManager: AssetManager, config: KeywordSpotterConfig): Long

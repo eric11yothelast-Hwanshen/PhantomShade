@@ -1,13 +1,15 @@
-// 幻影 PhantomShade — 全域懸浮精靈服務
-// 拖拽/貼邊/雙擊手勢參考 princekin-f/EasyFloat 的 TouchUtils：
-//   - dx²+dy² < 81 視為點擊（非拖拽）
+// PhantomShade - global floating pet service
+// Drag/edge-snap/double-tap gestures based on princekin-f/EasyFloat's TouchUtils:
+//   - dx²+dy² < 81 counts as a tap (not a drag)
 //   - TYPE_APPLICATION_OVERLAY + FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCH_MODAL
-//   - 鬆手後 ValueAnimator 貼邊吸附 + 半透明化
+//   - ValueAnimator edge snapping + dimming after release
 //
-// v0.2.0：改為前哨服務（Foreground Service，specialUse 型）。
-// 原因：BootReceiver 開機自啟在 Android 8+ 只允許背景啟動「前哨服務」，
-// 純 Service 會被系統拒絕（IllegalStateException）→ 開機自啟靜默失敗。
-// 前哨通知為 LOW 重要度、常駐不干擾（幻訊懸浮精靈同款做法）。
+// v0.2.0: converted to a foreground service (specialUse type).
+// Reason: on Android 8+, BootReceiver may only start a foreground service in the
+// background; a plain Service is rejected by the system (IllegalStateException)
+// -> autostart-on-boot would silently fail.
+// The foreground notification is LOW importance and unobtrusive (same approach as
+// the PhantomCheck floating pet).
 package com.hwanshen.phantomshade.overlay
 
 import android.animation.ValueAnimator
@@ -35,7 +37,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 
-/** 指令匯流排：懸浮精靈輸入框 → MainActivity 註冊的處理器（WebSocket 轉發等）。 */
+/** Command bus: floating pet input -> handler registered by MainActivity (WebSocket forwarding etc.). */
 object CommandBus {
     @Volatile
     var handler: ((String) -> Unit)? = null
@@ -58,15 +60,17 @@ class FloatingPetService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "請先授予「顯示在其他應用程式上層」權限", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Please grant the 'Display over other apps' permission first", Toast.LENGTH_LONG).show()
             stopSelf()
             return START_NOT_STICKY
         }
-        // 前哨服務：開機自啟（startForegroundService）要求 5 秒內必須 startForeground
+        // Foreground service: autostart-on-boot (startForegroundService) requires
+        // startForeground within 5 seconds
         try {
             startForeground(NOTIF_ID, buildNotification())
         } catch (t: Throwable) {
-            // Android 13+ 未授權通知等少見情境：服務仍可運作，通知不顯示
+            // Rare cases like Android 13+ without notification permission:
+            // the service still runs, the notification just does not show
         }
         if (petView == null) showPet()
         return START_NOT_STICKY
@@ -77,7 +81,7 @@ class FloatingPetService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(
                 NotificationChannel(
-                    CHANNEL_ID, "懸浮精靈", NotificationManager.IMPORTANCE_LOW
+                    CHANNEL_ID, "Floating pet", NotificationManager.IMPORTANCE_LOW
                 ).apply { setShowBadge(false) }
             )
         }
@@ -85,8 +89,8 @@ class FloatingPetService : Service() {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("幻影懸浮精靈運行中")
-            .setContentText("幽靈在桌面上陪著你 👻（點通知回到主控台）")
+            .setContentTitle("PhantomShade floating pet running")
+            .setContentText("The ghost keeps you company on your screen 👻 (tap to return to the console)")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .setContentIntent(
@@ -170,12 +174,12 @@ class FloatingPetService : Service() {
         if (now - lastTapAt < 320) {
             toggleCommandInput()
         } else {
-            Toast.makeText(this, "雙擊喚出指令輸入框", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Double-tap to open the command input", Toast.LENGTH_SHORT).show()
         }
         lastTapAt = now
     }
 
-    /** 鬆手貼邊：吸附至較近的左右邊緣並半透明化。 */
+    /** After release: snap to the nearer left/right edge and dim. */
     private fun stickToEdge(view: LinearLayout, params: WindowManager.LayoutParams) {
         val screenW = resources.displayMetrics.widthPixels
         val target = if (params.x + view.width / 2 < screenW / 2) 0 else screenW - view.width
@@ -203,12 +207,12 @@ class FloatingPetService : Service() {
             }
         }
         val input = EditText(this).apply {
-            hint = "對幻影說指令…"
+            hint = "Type a command..."
             setTextColor(Color.WHITE)
             setHintTextColor(0x88FFFFFF.toInt())
             background = null
         }
-        val send = Button(this).apply { text = "執行" }
+        val send = Button(this).apply { text = "Run" }
         layout.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         layout.addView(send)
 
@@ -229,7 +233,7 @@ class FloatingPetService : Service() {
             if (cmd.isNotEmpty()) {
                 val handler = CommandBus.handler
                 if (handler != null) handler(cmd)
-                else Toast.makeText(this, "已接收指令：$cmd", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "Command received: $cmd", Toast.LENGTH_SHORT).show()
             }
             hideCommandInput()
         }

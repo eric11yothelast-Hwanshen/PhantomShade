@@ -1,6 +1,6 @@
-// 幻影 PhantomShade — 離線語音喚醒管理器
-// 呼叫流程依 k2-fsa/sherpa-onnx 官方 android/SherpaOnnxKws 範例：
-// AudioRecord(16bit PCM) → /32768 轉 float → KeywordSpotter stream → 命中即 reset。
+// PhantomShade - offline voice wake manager
+// Call flow follows the official k2-fsa/sherpa-onnx android/SherpaOnnxKws example:
+// AudioRecord(16-bit PCM) -> /32768 to float -> KeywordSpotter stream -> reset on hit.
 package com.hwanshen.phantomshade.voice
 
 import android.Manifest
@@ -29,8 +29,8 @@ object VoiceWakeManager {
     private var thread: Thread? = null
 
     init {
-        // 骨架階段尚未內建 libsherpa-onnx-jni.so；
-        // 導入官方 AAR / jniLibs 後此檢查即自動通過。
+        // The skeleton stage does not bundle libsherpa-onnx-jni.so yet;
+        // this check passes automatically once the official AAR / jniLibs are integrated.
         try {
             System.loadLibrary("sherpa-onnx-jni")
             nativeAvailable = true
@@ -43,13 +43,13 @@ object VoiceWakeManager {
     fun start(context: Context, onKeyword: (String) -> Unit, onError: (String) -> Unit): Boolean {
         val appContext = context.applicationContext
         if (!nativeAvailable) {
-            onError("未找到 sherpa-onnx 原生庫（libsherpa-onnx-jni.so）")
+            onError("sherpa-onnx native library not found (libsherpa-onnx-jni.so)")
             return false
         }
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            onError("需要麥克風權限")
+            onError("Microphone permission is required")
             return false
         }
         if (running) return true
@@ -60,7 +60,7 @@ object VoiceWakeManager {
             var stream: com.hwanshen.phantomshade.onnx.OnlineStream? = null
             var kws: KeywordSpotter? = null
             try {
-                // 模型與 keywords.txt 置於 assets/；路徑未來由設定頁提供
+                // Models and keywords.txt live in assets/; paths will come from the settings page later
                 val config = KeywordSpotterConfig(
                     featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),
                     modelConfig = OnlineModelConfig(
@@ -104,14 +104,14 @@ object VoiceWakeManager {
                             kws.decode(stream)
                             val keyword = kws.getResult(stream).keyword
                             if (keyword.isNotBlank()) {
-                                kws.reset(stream) // 命中後必須立即 reset
+                                kws.reset(stream) // must reset immediately after a hit
                                 onKeyword(keyword)
                             }
                         }
                     }
                 }
             } catch (t: Throwable) {
-                onError("語音喚醒初始化失敗：${t.message}")
+                onError("Voice wake initialization failed: ${t.message}")
             } finally {
                 running = false
                 try { record?.stop() } catch (_: Exception) {}

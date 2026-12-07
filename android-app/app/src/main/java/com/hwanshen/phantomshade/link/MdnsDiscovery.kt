@@ -1,5 +1,5 @@
-// 幻影 PhantomShade — 區域網路 mDNS 自動發現（NsdManager，零額外依賴）
-// Windows 桌面端未來以 _phantomshade._tcp. 服務名發佈；此處負責發現與解析。
+// PhantomShade - LAN mDNS auto-discovery (NsdManager, zero extra dependencies)
+// The Windows desktop publishes the _phantomshade._tcp. service name; this class discovers and resolves it.
 package com.hwanshen.phantomshade.link
 
 import android.content.Context
@@ -20,7 +20,7 @@ class MdnsDiscovery(
             override fun onDiscoveryStarted(serviceType: String) {}
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                onError("mDNS 啟動失敗（$errorCode）")
+                onError("mDNS start failed ($errorCode)")
             }
 
             override fun onDiscoveryStopped(serviceType: String) {}

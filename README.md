@@ -1,52 +1,55 @@
-# 幻影 PhantomShade
+# PhantomShade
 
-> 跨平台 AI Agent 狀態感知桌寵 × 離線語音喚醒指令中樞（Windows 桌面端 + Android 手機／平板端）
+> Cross-platform AI-agent-aware desktop pet × offline voice-wake command hub (Windows desktop + Android phone/tablet)
 
-幻影是一隻住在你桌面與手機上的「靈體精靈」：
+PhantomShade is a "phantom spirit" that lives on your desktop and phone:
 
-- **Windows 桌面端**：以 Python + pywebview (WebView2) + Win32 API 打造的無邊框透明懸浮桌寵，內建本地 HTTP Server（`127.0.0.1:47825`）接收 AI Coding Agent（OpenCode / MCP / Hook 腳本）推送的工作狀態（`idle / thinking / coding / building / error / done`），並以氣泡即時顯示、支援高風險指令的氣泡審批按鈕。
-- **零門檻操作模型**：**單擊**寵物彈出快捷選單（設定 / 關於 / 歷史 / 勿擾 / 找手機 / 筆記 / 網址 / 隱藏），**雙擊**才是指令輸入；所有設定都有圖形介面開關（更新通道、勿擾、氣泡時長、寵物大小、剪貼簿同步、開機自啟），完全不用背指令、不用改設定檔。另有系統托盤選單、通知歷史（20 則）、單實例防雙開。
-- **離線語音喚醒**：sherpa-onnx 開放詞彙 Keyword Spotting；`keywords.txt` 免重訓自訂喚醒詞。喚醒詞命中後桌寵切換「待機 → 聆聽中 → 處理中」狀態，指令可來自語音、雙擊輸入框或 Android 端跨端轉發。
-- **Android 端**：Kotlin + Jetpack Compose 實作的全局懸浮精靈（自由拖拽、貼邊半透明化、雙擊喚出指令輸入框），並可透過 mDNS 自動發現 + WebSocket 連回 Windows 桌面端。
-- **雙端共用協議**：`shared-protocol/` 定義 JSON WebSocket 訊息（狀態同步、氣泡通知轉發、跨端語音指令轉發、寵物跨螢幕狀態切換）。
+- **Windows desktop app**: a frameless, transparent floating pet built with Python + pywebview (WebView2) + Win32 APIs. A built-in local HTTP server (`127.0.0.1:47825`) receives work states pushed by AI coding agents (OpenCode / MCP / hook scripts: `idle / thinking / coding / building / error / done`), shows them live as bubbles, and supports bubble approval buttons for high-risk commands.
+- **Zero-friction operation model**: **single-click** the pet to open a quick menu (Settings / About & Updates / History / DND / Console / Hide / Help / Quit), **double-click** for the command input. Every setting has a GUI toggle (update channel, DND, bubble duration, pet size, clipboard sync, autostart) - nothing to memorize, no config files to edit. A system tray menu, notification history (20 entries), and a single-instance guard are included.
+- **Full-screen control console (v0.3.0)**: a normal, resizable, maximized window with every setting, the notification history, a command box, update checks with release notes, and a prominent **Quit** button - so the app can always be controlled and exited, even without the tray.
+- **Offline voice wake**: sherpa-onnx open-vocabulary Keyword Spotting; `keywords.txt` supports custom wake words with no retraining. After a wake-word hit the pet cycles "idle → listening → processing"; commands can come from voice, the double-click input, or the Android app over the cross-device link.
+- **Android app**: a global floating pet (free dragging, edge-snap dimming, double-tap command input) built with Kotlin + Jetpack Compose, plus mDNS auto-discovery and a WebSocket link back to the Windows desktop.
+- **Shared protocol**: `shared-protocol/` defines the JSON WebSocket messages (state sync, bubble forwarding, cross-device voice commands, cross-screen pet state).
 
-## 專案結構
+## Project structure
 
 ```
 PhantomShade/
-├── desktop-win/            # Windows 桌面端（Python + pywebview + Win32）
-│   ├── main.py             # 進入點
-│   ├── phantomshade/       # 核心套件
-│   │   ├── state_server.py       # HTTP 狀態伺服器 127.0.0.1:47825
-│   │   ├── ws_server.py          # WebSocket 跨端服務端 0.0.0.0:47826
-│   │   ├── mdns.py               # mDNS 廣播 _phantomshade._tcp.
-│   │   ├── voice_wake.py          # sherpa-onnx KWS 麥克風喚醒
-│   │   ├── model_downloader.py   # 模型下載（斷點續傳 + sha256 完整性檢查）
-│   │   ├── commands.py           # 指令管線（idle→listening→processing）
+├── desktop-win/            # Windows desktop app (Python + pywebview + Win32)
+│   ├── main.py             # entry point
+│   ├── phantomshade/       # core package
+│   │   ├── state_server.py       # HTTP state server 127.0.0.1:47825
+│   │   ├── ws_server.py          # WebSocket cross-device server 0.0.0.0:47826
+│   │   ├── mdns.py               # mDNS advertisement _phantomshade._tcp.
+│   │   ├── voice_wake.py         # sherpa-onnx KWS microphone wake
+│   │   ├── model_downloader.py   # model download (resumable + sha256 integrity)
+│   │   ├── commands.py           # command pipeline (idle→listening→processing)
 │   │   ├── api.py / config.py / win32_utils.py
-│   ├── scripts/download_models.py  # 模型下載 CLI
-│   ├── ui/                 # 原生 HTML/CSS/JS 桌寵前端（無框架）
-│   ├── hooks/              # Agent Hook 橋接腳本（stdin JSON → POST /state）
-│   ├── build.spec          # PyInstaller 打包設定
+│   ├── scripts/download_models.py  # model download CLI
+│   ├── ui/                 # native HTML/CSS/JS frontends (pet + console, no framework)
+│   ├── hooks/              # Agent hook bridge (stdin JSON → POST /state)
+│   ├── build.spec          # PyInstaller build spec
 │   └── requirements.txt
-├── android-app/            # Android 端（Kotlin + Jetpack Compose）
+├── android-app/            # Android app (Kotlin + Jetpack Compose)
 │   └── app/src/main/java/com/hwanshen/phantomshade/
-│       ├── MainActivity.kt          # Compose 設定與控制台
-│       ├── overlay/FloatingPetService.kt  # 全局懸浮精靈（拖拽/貼邊/雙擊）
-│       ├── onnx/                    # sherpa-onnx KWS / VAD JNI 介面
-│       ├── voice/VoiceWakeManager.kt# 離線語音喚醒管理器
-│       └── link/                    # WebSocket 客戶端 + mDNS 發現
-├── shared-protocol/        # 雙端通用 JSON WebSocket 協議
+│       ├── MainActivity.kt          # Compose console
+│       ├── overlay/FloatingPetService.kt  # global floating pet (drag/edge-snap/double-tap)
+│       ├── onnx/                    # sherpa-onnx KWS / VAD JNI interfaces
+│       ├── voice/VoiceWakeManager.kt# offline voice wake manager
+│       └── link/                    # WebSocket client + mDNS discovery
+├── shared-protocol/        # shared JSON WebSocket protocol (both platforms)
 │   ├── PROTOCOL.md
 │   ├── schema/message-v1.json
-│   └── types/              # Python / Kotlin 型別參考
+│   └── types/              # Python / Kotlin type references
 └── .github/workflows/
-    └── build.yml           # CI/CD：Windows .exe + Android .apk 雲端自動打包
+    └── build.yml           # CI/CD: cloud-built Windows .exe + Android .apk
 ```
 
-## 快速開始
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system design (processes, ports, message flow, CI/CD).
 
-### Windows 桌面端
+## Quick start
+
+### Windows desktop app
 
 ```powershell
 cd desktop-win
@@ -54,97 +57,97 @@ pip install -r requirements.txt
 python main.py
 ```
 
-首次啟動若偵測到喚醒模型尚未下載，桌寵會以氣泡詢問是否自動下載（zh-en 中英雙語模型約 38 MB）；也可手動執行：
+On first launch, if the wake model is missing, the pet asks via a bubble whether to download it automatically (the zh-en bilingual model is ~38 MB). You can also download manually:
 
 ```powershell
-python scripts/download_models.py              # 預設 zh-en（中英雙語，推薦）
-python scripts/download_models.py --model zh   # 僅中文
-python scripts/download_models.py --model en  # 僅英文
-python scripts/download_models.py --list       # 檢視安裝狀態
+python scripts/download_models.py              # default zh-en (Chinese & English, recommended)
+python scripts/download_models.py --model zh   # Chinese only
+python scripts/download_models.py --model en   # English only
+python scripts/download_models.py --list      # show install status
 ```
 
-模型放置於 `desktop-win/models/`（已列於 `.gitignore`，不會誤推入倉庫；打包後的 exe 則放在 exe 同目錄 `models/`）。支援斷點續傳與 sha256 完整性檢查。
+Models live in `desktop-win/models/` (git-ignored; the packaged exe uses `models/` next to the exe). Downloads are resumable with sha256 integrity checks.
 
-**自訂喚醒詞**（免重訓）：編輯 `models/keywords.txt`，每行一個詞組，拼音聲母韻母以空格分隔：
+**Custom wake words** (no retraining): edit `models/keywords.txt`, one phrase per line, pinyin initials/finals separated by spaces:
 
 ```
 x iǎo yǐng @小影
-āi jìng lín @幻影精靈
+āi jìng lín @幻影精灵
 ```
 
-**語音喚醒管線**：喚醒詞命中 → 桌寵切換「聆聽中」（15 秒內可下指令）→「處理中」→ 回到待機。骨架階段支援正則意圖（開記事本／小算盤／瀏覽器、晚安全端休眠、下載模型），ASR 離線轉文字為後續里程碑。
+**Voice wake pipeline**: wake-word hit → pet switches to "listening" (commands accepted for 15 s) → "processing" → back to idle. The skeleton stage supports regex intents (notepad / calculator / browser, good-night sleep, model download); offline ASR-to-text is a later milestone.
 
-打包單檔 `.exe`（或交給 GitHub Actions）：
+Build a single-file `.exe` (or let GitHub Actions do it):
 
 ```powershell
 pip install pyinstaller
 pyinstaller build.spec
 ```
 
-模型大檔不打包進 `.exe`，維持輕量；exe 首次啟動同樣會氣泡提示一鍵下載模型。
+Large model files are not bundled into the exe; on first start the exe offers the same one-tap model download.
 
-### Agent 狀態接入（OpenCode / MCP / Hook）
+### Agent state integration (OpenCode / MCP / hooks)
 
-任何能執行指令或發 HTTP 請求的 Agent 都能推送狀態：
+Any agent that can run a command or send an HTTP request can push state:
 
 ```bash
 curl -X POST http://127.0.0.1:47825/state -H "Content-Type: application/json" \
-  -d '{"state":"coding","message":"正在編輯 pet_window.py","title":"幻影骨架"}'
+  -d '{"state":"coding","message":"Editing pet_window.py","title":"PhantomShade skeleton"}'
 ```
 
-Hook 腳本用法（stdin JSON → 自動映射狀態）見 [`desktop-win/hooks/README.md`](desktop-win/hooks/README.md)。
+Hook script usage (stdin JSON → automatic state mapping) is in [`desktop-win/hooks/README.md`](desktop-win/hooks/README.md).
 
-### 跨端連線（Windows ↔ Android）
+### Cross-device link (Windows ↔ Android)
 
-- Windows 端自動啟動 **WebSocket 服務端**（`0.0.0.0:47826`，訊息格式見 `shared-protocol/PROTOCOL.md`）與 **mDNS 廣播**（`_phantomshade._tcp.`）。
-- Android 端主控台點「掃描」即可 mDNS 自動發現電腦並自動連線，或手動輸入 IP + Port `47826`。
-- 連線後：桌面 Agent 狀態與氣泡通知即時同步到手機懸浮精靈；手機上的指令輸入框可跨端下指令到桌面端執行。
-- **跨端功能包**（幻訊 v5.0.0 同款，預設關閉剪貼簿同步其餘全開）：
-  - 找手機：對桌寵說「找手機」→ 手機響鈴 + 震動 + 通知（30 秒自動停）。
-  - 快速筆記：「筆記 …」→ 文字推到手機通知。
-  - 開網址：「打開網址 …」→ 手機瀏覽器開啟。
-  - 剪貼簿同步：「複製到手機 …」→ 寫入手機剪貼簿（需在設定面板或手機端開啟）。
-  - 裝置狀態：手機連上自動回報電量與充電狀態（桌寵氣泡顯示）。
-- **連不上時檢查**：
-  1. 電腦端已啟動且彈出 Windows 防火牆時有點「允許存取」（首次啟動會氣泡提醒）；
-  2. 手機與電腦在同一 Wi-Fi／區域網路；
-  3. 手機端輸入的 IP 是電腦的區網 IP（`ipconfig` 查看IPv4 位址），Port `47826`。
-- 手機端已開放明文流量（`usesCleartextTraffic`）以允許區網 `ws://` 連線；僅限區域網路使用，不建議對外網開放埠。
+- The Windows app starts a **WebSocket server** (`0.0.0.0:47826`, message format in `shared-protocol/PROTOCOL.md`) and advertises it via **mDNS** (`_phantomshade._tcp.`).
+- On the Android console, tap **Scan** to discover the desktop over mDNS and connect automatically, or enter the IP + port `47826` manually.
+- Once connected: desktop agent states and bubbles sync to the phone in real time, and the phone's command input forwards commands to the desktop.
+- **Cross-device feature pack** (same as PhantomCheck v5.0.0; clipboard sync off by default, everything else on):
+  - **Find my phone**: say "find my phone" to the pet → the phone rings + vibrates + notifies (auto-stops after 30 s).
+  - **Quick note**: "note ..." → the text is pushed to the phone as a notification.
+  - **Open URL**: "open url ..." → the phone's browser opens it.
+  - **Clipboard sync**: "copy to phone ..." → written to the phone clipboard (must be enabled in Settings or on the phone).
+  - **Device status**: the phone reports battery level and charging state on connect (shown as a pet bubble).
+- **If the connection fails, check**:
+  1. the desktop app is running and you clicked "Allow access" on the Windows firewall prompt (a bubble reminds you on first start);
+  2. the phone and the PC are on the same Wi-Fi / LAN;
+  3. the IP is the PC's LAN IP (check `ipconfig` for the IPv4 address), port `47826`.
+- The Android app allows cleartext traffic (`usesCleartextTraffic`) for LAN `ws://` links; intended for LAN use only, do not expose the port to the internet.
 
-### 更新與版本制度
+### Updates and release policy
 
-沿用幻訊 PhantomCheck 的更新制度：
+Follows the PhantomCheck update policy:
 
-- 雙端內建「檢查更新」：stable 通道只看正式 Release（`releases/latest`），beta 通道含測試版取 semver 最高者；無 token、離線或限流時靜默失敗。
-- Windows 端每次啟動自動背景檢查（設定面板可關閉），有新版本才氣泡通知一次；**單擊桌寵 → 「關於」**可看版本與通道、該版更新內容捲動閱讀、一鍵「檢查更新」與「打開下載頁」；更新通道（穩定版/測試版）在設定面板切換。
-- **prerelease-first 發佈**：新版本先推 `prerelease/v*` 分支發測試版（Release 標記 Pre-release），實測通過後到該 Release 頁面取消 Pre-release 勾選即升格正式版（tag 不變，stable 通道使用者隨即看得到）。
+- Both apps have a built-in **Check for Updates**: the stable channel only looks at official releases (`releases/latest`); the beta channel includes prereleases and picks the highest semver. No token; offline or rate-limited checks fail silently.
+- The Windows app auto-checks in the background on every start (toggleable in Settings) and notifies once via bubble only when a newer version exists. **Single-click the pet → About** shows the version, channel, the release notes of the new version (scrollable), plus one-tap "Check for Updates" and "Open downloads page". The channel (stable/beta) is switchable in Settings.
+- **prerelease-first releases**: a new version first goes out on a `prerelease/v*` branch as a pre-release (Release marked Pre-release); after real-device testing, uncheck Pre-release on the Release page to promote it (the tag is unchanged, and stable-channel users see it immediately).
 
-### Android 端
+### Android app
 
 ```bash
 cd android-app
 gradle assembleDebug      # Debug APK
-gradle assembleRelease    # Release APK（以 debug key 簽署，便於安裝測試）
+gradle assembleRelease    # Release APK (signed with the debug key for easy testing)
 ```
 
-安裝後：首次啟動有 3 步新手教學（可略過）→ 主畫面申請「懸浮在其他應用上層」權限 → 啟動懸浮精靈 → 拖拽、貼邊自動半透明、雙擊喚出指令輸入框。其他：右上角切換深淺主題、設定卡可開「開機自動啟動懸浮精靈」與「接收電腦剪貼簿」、一鍵「回報電量」。本機資料不進雲端備份（`allowBackup=false`）。
+After installing: a 3-step onboarding guide on first launch (skippable) → grant the "Display over other apps" permission → start the floating pet → drag it, edge-snap dimming, double-tap for the command input. Also: dark/light theme toggle (top-right), settings card with "Autostart floating pet on boot" and "Receive desktop clipboard" switches, one-tap "Report battery". Local data never enters cloud backups (`allowBackup=false`).
 
 ## CI/CD
 
-`.github/workflows/build.yml`：
+`.github/workflows/build.yml`:
 
-- **build-windows**：`windows-latest` + Python 3.12 + PyInstaller → 單檔 `PhantomShade.exe`（建置前先跑 34 項純邏輯測試 `desktop-win/tests/test_logic.py`）
-- **build-android**：`ubuntu-latest` + JDK 17 + Gradle → `app-debug.apk` / `app-release.apk`
-- 推送 `v*` tag、`release/<tag>` 分支（正式版）或 `prerelease/<tag>` 分支（測試版）時自動建立 GitHub Release 並附上雙端成品；每個成品附 `.sha256` 完整性檔，Release 說明取自 `CHANGELOG.md` 對應版本段落。
+- **build-windows**: `windows-latest` + Python 3.12 + PyInstaller → single-file `PhantomShade.exe` (runs the pure-logic test suite `desktop-win/tests/test_logic.py` before building)
+- **build-android**: `ubuntu-latest` + JDK 17 + Gradle → `app-debug.apk` / `app-release.apk`
+- Pushing a `v*` tag, a `release/<tag>` branch (official) or a `prerelease/<tag>` branch (pre-release) automatically creates a GitHub Release with both builds; every asset ships with a `.sha256` integrity file, and the Release notes are taken from the matching `CHANGELOG.md` section.
 
-## 技術參考
+## Technical references
 
-本專案骨架參考並萃取了以下開源專案的實作經驗：
+This project's skeleton draws on the implementation experience of these open-source projects:
 
-- [Wlaeg/antigravity-pet](https://github.com/Wlaeg/antigravity-pet) — Lifecycle Hooks 事件橋接（stdin JSON → 本地 HTTP Loopback `/state`、`/approval`、`/health`）、狀態氣泡、審批決定回寫 stdout
-- [laijliang/desktop-pet-agent](https://github.com/laijliang/desktop-pet-agent) — pywebview 視窗透明化（`WS_EX_NOREDIRECTIONBITMAP` + `DwmExtendFrameIntoClientArea`）、Win32 拖拽、PyInstaller + GitHub Actions 打包
-- [princekin-f/EasyFloat](https://github.com/princekin-f/EasyFloat) — Android `TYPE_APPLICATION_OVERLAY` 懸浮窗、拖拽手勢判定（`dx²+dy²<81`）、貼邊吸附動畫
-- [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — 開放詞彙 Keyword Spotting（`keywords.txt` 免重訓自訂喚醒詞）、Silero VAD、Windows Python 與 Android Kotlin 標準呼叫寫法
+- [Wlaeg/antigravity-pet](https://github.com/Wlaeg/antigravity-pet) - lifecycle hook event bridging (stdin JSON → local HTTP loopback `/state`, `/approval`, `/health`), state bubbles, approval decisions written back to stdout
+- [laijliang/desktop-pet-agent](https://github.com/laijliang/desktop-pet-agent) - pywebview window transparency (`WS_EX_NOREDIRECTIONBITMAP` + `DwmExtendFrameIntoClientArea`), Win32 dragging, PyInstaller + GitHub Actions packaging
+- [princekin-f/EasyFloat](https://github.com/princekin-f/EasyFloat) - Android `TYPE_APPLICATION_OVERLAY` floating windows, drag gesture detection (`dx²+dy²<81`), edge-snap animation
+- [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) - open-vocabulary Keyword Spotting (`keywords.txt` custom wake words without retraining), Silero VAD, standard call patterns for Windows Python and Android Kotlin
 
 ## License
 

@@ -1,83 +1,113 @@
 # Changelog
 
-## v0.2.0（2026-12-07）
+## v0.3.0 (2026-12-07)
 
-幻訊搬運輪：把幻訊 PhantomCheck 確定能用的技術全面移植，並針對「操作不直覺、對外行人不友善」重做操作模型（單擊選單 + 設定面板，不再只有雙擊打字）。共 36 項功能與修復。
+English localization + full-screen console round. The entire UI, code comments, docs and release notes are now English, and the desktop app gains a full-screen control console so it can always be controlled and exited.
 
-### Windows 桌面端：操作模型重做
-- **單擊快捷選單**：單擊寵物彈出 8 顆按鈕選單（設定 / 關於 / 歷史 / 勿擾 / 找手機 / 筆記 / 網址 / 隱藏），雙擊才是指令輸入。外行人不用背任何指令也能完成所有操作。
-- **設定面板（GUI）**：更新通道（穩定版/測試版）、啟動自動檢查、勿擾模式、氣泡時長（3-20 秒）、寵物大小（0.8x/1.0x/1.2x）、剪貼簿同步、開機自啟，全部圖形介面開關，即改即生效。
-- **關於面板**：版本、倉庫連結、WS 埠一覽，附「檢查更新」與「打開下載頁」按鈕。
-- **更新內容捲動顯示**：檢查到新版本時，該版的 Release Notes 直接在關於面板內捲動閱讀（幻訊 ReleaseNotesPreviewBox 同款）。
-- **一鍵快速指令**：選單直達常用功能（找手機、快速筆記、開網址、勿擾），不用打字。
-- **通知歷史（20 則）**：氣泡歷史面板隨時回看錯過的訊息；勿擾模式下氣泡只進歷史、不彈出。
-- **位置重設**：寵物拖到找不到的地方時，選單一鍵回到畫面中央偏右下。
-- **隱藏寵物**：透過托盤或選單隱藏（有托盤時才提供，避免隱藏後叫不回來）。
+### Windows desktop: full-screen control console
+- **Console window (v0.3.0 headline)**: a normal, resizable, maximized window ("PhantomShade Console") with a title bar, opened from the pet menu (🖥 Console), the tray ("Open Console"), or automatically on start. Closing it only closes the console; the pet and tray keep running.
+- **Guaranteed exit**: a prominent red "Quit PhantomShade" button in the console header closes every window (console + pet) and stops the tray. The pet menu and tray Quit items do the same. No more "cannot quit" situations.
+- **Console cards**: Pet (show/hide, size S/M/L, reset position), Notifications (DND, bubble duration, history with clear), Updates (channel, auto-check, synchronous check with release notes), Cross-device (clipboard sync, link port, find my phone), Autostart, Voice (start/stop/download model), Command input, About. The console polls status every 2 s.
 
-### Windows 桌面端：系統整合（幻訊制度搬運）
-- **系統托盤**：pystray 托盤選單（顯示 / 隱藏 / 勿擾 / 檢查更新 / 關於 / 離開），托盤不可用時自動降級不影響主功能。
-- **開機自啟**：HKCU Run 機碼（設定面板開關，免管理員權限）。
-- **單實例防雙開**：Named Mutex，重複開啟直接退出（幻訊 v4.9.0 同款）。
-- **啟動自動檢查更新**：背景執行、失敗靜默、僅有新版本時氣泡通知一次。
-- **點擊穿透三重防護**：主動清除 `WS_EX_LAYERED` / `WS_EX_NOACTIVATE` / `WS_EX_TRANSPARENT` 三個會造成「點不到、打不了字」的樣式位元（冪等，任何來源殘留都復原）。
+### Windows desktop: English UI + fixes
+- **Full English UI**: pet menu, settings/about/history panels, bubbles, tray menu, approval prompts and all command replies are English (Chinese command phrases still work, e.g. "找手機" still finds the phone).
+- **English command patterns added**: "find my phone", "note ...", "open url ...", "copy to phone", "check update", "download page", "good night", "notepad", "calculator", "browser", "help", "about".
+- **show_pet API**: the console and tray can bring the pet back after hiding.
+- **clear_history API**: one-tap history clearing from the console.
+- **check_update_sync API**: the console shows update results (including release notes) without needing push callbacks.
+- **quit_app hardening**: closes all windows via a single quit callback, with a fallback that destroys each window individually.
 
-### Windows 桌面端：跨端功能包（幻訊 v5.0.0 同款）
-- **找手機**：對寵物說「找手機」→ 手機響鈴 + 震動 + 通知，30 秒自動停止。
-- **快速筆記**：「筆記 …」→ 文字立刻推到手機通知。
-- **開網址**：「打開網址 …」→ 手機瀏覽器直接開啟。
-- **剪貼簿同步**：「複製到手機 …」→ 寫入手機剪貼簿（**預設關閉**，需在設定面板或手機端明確開啟）。
-- **裝置狀態**：手機連上時自動回報電量與充電狀態，氣泡顯示「手機電量 85%（充電中）」。
+### Android: English UI
+- **Full English UI**: onboarding guide, console cards, floating pet toasts/notifications, link client messages, update checker texts.
+- **App name**: now "PhantomShade" (was localized).
+- versionCode 4 / versionName 0.3.0.
 
-### Android 端
-- **新手教學 3 步引導卡**：首次啟動逐步說明「幻影是什麼 → 電腦端安裝 → 掃描連線」，可略過、只出現一次。
-- **深淺主題切換**：右上角一鍵切換，偏好記住（預設深色）。
-- **開機自啟精靈**：BootReceiver 於開機後自動啟動懸浮精靈（需懸浮窗權限 + 設定開啟，任一不成立靜默略過）；懸浮精靈服務升級為前哨服務（specialUse 型 + LOW 常駐通知），否則 Android 8+ 背景啟動會被系統拒絕。
-- **設定卡**：開機自啟開關、剪貼簿同步開關（預設關閉）、「回報電量」一鍵按鈕。
-- **找手機響鈴**：預設鈴聲 + Waveform 震動 + 通知，收到桌面端呼叫即響。
-- **筆記與剪貼簿通知**：快速筆記以通知顯示（Android 13+ 未授權通知時退回 Toast）。
-- **事件歷史擴充**：最近事件顯示 8 則 + 一鍵清除。
-- **隱私加固**：`allowBackup="false"` + `dataExtractionRules`（本機 IP / 連線紀錄不進雲端備份）。
-- **通知頻道**：Android 8+ 通知頻道「幻影跨端通知」，使用者可單獨靜音。
+### Documentation & infrastructure
+- **README.md rewritten in English** (project intro, quick start, cross-device guide, release policy).
+- **ARCHITECTURE.md added**: full system design (processes, HTTP 47825 / WS 47826, mDNS, sherpa-onnx KWS, protocol, CI/CD).
+- **CHANGELOG.md translated to English** (v0.1.0 - v0.3.0).
+- **shared-protocol docs and schema**: English; schema now includes the v0.2.0 message types (findmyphone.ring, note.push, clipboard.sync, url.open, device.status, device.status.request).
+- **Code comments/docstrings**: all Python and Kotlin sources now English.
+- **CI workflow comments**: English; test count now 36.
+
+## v0.2.0 (2026-12-07)
+
+PhantomCheck port round: ported every proven PhantomCheck technique and rebuilt the operation model around "not intuitive, not beginner-friendly" (single-click menu + settings panels instead of double-click typing only). 36 features and fixes.
+
+### Windows desktop: operation model rebuilt
+- **Single-click quick menu**: single-click the pet opens an 8-button menu (Settings / About / History / DND / Find phone / Note / URL / Hide); double-click is the command input. Beginners can do everything without memorizing commands.
+- **Settings panel (GUI)**: update channel (stable/beta), auto-check on start, DND, bubble duration (3-20 s), pet size (0.8x/1.0x/1.2x), clipboard sync, autostart - all GUI toggles, applied immediately.
+- **About panel**: version, repo link, WS port, with "Check for Updates" and "Open downloads page" buttons.
+- **Scrollable release notes**: when a new version is found, its release notes are scrollable right inside the About panel.
+- **One-tap quick actions**: menu shortcuts to common features (find phone, quick note, open URL, DND) without typing.
+- **Notification history (20 entries)**: review missed bubbles anytime; in DND mode bubbles only go to history.
+- **Position reset**: one tap brings the pet back on screen if it was dragged away.
+- **Hide pet**: via tray or menu (only offered when the tray is available, so it can always be restored).
+
+### Windows desktop: system integration (PhantomCheck policies)
+- **System tray**: pystray menu (Show / Hide / DND / Check for Updates / About / Quit); auto-degrades when unavailable.
+- **Autostart**: HKCU Run key (settings toggle, no admin rights needed).
+- **Single-instance guard**: named mutex; a second launch exits immediately.
+- **Auto-check on start**: background, silent on failure, one bubble only when a newer version exists.
+- **Triple click-through defense**: actively clears `WS_EX_LAYERED` / `WS_EX_NOACTIVATE` / `WS_EX_TRANSPARENT` (the three style bits that cause "cannot click / cannot type"; idempotent, restores any residue).
+
+### Windows desktop: cross-device feature pack (PhantomCheck v5.0.0)
+- **Find my phone**: say "find my phone" → the phone rings + vibrates + notifies, auto-stops after 30 s.
+- **Quick note**: "note ..." → the text is pushed to the phone notification immediately.
+- **Open URL**: "open url ..." → the phone's browser opens it.
+- **Clipboard sync**: "copy to phone ..." → written to the phone clipboard (**off by default**, must be enabled explicitly).
+- **Device status**: the phone reports battery level and charging state on connect ("Phone battery 85% (charging)").
+
+### Android
+- **3-step onboarding guide**: first launch walks through "what PhantomShade is → install the desktop app → scan and connect"; skippable, shown once.
+- **Dark/light theme toggle**: one tap top-right, preference remembered (default dark).
+- **Autostart pet on boot**: BootReceiver starts the floating pet after reboot (needs overlay permission + the setting on; silently skipped otherwise); the floating pet service became a foreground service (specialUse type + LOW notification), otherwise Android 8+ rejects background starts.
+- **Settings card**: autostart toggle, clipboard sync toggle (default off), one-tap "Report battery".
+- **Find-my-phone ringing**: default ringtone + waveform vibration + notification.
+- **Note & clipboard notifications**: quick notes appear as notifications (falls back to Toast when notification permission is missing on Android 13+).
+- **Event history**: shows the last 8 events with one-tap clear.
+- **Privacy hardening**: `allowBackup="false"` + `dataExtractionRules` (local IP / connection history never enter cloud backups).
+- **Notification channel**: "PhantomShade cross-device notifications" on Android 8+, individually mutable.
 
 ### CI/CD
-- **邏輯測試進 CI**：`desktop-win/tests/test_logic.py` 34 項純邏輯測試（設定合併、semver 解析、指令意圖、歷史、勿擾）隨每次建置執行。
-- **.sha256 資產**：每個 exe / apk 附獨立 sha256 檔，下載後可驗完整性。
-- **CHANGELOG 式 Release Notes**：Release 說明直接取自 CHANGELOG 對應版本段落（關閉自動生成）。
+- **Logic tests in CI**: 34 pure-logic tests (`desktop-win/tests/test_logic.py`) run on every build.
+- **.sha256 assets**: every exe/apk ships with a separate sha256 file for integrity verification.
+- **CHANGELOG-based release notes**: Release bodies are taken from the matching CHANGELOG section (auto-generation disabled).
 
-## v0.1.1（2026-12-07）
+## v0.1.1 (2026-12-07)
 
-v0.1.0 實測回饋大修：桌寵點擊穿透、無法打字、手機連不上與介面問題。
+Big fix round from v0.1.0 field testing: click-through, cannot type, phone cannot connect, UI issues.
 
-### Windows 桌面端
-- **修復點擊完全穿透**：`apply_pet_transparency` 只設 `WS_EX_LAYERED` 而未呼叫 `SetLayeredWindowAttributes`，DWM 將整個視窗視為 alpha=0，所有點擊落到下方視窗（連模型下載詢問按鈕都按不到）。改為完全不用 LAYERED，透明交給 `WS_EX_NOREDIRECTIONBITMAP` + DWM 玻璃化，並主動清除殘留樣式位元（冪等）。
-- **修復無法打字**：建窗改 `focus=True`（`focus=False` 會自動加 `WS_EX_NOACTIVATE`，指令輸入框永遠拿不到鍵盤焦點），並移除 NOACTIVATE 樣式。
-- **修復啟動時序**：語音喚醒啟動、模型下載詢問、防火牆提示、更新檢查全部移到視窗 `shown` 事件後的背景執行緒，避免前端未就緒時 `evaluate_js` 靜默失敗。
-- 新增「關於」指令（版本 / 倉庫 / 更新通道 / WS 埠）、「檢查更新」（stable / beta 通道，沿用幻訊制度：無 token、失敗靜默）、「打開下載頁」。
-- 啟動自動檢查更新（背景、僅新版本時氣泡通知）；跨端連線啟用時顯示防火牆允許提示。
-- 前端載入即顯示操作提示氣泡（拖我移動 · 雙擊下指令）。
+### Windows desktop
+- **Fixed complete click-through**: `apply_pet_transparency` set `WS_EX_LAYERED` without calling `SetLayeredWindowAttributes`, so DWM treated the whole window as alpha=0 and every click fell through (even the model-download prompt buttons were unclickable). Now LAYERED is not used at all; transparency comes from `WS_EX_NOREDIRECTIONBITMAP` + DWM glassing, with residual style bits actively cleared (idempotent).
+- **Fixed cannot type**: window creation switched to `focus=True` (`focus=False` auto-adds `WS_EX_NOACTIVATE`, so the command input never got keyboard focus), and the NOACTIVATE style is removed.
+- **Fixed startup ordering**: voice wake start, model download prompt, firewall hint and update check all moved to background threads after the window `shown` event, avoiding silent `evaluate_js` failures before the frontend was ready.
+- Added "about" command (version / repo / update channel / WS port), "check update" (stable / beta channels, PhantomCheck policy: no token, silent on failure), "open downloads page".
+- Auto-check on start (background, bubble only on newer versions); firewall allow hint when the cross-device link is enabled.
+- Operation hint bubble on frontend load (drag to move · double-click to command).
 
-### Android 端
-- **修復連不上 Windows**：`usesCleartextTraffic="true"`（targetSdk 28+ 預設封鎖明文 `ws://` 連線）；新增 `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` 權限供 mDNS 掃描。
-- **修復瀏海遮擋**：`enableEdgeToEdge()` + 根布局 `windowInsetsPadding(WindowInsets.safeDrawing)`（targetSdk 35 強制 edge-to-edge）。
-- 主控台全面重整：分區卡片（懸浮精靈 / 語音喚醒 / 跨端連結 / 關於與更新）、連線狀態指示燈（已連線 / 連線中 / 未連線）、mDNS 一鍵掃描自動填入 IP/Port 並自動連線、連線疑難排解提示。
-- WebSocket 客戶端指數退避自動重連（1s → 30s 上限，連上歸零；`close()` 主動斷線不重連）。
-- 新增「關於與更新」卡片：版本資訊、stable / beta 通道切換、檢查更新、打開下載頁。
+### Android
+- **Fixed cannot connect to Windows**: `usesCleartextTraffic="true"` (targetSdk 28+ blocks cleartext `ws://` by default); added `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` permissions for mDNS scanning.
+- **Fixed notch occlusion**: `enableEdgeToEdge()` + root layout `windowInsetsPadding(WindowInsets.safeDrawing)` (targetSdk 35 forces edge-to-edge).
+- Console rebuilt with section cards (floating pet / voice wake / cross-device link / about & updates), a connection status light (connected / connecting / disconnected), one-tap mDNS scan that fills IP/port and auto-connects, and troubleshooting hints.
+- WebSocket client exponential-backoff auto-reconnect (1s → capped 30s, reset on connect; explicit `close()` does not reconnect).
+- Added the "About & Updates" card: version info, stable / beta channel toggle, check for updates, open downloads page.
 
 ### CI/CD
-- 新增 `prerelease/<tag>` 分支觸發：發佈為 GitHub Pre-release（幻訊 prerelease-first 制度：先測試版、實測通過後到 Release 頁取消 Pre-release 勾選升格正式版）。
+- Added `prerelease/<tag>` branch trigger: publishes as a GitHub pre-release (PhantomCheck prerelease-first policy: pre-release first, then uncheck Pre-release on the Release page to promote).
 
-## v0.1.0（2026-12-07）
+## v0.1.0 (2026-12-07)
 
-首個自動打包版本。
+First automatically packaged release.
 
-### Windows 桌面端（PhantomShade.exe）
-- pywebview + Win32 透明無邊框置頂桌寵（拖拽、貼邊、雙擊下指令）
-- 本地 HTTP 狀態伺服器 127.0.0.1:47825（/state /say /approval /health）
-- 離線語音喚醒（sherpa-onnx KWS）：喚醒詞命中 → 待機 → 聆聽中 → 處理中
-- 喚醒模型一鍵下載（scripts/download_models.py，斷點續傳 + sha256 完整性檢查）
-- 跨端 WebSocket 服務端 0.0.0.0:47826 + mDNS 廣播 _phantomshade._tcp.
+### Windows desktop (PhantomShade.exe)
+- pywebview + Win32 transparent frameless topmost pet (dragging, edge-snap, double-click commands)
+- Local HTTP state server 127.0.0.1:47825 (/state /say /approval /health)
+- Offline voice wake (sherpa-onnx KWS): wake-word hit → idle → listening → processing
+- One-tap wake model download (scripts/download_models.py, resumable + sha256 integrity check)
+- Cross-device WebSocket server 0.0.0.0:47826 + mDNS advertisement _phantomshade._tcp.
 
-### Android 端（app-debug.apk / app-release.apk）
-- Compose 主控台 + 全局懸浮精靈（拖拽、貼邊半透明、雙擊指令框）
-- WebSocket 客戶端 + mDNS 自動發現 Windows 端
-- sherpa-onnx KWS JNI 介面（待導入 AAR 後啟用喚醒）
+### Android (app-debug.apk / app-release.apk)
+- Compose console + global floating pet (dragging, edge-snap dimming, double-tap command input)
+- WebSocket client + mDNS auto-discovery of the Windows side
+- sherpa-onnx KWS JNI interface (wake activates once the AAR is integrated)

@@ -1,5 +1,5 @@
-// 幻影 PhantomShade — sherpa-onnx Silero/Ten VAD JNI 介面
-// 依 k2-fsa/sherpa-onnx 官方 kotlin-api (Vad.kt) 重建。
+// PhantomShade - sherpa-onnx Silero/Ten VAD JNI interface
+// Rebuilt from the official k2-fsa/sherpa-onnx kotlin-api (Vad.kt).
 package com.hwanshen.phantomshade.onnx
 
 import android.content.res.AssetManager
@@ -88,7 +88,7 @@ class Vad(
     private external fun flush(ptr: Long)
 }
 
-// silero_vad.onnx 下載：
+// silero_vad.onnx download:
 // https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 fun getVadModelConfig(type: Int): VadModelConfig? {
     return when (type) {
