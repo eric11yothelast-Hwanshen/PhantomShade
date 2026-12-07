@@ -15,7 +15,7 @@
         "state.sync", "bubble.notify", "voice.command", "command.ack", "pet.state",
         "approval.request", "approval.response",
         "ping", "pong", "link.rtt", "error",
-        "findmyphone.ring", "note.push", "clipboard.sync", "url.open",
+        "findmyphone.ring", "note.push", "clipboard.sync", "url.open", "macros.sync", "macros.sync",
         "device.status", "device.status.request"
       ]
     },
@@ -143,6 +143,56 @@
             "required": ["url"],
             "properties": {
               "url": { "type": "string", "pattern": "^https?://" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "macros.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["macros"],
+            "properties": {
+              "macros": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "trigger"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "label": { "type": "string" },
+                    "trigger": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "macros.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["macros"],
+            "properties": {
+              "macros": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "trigger"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "label": { "type": "string" },
+                    "trigger": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
             }
           }
         }
