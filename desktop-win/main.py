@@ -28,7 +28,7 @@ import webview
 
 from phantomshade.api import PetApi
 from phantomshade.commands import CommandHandler
-from phantomshade.config import data_dir, load_config, save_config
+from phantomshade.config import load_config, log_path, save_config
 from phantomshade.mdns import MdnsBroadcaster
 from phantomshade.state_server import StateServer
 from phantomshade.updater import check_update
@@ -38,15 +38,19 @@ from phantomshade.win32_utils import (
     acquire_single_instance,
     apply_pet_transparency,
     center_position,
+    clamp_peek,
+    dpi_scale,
+    get_window_rect,
     hwnd_of,
     is_autostart_enabled,
     is_fullscreen_active,
     is_position_visible,
+    move_window_to,
     set_autostart,
 )
 from phantomshade.ws_server import WsServer
 
-LOG_PATH = data_dir() / "PhantomShade.log"
+LOG_PATH = log_path()
 LOG_MAX_BYTES = 200 * 1024
 
 
@@ -182,7 +186,19 @@ def main() -> None:
     _setup_file_logging()
 
     # ── single-instance guard ─────────────────────────────────
-    if not acquire_single_instance():
+    # v0.5.0: a self-update relaunch passes --updated. The old process is still
+    # shutting down at that moment, so the fresh build waits for the mutex
+    # instead of exiting immediately (that was the "app disappears after
+    # updating" bug).
+    relaunched = any(str(a).lower() == "--updated" for a in sys.argv[1:])
+    acquired = acquire_single_instance()
+    if not acquired and relaunched:
+        for _ in range(80):  # ~20 s
+            time.sleep(0.25)
+            if acquire_single_instance():
+                acquired = True
+                break
+    if not acquired:
         log.warning("PhantomShade is already running (single-instance check), this process exits")
         # A windowed exe has no console: print() is invisible, so show a MessageBox.
         if sys.platform == "win32":
@@ -252,6 +268,10 @@ def main() -> None:
 
     api = PetApi(server, cfg, command_handler=router, voice=voice)
     router.on_download_model = api.download_models
+    # v0.5.0: voice/manual commands can also drive the windows
+    router.on_open_console = api.open_console
+    router.on_hide_pet = api.hide_pet
+    router.on_show_pet = api.show_pet
 
     ui_path = resource_dir() / "ui" / "pet.html"
     window = webview.create_window(
@@ -367,7 +387,14 @@ def main() -> None:
 
     def firewall_hint() -> None:
         """The WS server listens externally for the first time; hint the user to allow the firewall (once)."""
+        if cfg.get("hints", {}).get("firewallShown"):
+            return
         time.sleep(MODEL_PROMPT_DELAY_S + 1.0)
+        cfg.setdefault("hints", {})["firewallShown"] = True
+        try:
+            save_config(cfg)
+        except Exception:
+            log.debug("saving the firewall hint flag failed", exc_info=True)
         server.push_bubble(
             "📡 Cross-device link is listening on port 47826. When pairing a phone for the first time, "
             "if the Windows Firewall prompt appears, click 'Allow access', otherwise the phone cannot connect.",
@@ -420,7 +447,18 @@ def main() -> None:
         )
         decision = server.approvals.wait(request_id, 300)  # 5 minutes
         if decision == "allow":
-            api.apply_update()
+            if not api.apply_update():
+                # v0.5.0: never fail silently - the swap can be blocked by a
+                # locked exe (antivirus) or a missing staged file.
+                st = self_update.get_state()
+                server.push_bubble(
+                    "⚠ Could not apply the update: "
+                    + (st.get("error") or "unknown error")
+                    + "\nOpen About to retry, or install from the downloads page.",
+                    "error",
+                    15000,
+                    bypass_dnd=True,
+                )
 
     # v0.4.0: bubble + approval when the self-update download is verified
     from phantomshade import self_update
@@ -430,6 +468,50 @@ def main() -> None:
     def on_shown() -> None:
         hwnd = hwnd_of(window)
         apply_pet_transparency(hwnd)
+
+        # ── v0.5.0 high-DPI layout fix ─────────────────────────
+        # The window is created at 260x340 logical px. On 125 %/150 % Windows
+        # scaling the WebView viewport can end up smaller than that (173 px at
+        # 150 %), which is why the panels overflowed. Measure the real viewport
+        # and grow the window by the same ratio, so the CSS box is always
+        # 260x340 regardless of the display scale.
+        def fix_dpi_layout() -> None:
+            try:
+                iw = window.evaluate_js("window.innerWidth")
+                ih = window.evaluate_js("window.innerHeight")
+                iw = float(iw or 0)
+                ih = float(ih or 0)
+                if iw < 40 or ih < 40:
+                    return
+                scale = max(dpi_scale(hwnd), 1.0)
+                ratio_w = WINDOW_W / iw
+                ratio_h = WINDOW_H / ih
+                ratio = max(ratio_w, ratio_h)
+                if abs(ratio - 1.0) < 0.06:
+                    return
+                new_w = int(round(WINDOW_W * ratio))
+                new_h = int(round(WINDOW_H * ratio))
+                new_w = max(180, min(new_w, int(WINDOW_W * 3)))
+                new_h = max(240, min(new_h, int(WINDOW_H * 3)))
+                log.info(
+                    "high-DPI layout: viewport %sx%s (scale %.2f) -> window %sx%s",
+                    iw, ih, scale, new_w, new_h,
+                )
+                window.resize(new_w, new_h)
+                # Keep the grown window inside the desktop (it may now poke out
+                # of the right/bottom edge of a small screen).
+                time.sleep(0.15)
+                try:
+                    x, y, w, h = get_window_rect(hwnd)
+                    nx, ny = clamp_peek(x, y, w, h)
+                    if (nx, ny) != (x, y):
+                        move_window_to(hwnd, nx, ny)
+                except Exception:
+                    log.debug("post-resize clamp skipped", exc_info=True)
+            except Exception:
+                log.debug("DPI layout adjustment skipped", exc_info=True)
+
+        threading.Thread(target=fix_dpi_layout, daemon=True, name="phantom-dpi").start()
 
         def fullscreen_watcher() -> None:
             hidden = False
@@ -456,8 +538,19 @@ def main() -> None:
     # ── system tray (pystray, optional) ───────────────────────
     tray_icon = _start_tray(api, server, cfg)
 
-    # Show the console on start (config console.showOnStart, default True)
-    if cfg.get("console", {}).get("showOnStart", True):
+    # Show the console on start: first launch (discoverability) or when the user
+    # explicitly enabled console.showOnStart. v0.5.0: an autostarted pet no
+    # longer throws a maximised window over the desktop on every boot.
+    console_cfg = cfg.setdefault("console", {})
+    show_console = bool(console_cfg.get("showOnStart", False)) or not bool(
+        console_cfg.get("introShown", False)
+    )
+    if show_console:
+        console_cfg["introShown"] = True
+        try:
+            save_config(cfg)
+        except Exception:
+            log.debug("saving console.introShown failed", exc_info=True)
         create_console_window()
 
     log.info("PhantomShade started")

@@ -182,12 +182,19 @@ class WsServer:
             text = str(data.get("text", "")).strip()
             source = str(data.get("source", "manual"))
             if text and self.on_command:
+                ok = False
                 try:
-                    self.on_command(text, source)
-                    await self._send(ws, envelope("command.ack", {"ok": True}, reply_to=mid or None))
+                    # Command handling can block for seconds (webbrowser.open,
+                    # clipboard, subprocess intents). It used to run inline in
+                    # the asyncio loop, stalling every heartbeat and message for
+                    # all connected phones; run it on the default executor.
+                    await asyncio.get_running_loop().run_in_executor(
+                        None, self.on_command, text, source
+                    )
+                    ok = True
                 except Exception:
                     log.exception("voice.command handling failed")
-                    await self._send(ws, envelope("command.ack", {"ok": False}, reply_to=mid or None))
+                await self._send(ws, envelope("command.ack", {"ok": ok}, reply_to=mid or None))
         elif mtype == "approval.response":
             request_id = str(data.get("requestId", ""))
             decision = str(data.get("decision", ""))
@@ -262,3 +269,4 @@ class WsServer:
                 dead.append(ws)
         for ws in dead:
             self._clients.discard(ws)
+

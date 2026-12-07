@@ -6,9 +6,13 @@ Command sources:
 - Pet double-click input box (PetApi.send_command) -> handle(text, "manual")
 - Android cross-device forwarding (WsServer voice.command) -> handle(text, source)
 
-Skeleton stage uses regex intent matching (open notepad/calculator/browser,
-good-night sleep, download model, about, check update, open downloads page);
-everything else echoes back. ASR is a later milestone.
+Matching is an ordered regex cascade. The order matters: the first match wins,
+so a broad pattern must never sit above a specific one. Tests in
+tests/test_logic.py pin the important pairs ("update now" vs "check update",
+"unmute" vs "mute", "download page" vs "download model", ...).
+
+Every user-visible reply is English; the historical Chinese phrases are part of
+the public interface (policy: never delete a language pattern, only add).
 """
 from __future__ import annotations
 
@@ -41,6 +45,11 @@ class CommandHandler:
         self.ws = ws  # WsServer (set later; broadcasts bubble.notify / pet.state)
         self.on_download_model = on_download_model
         self.cfg = cfg or {}  # reads update.channel / ws.port (About card)
+        # v0.5.0: window actions are injected by main.py so voice/manual commands
+        # can do everything the menu can (open console, hide/show the pet).
+        self.on_open_console: Callable[[], object] | None = None
+        self.on_hide_pet: Callable[[], object] | None = None
+        self.on_show_pet: Callable[[], object] | None = None
         self._listening = False
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
@@ -84,19 +93,34 @@ class CommandHandler:
                 self._timer.cancel()
         self.set_state("processing", f"Running: {text}")
         reply = self._dispatch(text)
+        # Return to idle BEFORE pushing the reply bubble. The frontend hides the
+        # bubble on an idle state push, so pushing the reply first made it flash
+        # for a single frame and vanish (second review round finding).
+        self.set_state("idle", "")
         if reply:
             try:
-                self.server.push_bubble(reply, "info", 7000)
-                if self.ws:
-                    self.ws.broadcast(
-                        "bubble.notify",
-                        {"text": reply, "level": "info", "ttlMs": 7000},
-                    )
+                # push_bubble already forwards to the phone via
+                # StateServer.on_message -> ws.broadcast_message; the explicit
+                # ws.broadcast("bubble.notify") here duplicated every reply.
+                self.server.push_bubble(reply, "info", self._reply_ttl_ms())
             except Exception:
                 log.exception("reply bubble failed")
-        self.set_state("idle", "")
         log.info("command handled (source=%s): %s -> %s", source, text, reply)
         return reply
+
+    def _reply_ttl_ms(self) -> int:
+        """Reply bubble duration follows the Settings bubble-duration slider
+        (bubble.ttlSec, 3-20 s). The setting used to have no effect at all."""
+        try:
+            sec = int(self.cfg.get("bubble", {}).get("ttlSec", 7))
+        except (TypeError, ValueError):
+            sec = 7
+        return max(3, min(20, sec)) * 1000
+
+    def _pairing_text(self) -> str:
+        from .netinfo import lan_ip, pairing_text
+
+        return pairing_text(lan_ip(), self.cfg.get("ws", {}).get("port", 47826))
 
     # ── skeleton intent matching ─────────────────────────────
     def _dispatch(self, text: str) -> str:
@@ -112,7 +136,51 @@ class CommandHandler:
                 f"Update channel: {channel} · Cross-device WS port: {ws_port}"
             )
 
+        # Pairing info (v0.5.0): the IP the phone must type, without ipconfig
+        if re.search(
+            r"\bmy\s*ip\b|\bip\s*address\b|\blan\s*ip\b|我的\s*ip|本機\s*ip|區域(?:網路|网路)?\s*ip|"
+            r"ip\s*地址|ip\s*位址|\bpair(?:ing)?\b|how do i connect|connect my phone|配對|配对",
+            low,
+        ):
+            return f"📡 {self._pairing_text()}"
+
+        # ── v0.5.0 window control by command (voice can reach the menu too) ──
+        if re.search(r"開啟?主控|打开主控|open (?:the )?console|show (?:the )?console|主控台|控制台", low):
+            if self.on_open_console:
+                try:
+                    self.on_open_console()
+                except Exception:
+                    log.exception("open console from command failed")
+                return "🖥 Opening the console"
+            return "The console is not available in this session"
+
+        if re.search(r"隱藏|隐藏|hide (?:the )?(?:pet|ghost|me)|go away", low):
+            if self.on_hide_pet:
+                try:
+                    self.on_hide_pet()
+                except Exception:
+                    log.exception("hide pet from command failed")
+                return "🙈 Hidden (restore me from the tray or the console)"
+            return "Hiding needs the system tray; use the console instead"
+
+        if re.search(r"顯示|显示|show (?:the )?(?:pet|ghost)|come back", low):
+            if self.on_show_pet:
+                try:
+                    self.on_show_pet()
+                except Exception:
+                    log.exception("show pet from command failed")
+                return "👻 Here I am"
+            return "Show is not available in this session"
+
         # ── v0.4.0 in-app self-update: "update now" downloads + installs ──
+        if re.search(
+            r"取消更新|停止更新|cancel (?:the )?update|abort (?:the )?update", low
+        ):
+            from . import self_update
+
+            ok = self_update.cancel_update()
+            return "🛑 Update download cancelled" if ok else "Nothing is downloading right now"
+
         if re.search(
             r"更新並安裝|安装更新|安裝更新|install update|update now|self.?update|自動更新|自动更新|download (?:and )?install|直接更新", low
         ):
@@ -122,7 +190,17 @@ class CommandHandler:
             return "Starting the in-app update ⏳ (downloading the new build...)"
 
         # ── v0.4.0 hardware intents: volume / media / lock / battery / time ──
-        if re.search(r"靜音|静音|mute(?! ?point)|取消音量|unmute", low):
+        # NOTE: "unmute" contains "mute" - it must be matched first (v0.5.0 fix:
+        # saying "unmute" used to toggle mute ON).
+        if re.search(r"取消靜音|取消静音|取消音量|解除靜音|unmute|un-mute|sound on", low):
+            if sys.platform == "win32":
+                from .win32_utils import volume_step
+
+                volume_step("mute", 1)
+                return "🔊 Unmuted"
+            return "This command is Windows-only"
+
+        if re.search(r"靜音|静音|mute(?! ?point)|turn (?:the )?sound off", low):
             if sys.platform == "win32":
                 from .win32_utils import volume_step
 
@@ -170,7 +248,7 @@ class CommandHandler:
                 return "⏯ Play/Pause toggled"
             return "This command is Windows-only"
 
-        if re.search(r"鎖屏|锁屏|鎖定螢幕|锁定屏幕|lock (?:the )?(?:screen|pc|computer|windows)|lock screen", low):
+        if re.search(r"鎖屏|锁屏|鎖定螢幕|锁定屏幕|lock (?:the )?(?:screen|pc|computer|windows)", low):
             if sys.platform == "win32":
                 from .win32_utils import lock_workstation
 
@@ -205,7 +283,7 @@ class CommandHandler:
             return "Checking for updates... ⏳"
 
         # Open the downloads page (GitHub Releases)
-        if re.search(r"下載頁|下载页|打開下載|打开下载|releases?|下載程式|下载程序|download page", low):
+        if re.search(r"下載頁|下载页|打開下載|打开下载|releases?\b|下載程式|下载程序|download page", low):
             try:
                 webbrowser.open(RELEASES_URL)
             except Exception:
@@ -266,9 +344,10 @@ class CommandHandler:
                 "· Single-click me -> quick menu (Settings / About / History / DND / Console)\n"
                 "· Double-click me -> type a command, e.g.:\n"
                 "    notepad / calculator / browser · good night · find phone · note <text>\n"
-                "    volume up / down / mute · next track / play pause · lock screen\n"
-                "    battery · what time / what date · check update · update now\n"
-                "· Drag me -> move (position is remembered)\n"
+                "    volume up / down / mute / unmute · next track / play pause · lock screen\n"
+                "    battery · what time / what date · my ip · open console\n"
+                "    check update · update now · cancel update\n"
+                "· Drag me -> move (position is remembered, works across monitors)\n"
                 "· Say the wake word -> voice command\n"
                 "· Tray icon -> hide / show / console / quit"
             )
@@ -279,7 +358,7 @@ class CommandHandler:
                 return "Downloading the wake model ⏳ (zh-en bilingual, ~38 MB)"
             return "Model download is not available"
 
-        if re.search(r"晚安|休息一下|睡覺|good night|sleep|bedtime", text.lower()):
+        if re.search(r"晚安|休息一下|睡覺|good night|sleep|bedtime", low):
             if self.ws:
                 self.ws.broadcast(
                     "pet.state", {"state": "sleep", "reason": "voice", "origin": "desktop"}
@@ -340,8 +419,10 @@ class CommandHandler:
         if result is None:
             self.server.push_bubble("⚠ Update check failed (offline or GitHub rate limit), try later", "warn", 8000)
         elif result["isNewer"]:
+            # Update notices are critical: they bypass DND (policy).
             self.server.push_bubble(
-                f"🎉 New version {result['latest']} available!\n{result['url']}", "success", 15000
+                f"🎉 New version {result['latest']} available!\n{result['url']}", "success", 15000,
+                bypass_dnd=True,
             )
             if self.ws:
                 self.ws.broadcast(
@@ -373,5 +454,7 @@ class CommandHandler:
             "Watch the About panel or Console for progress.",
             "info",
             8000,
+            bypass_dnd=True,
         )
         self_update.download_update(result)
+

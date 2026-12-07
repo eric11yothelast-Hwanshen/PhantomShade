@@ -41,6 +41,13 @@ if IS_WINDOWS:
     _user32 = ctypes.windll.user32
     _dwmapi = ctypes.windll.dwmapi
     _kernel32 = ctypes.windll.kernel32
+    # v0.5.0: HANDLE is pointer-sized. Without an explicit restype ctypes assumes
+    # c_int, which truncates 64-bit handles - CloseHandle() then releases a
+    # garbage handle (or none) and the single-instance mutex can never be freed.
+    _kernel32.CreateMutexW.restype = wintypes.HANDLE
+    _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 else:  # pragma: no cover - for cross-platform dev checks
     _user32 = None
     _dwmapi = None
@@ -65,6 +72,10 @@ HWND_TOPMOST = -1
 
 SM_CXSCREEN = 0
 SM_CYSCREEN = 1
+SM_XVIRTUALSCREEN = 76
+SM_YVIRTUALSCREEN = 77
+SM_CXVIRTUALSCREEN = 78
+SM_CYVIRTUALSCREEN = 79
 
 ERROR_ALREADY_EXISTS = 183
 
@@ -150,12 +161,59 @@ def screen_size() -> tuple[int, int]:
     )
 
 
+def virtual_screen() -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the whole virtual desktop (all monitors).
+
+    v0.5.0: the previous code used SM_CXSCREEN/SM_CYSCREEN (primary monitor
+    only), so a pet parked on a second monitor at a negative x - or a laptop
+    screen to the left of an external display - was treated as "off-screen" and
+    forcibly teleported to the primary centre at every launch.
+    """
+    if not IS_WINDOWS:
+        return (0, 0, 1920, 1080)
+    try:
+        vx = int(_user32.GetSystemMetrics(SM_XVIRTUALSCREEN))
+        vy = int(_user32.GetSystemMetrics(SM_YVIRTUALSCREEN))
+        vw = int(_user32.GetSystemMetrics(SM_CXVIRTUALSCREEN))
+        vh = int(_user32.GetSystemMetrics(SM_CYVIRTUALSCREEN))
+        if vw > 0 and vh > 0:
+            return (vx, vy, vw, vh)
+    except Exception:
+        log.exception("virtual screen metrics failed")
+    sw, sh = screen_size()
+    return (0, 0, sw, sh)
+
+
+def dpi_scale(hwnd: int) -> float:
+    """Effective DPI scale of a window (1.0 = 96 dpi, 1.5 = 150 % scaling).
+
+    v0.5.0: the pet window is created with a fixed CSS size (260x340). On a
+    125 %/150 % display the WebView viewport can shrink to 208/173 CSS px, which
+    is why panels used to overflow. main.py measures the real viewport via JS and
+    corrects the window size; this helper is used for logging and as a fallback.
+
+    GetDpiForWindow exists since Windows 10 1607; WebView2 itself requires
+    1803+, so the function is always available on a supported system.
+    """
+    if not IS_WINDOWS or not hwnd:
+        return 1.0
+    try:
+        get_dpi = getattr(_user32, "GetDpiForWindow", None)
+        if get_dpi is not None:
+            value = int(get_dpi(wintypes.HWND(hwnd)))
+            if value >= 48:
+                return round(value / 96.0, 3)
+    except Exception:
+        log.debug("GetDpiForWindow failed", exc_info=True)
+    return 1.0
+
+
 def clamp_peek(x: int, y: int, w: int, h: int) -> tuple[int, int]:
     """Allow half-body off-screen at left/right edges (edge peek); clamp vertically."""
-    sw, sh = screen_size()
+    vx, vy, vw, vh = virtual_screen()
     half = w // 2
-    x = max(-half, min(x, sw - w + half))
-    y = max(0, min(y, sh - h))
+    x = max(vx - half, min(x, vx + vw - w + half))
+    y = max(vy, min(y, vy + vh - h))
     return x, y
 
 
@@ -175,8 +233,8 @@ def move_window_by(hwnd: int, dx: int, dy: int) -> tuple[int, int]:
 
 def center_position(w: int, h: int) -> tuple[int, int]:
     """Lower-right of screen center (avoids blocking the middle of the screen)."""
-    sw, sh = screen_size()
-    return sw * 2 // 3 - w // 2, sh * 2 // 3 - h // 2
+    vx, vy, vw, vh = virtual_screen()
+    return vx + vw * 2 // 3 - w // 2, vy + vh * 2 // 3 - h // 2
 
 
 def is_fullscreen_active(self_hwnd: int) -> bool:
@@ -197,23 +255,44 @@ def is_fullscreen_active(self_hwnd: int) -> bool:
 
 
 # ── single instance guard (same policy as PhantomCheck v4.9.0) ──
-_single_instance_mutex = None
+_single_instance_handle = None
 
 
 def acquire_single_instance(name: str = "PhantomShade_SingleInstance") -> bool:
     """Named-mutex double-launch guard; returns False when an instance is already running."""
-    global _single_instance_mutex
+    global _single_instance_handle
     if not IS_WINDOWS:
         return True
     try:
-        _kernel32.CreateMutexW(None, False, name)
+        handle = _kernel32.CreateMutexW(None, False, name)
+        if not handle:
+            log.warning("CreateMutexW returned NULL; allowing start")
+            return True
         if _kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+            # v0.5.0: release our handle immediately. Keeping it open kept the
+            # mutex object alive, so a post-update relaunch that retries the
+            # guard could never succeed.
+            _kernel32.CloseHandle(handle)
             return False
-        _single_instance_mutex = name  # hold a reference to prevent GC
+        _single_instance_handle = handle
         return True
     except Exception:
         log.exception("single instance check failed; allowing start")
         return True
+
+
+def release_single_instance() -> None:
+    """Drop the mutex before relaunching a freshly downloaded exe (self-update)."""
+    global _single_instance_handle
+    if _single_instance_handle is None:
+        return
+    try:
+        if IS_WINDOWS:
+            _kernel32.CloseHandle(_single_instance_handle)
+    except Exception:
+        log.debug("CloseHandle failed", exc_info=True)
+    finally:
+        _single_instance_handle = None
 
 
 # ── autostart (same HKCU Run policy as PhantomCheck v5.1.0) ────
@@ -394,15 +473,17 @@ def system_battery() -> dict:
 
 
 def is_position_visible(x: int, y: int, margin: int = 40) -> bool:
-    """Whether a window position is (mostly) on the current virtual screen.
+    """Whether a window position is (mostly) on the current virtual desktop.
 
     Guards against a saved position landing off-screen after the monitor
     layout changed (unplugged dock, resolution change) - v0.4.0 auto-fix.
+    v0.5.0: uses the whole virtual desktop, so a second monitor with negative
+    coordinates is no longer mistaken for "off-screen".
     """
     if not IS_WINDOWS:
         return True
     try:
-        sw, sh = screen_size()
-        return -margin <= x <= sw - margin and -margin <= y <= sh - margin
+        vx, vy, vw, vh = virtual_screen()
+        return (vx - margin) <= x <= (vx + vw - margin) and (vy - margin) <= y <= (vy + vh - margin)
     except Exception:
         return True

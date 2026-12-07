@@ -5,8 +5,8 @@
 PhantomShade is a "phantom spirit" that lives on your desktop and phone:
 
 - **Windows desktop app**: a frameless, transparent floating pet built with Python + pywebview (WebView2) + Win32 APIs. A built-in local HTTP server (`127.0.0.1:47825`) receives work states pushed by AI coding agents (OpenCode / MCP / hook scripts: `idle / thinking / coding / building / error / done`), shows them live as bubbles, and supports bubble approval buttons for high-risk commands.
-- **Zero-friction operation model**: **single-click** the pet to open a quick menu (Settings / About & Updates / History / DND / Console / Hide / Help / Quit), **double-click** for the command input. Every setting has a GUI toggle (update channel, DND, bubble duration, pet size, clipboard sync, autostart) - nothing to memorize, no config files to edit. A system tray menu, notification history (20 entries), and a single-instance guard are included.
-- **Full-screen control console (v0.3.0)**: a normal, resizable, maximized window with every setting, the notification history, a command box, update checks with release notes, and a prominent **Quit** button - so the app can always be controlled and exited, even without the tray.
+- **Zero-friction operation model**: **single-click** the pet to open a quick menu (Settings / About & Updates / History / DND / Console / Hide / Help / Quit), **double-click** for the command input. Every setting has a GUI toggle (update channel, DND, bubble duration, pet size, clipboard sync, autostart, console-on-start) - nothing to memorize, no config files to edit. A system tray menu, notification history (20 entries), and a single-instance guard are included. The layout adapts to 125 %/150 % display scaling and to multi-monitor setups.
+- **Full-screen control console (v0.3.0)**: a normal, resizable, maximized window with every setting, the notification history, a command box with suggestions, update checks with release notes, and a prominent **Quit** button - so the app can always be controlled and exited, even without the tray. It opens automatically on the first launch only, then stays out of the way.
 - **Offline voice wake**: sherpa-onnx open-vocabulary Keyword Spotting; `keywords.txt` supports custom wake words with no retraining. After a wake-word hit the pet cycles "idle → listening → processing"; commands can come from voice, the double-click input, or the Android app over the cross-device link.
 - **Android app**: a global floating pet (free dragging, edge-snap dimming, double-tap command input) built with Kotlin + Jetpack Compose, plus mDNS auto-discovery and a WebSocket link back to the Windows desktop.
 - **Shared protocol**: `shared-protocol/` defines the JSON WebSocket messages (state sync, bubble forwarding, cross-device voice commands, cross-screen pet state).
@@ -113,15 +113,18 @@ Hook script usage (stdin JSON → automatic state mapping) is in [`desktop-win/h
   2. the phone and the PC are on the same Wi-Fi / LAN;
   3. the IP is the PC's LAN IP (check `ipconfig` for the IPv4 address), port `47826`.
 - The Android app allows cleartext traffic (`usesCleartextTraffic`) for LAN `ws://` links; intended for LAN use only, do not expose the port to the internet.
+- **Do not want to look up your IP?** Say or type **"my ip"** (or 我的 IP / 配對). The pet replies with the LAN address and port, and the console's Cross-device card has a one-tap **Copy** of `192.168.x.x:47826`.
+- **Something is broken?** Console → About → **Copy diagnostics** copies a local-only bundle (version, ports, paths, update state, LAN IP) that you can paste into a bug report. Nothing is uploaded anywhere.
 
 ### Updates and release policy
 
 Follows the PhantomCheck update policy:
 
 - Both apps have a built-in **Check for Updates**: the stable channel only looks at official releases (`releases/latest`); the beta channel includes prereleases and picks the highest semver. No token; offline or rate-limited checks fail silently.
-- **In-app self-update (v0.4.0)**: checking for an update no longer means opening a browser.
-  - **Windows**: the About panel and the Console have a "Download & Install" button. The new build is downloaded in the background (progress bar, cancellable), verified against the published `.sha256`, and then swapped in: "Restart to Update" relaunches the app on the new version. With `update.autoDownload` (default on) the download starts by itself after the startup check.
-  - **Android**: the About card downloads the release APK through the system DownloadManager (progress bar) and opens the installer automatically. The new APK **overwrites** the installed app in place (same applicationId, increasing versionCode), so settings survive. Android 8+ requires the one-time "Install unknown apps" allowance for this app.
+- **In-app self-update (v0.4.0, hardened in v0.5.0)**: checking for an update no longer means opening a browser.
+  - **Windows**: the About panel and the Console have a "Download & Install" button. The new build is downloaded in the background (progress bar, cancellable), verified against the published `.sha256`, and then swapped in: "Restart to Update" relaunches the app on the new version. With `update.autoDownload` (default on) the download starts by itself after the startup check. The relaunch waits for the old process to release the single-instance lock and rolls the swap back if the file cannot be replaced, so an update can no longer leave you with no app.
+  - **Android**: the About card downloads the release APK through the system DownloadManager (progress bar, **Cancellable**) and opens the installer automatically. The new APK **overwrites** the installed app in place (same applicationId, increasing versionCode), so settings survive. Android 8+ requires the one-time "Install unknown apps" allowance for this app.
+  - **Release notes on both platforms**: the About panel (Windows) and the About card (Android) show the new version's notes, scrollable.
 - The Windows app auto-checks in the background on every start (toggleable in Settings) and notifies once via bubble only when a newer version exists. **Single-click the pet → About** shows the version, channel, the release notes of the new version (scrollable), plus one-tap "Check for Updates", "Download & Install" and "Open downloads page". The channel (stable/beta) is switchable in Settings.
 - **prerelease-first releases**: a new version first goes out on a `prerelease/v*` branch as a pre-release (Release marked Pre-release); after real-device testing, uncheck Pre-release on the Release page to promote it (the tag is unchanged, and stable-channel users see it immediately).
 
@@ -139,7 +142,7 @@ After installing: a 3-step onboarding guide on first launch (skippable) → gran
 
 `.github/workflows/build.yml`:
 
-- **build-windows**: `windows-latest` + Python 3.12 + PyInstaller → single-file `PhantomShade.exe` (runs the pure-logic test suite `desktop-win/tests/test_logic.py` before building)
+- **build-windows**: `windows-latest` + Python 3.12 + PyInstaller → single-file `PhantomShade.exe` (runs the pure-logic test suite `desktop-win/tests/test_logic.py` - 116 checks including the five-place version sync - before building)
 - **build-android**: `ubuntu-latest` + JDK 17 + Gradle → `app-debug.apk` / `app-release.apk`
 - Pushing a `v*` tag, a `release/<tag>` branch (official) or a `prerelease/<tag>` branch (pre-release) automatically creates a GitHub Release with both builds; every asset ships with a `.sha256` integrity file, and the Release notes are taken from the matching `CHANGELOG.md` section.
 

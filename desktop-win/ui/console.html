@@ -12,15 +12,15 @@
       <span class="logo">👻</span>
       <div>
         <div class="title">PhantomShade Console</div>
-        <div class="subtitle">Full-screen control center · <span id="ver">v0.3.0</span></div>
+        <div class="subtitle">Control center · <span id="ver">v—</span></div>
       </div>
     </div>
     <div class="status-chips">
       <span class="chip-status" id="st-voice">Voice: -</span>
       <span class="chip-status" id="st-link">Link: -</span>
       <span class="chip-status" id="st-tray">Tray: -</span>
-      <span class="chip-status new hidden" id="st-update" style="display:none">🔔 Update!</span>
-      <button class="btn" id="btn-refresh" title="Refresh all panels now">↻ Refresh</button>
+      <span class="chip-status new hidden" id="st-update">🔔 Update!</span>
+      <button class="btn" id="btn-refresh" title="Refresh all panels now (Ctrl+R)">↻ Refresh</button>
     </div>
     <button id="btn-quit" class="quit">✖ Quit PhantomShade</button>
   </header>
@@ -40,6 +40,10 @@
       </span></div>
       <div class="row"><span>Position</span><span class="ctrl">
         <button class="btn" id="pet-reset">📍 Reset to center</button>
+      </span></div>
+      <div class="row"><span>Open this console on start</span><span class="ctrl">
+        <button class="btn opt" id="cs-on">On</button>
+        <button class="btn opt" id="cs-off">Off</button>
       </span></div>
     </section>
 
@@ -86,14 +90,14 @@
       </span></div>
       <div class="row"><span>Check now</span><span class="ctrl">
         <button class="btn primary" id="upd-check">Check for Updates</button>
-        <button class="btn success" id="upd-dl">⬇ Download & Install</button>
-        <button class="btn danger hidden" id="upd-cancel" style="display:none">🛑 Cancel download</button>
+        <button class="btn success" id="upd-dl">⬇ Download &amp; Install</button>
+        <button class="btn danger hidden" id="upd-cancel">🛑 Cancel download</button>
       </span></div>
-      <div id="upd-progress" class="progress hidden" style="display:none">
-        <div class="progress-fill" id="upd-progress-fill"></div>
+      <div id="upd-progress" class="progress hidden">
+        <div class="progress-track"><div class="progress-fill" id="upd-progress-fill"></div></div>
         <div class="muted" id="upd-progress-label">Downloading...</div>
       </div>
-      <div class="row hidden" id="upd-apply-row" style="display:none"><span>Update ready</span><span class="ctrl">
+      <div class="row hidden" id="upd-apply-row"><span>Update ready</span><span class="ctrl">
         <button class="btn success" id="upd-apply">🔁 Restart to Update</button>
       </span></div>
       <div id="upd-result" class="result muted">Click "Check for Updates" to see the result.</div>
@@ -107,9 +111,15 @@
         <button class="btn opt" id="clip-off">Off</button>
       </span></div>
       <div class="row"><span>Link port (WebSocket)</span><span class="ctrl"><span id="ws-port" class="muted">-</span></span></div>
-      <div class="row"><span>Actions</span><span class="ctrl">
+      <div class="row"><span>Pairing address</span><span class="ctrl">
+        <span id="pair-ip" class="muted">-</span>
+        <button class="btn" id="pair-copy">📋 Copy</button>
+      </span></div>
+      <div class="row"><span>Test the link</span><span class="ctrl">
         <button class="btn" id="cmd-findphone">🔔 Find my phone</button>
       </span></div>
+      <div class="muted">Type the pairing address into the Android app (Scan works too when mDNS is not blocked by the router).</div>
+      <div class="muted" id="pair-note"></div>
     </section>
 
     <!-- Autostart -->
@@ -130,16 +140,45 @@
         <button class="btn" id="voice-stop">Stop</button>
         <button class="btn" id="voice-dl">⬇ Download model (zh-en)</button>
       </span></div>
+      <div class="muted" id="voice-note"></div>
     </section>
 
     <!-- Command -->
     <section class="card">
       <h2>⌨️ Command</h2>
       <div class="row"><span>Type a command</span><span class="ctrl cmd-input">
-        <input type="text" id="cmd-input" placeholder="e.g. notepad / find my phone / note buy milk / good night" />
+        <input type="text" id="cmd-input" list="command-suggestions"
+               placeholder="e.g. notepad / find my phone / note buy milk / my ip / good night" />
+        <datalist id="command-suggestions">
+          <option value="help"></option>
+          <option value="my ip"></option>
+          <option value="open console"></option>
+          <option value="find my phone"></option>
+          <option value="note buy milk"></option>
+          <option value="check update"></option>
+          <option value="update now"></option>
+          <option value="cancel update"></option>
+          <option value="volume up"></option>
+          <option value="volume down"></option>
+          <option value="mute"></option>
+          <option value="unmute"></option>
+          <option value="play pause"></option>
+          <option value="next track"></option>
+          <option value="previous track"></option>
+          <option value="lock screen"></option>
+          <option value="battery"></option>
+          <option value="what time is it"></option>
+          <option value="what is the date"></option>
+          <option value="good night"></option>
+          <option value="notepad"></option>
+          <option value="calculator"></option>
+          <option value="browser"></option>
+          <option value="download page"></option>
+          <option value="test bubble"></option>
+        </datalist>
         <button class="btn primary" id="cmd-run">Run</button>
       </span></div>
-      <div class="muted">↑/↓ walks through your command history · Command results appear as bubbles on the pet and in the notification history.</div>
+      <div class="muted">↑/↓ walks through your command history · Ctrl+K focuses this box · results appear as bubbles and in the history.</div>
     </section>
 
     <!-- About -->
@@ -147,6 +186,10 @@
       <h2>ℹ️ About</h2>
       <div class="row"><span>Version</span><span class="ctrl"><span id="about-ver" class="muted">-</span></span></div>
       <div class="row"><span>Repository</span><span class="ctrl"><span class="muted">github.com/eric11yothelast-Hwanshen/PhantomShade</span></span></div>
+      <div class="row"><span>Diagnostics</span><span class="ctrl">
+        <button class="btn" id="diag-copy">📋 Copy diagnostics</button>
+      </span></div>
+      <div class="muted" id="diag-note"></div>
       <div class="row"><span>Downloads</span><span class="ctrl">
         <button class="btn" id="about-releases">📦 Open downloads page</button>
       </span></div>
