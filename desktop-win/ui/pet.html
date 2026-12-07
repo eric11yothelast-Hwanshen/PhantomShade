@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>幻影 PhantomShade</title>
+  <link rel="stylesheet" href="pet.css" />
+</head>
+<body data-state="idle" data-hidden="false">
+  <div id="stage">
+    <div id="pet" title="拖我移動 · 雙擊下指令">
+      <span id="pet-sprite">👻</span>
+      <span id="badge"></span>
+    </div>
+
+    <div id="bubble" class="hidden">
+      <div id="bubble-text"></div>
+      <div id="bubble-actions" class="hidden">
+        <button id="btn-allow">允許</button>
+        <button id="btn-deny">拒絕</button>
+      </div>
+    </div>
+
+    <div id="commander" class="hidden">
+      <input id="command-input" type="text" placeholder="對幻影說指令…" />
+      <button id="command-send">執行</button>
+    </div>
+  </div>
+
+  <script src="pet.js"></script>
+</body>
+</html>

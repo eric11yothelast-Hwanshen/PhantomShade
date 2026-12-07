@@ -1,0 +1,156 @@
+/* 幻影 PhantomShade — 桌寵前端（原生 CSS，無框架） */
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: transparent;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+  user-select: none;
+  transition: opacity 0.35s ease;
+}
+
+body[data-hidden="true"] { opacity: 0; pointer-events: none; }
+
+#stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── 寵物本體 ─────────────────────────────── */
+#pet {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: 96px;
+  height: 96px;
+  cursor: grab;
+  touch-action: none;
+}
+#pet:active { cursor: grabbing; }
+
+#pet-sprite {
+  font-size: 64px;
+  line-height: 96px;
+  text-align: center;
+  display: block;
+  filter: drop-shadow(0 6px 10px rgba(80, 120, 255, 0.35));
+  animation: float 2.6s ease-in-out infinite;
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+
+/* 狀態徽章（右上小圓點）*/
+#badge {
+  position: absolute;
+  top: 14px;
+  right: 10px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #5eead4;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* 狀態著色 */
+body[data-state="idle"]     #pet-sprite { filter: drop-shadow(0 0 10px #60a5fa); }
+body[data-state="thinking"] #pet-sprite { filter: drop-shadow(0 0 12px #fbbf24); animation: float 1.2s ease-in-out infinite; }
+body[data-state="coding"]   #pet-sprite { filter: drop-shadow(0 0 12px #34d399); }
+body[data-state="building"] #pet-sprite { filter: drop-shadow(0 0 12px #fb923c); animation: float 0.8s ease-in-out infinite; }
+body[data-state="error"]    #pet-sprite { filter: drop-shadow(0 0 12px #f87171); animation: shake 0.4s linear infinite; }
+body[data-state="done"]     #pet-sprite { filter: drop-shadow(0 0 14px #a78bfa); }
+
+body[data-state="idle"]     #badge { background: #60a5fa; }
+body[data-state="thinking"] #badge { background: #fbbf24; }
+body[data-state="coding"]   #badge { background: #34d399; }
+body[data-state="building"] #badge { background: #fb923c; }
+body[data-state="error"]    #badge { background: #f87171; }
+body[data-state="done"]     #badge { background: #a78bfa; }
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
+/* ── 氣泡 ─────────────────────────────────── */
+#bubble {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  background: rgba(17, 24, 39, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.5;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  word-break: break-all;
+}
+
+#bubble.hidden { display: none; }
+
+#bubble[data-level="success"] { border-color: rgba(52, 211, 153, 0.6); }
+#bubble[data-level="warn"]    { border-color: rgba(251, 191, 36, 0.6); }
+#bubble[data-level="error"]   { border-color: rgba(248, 113, 113, 0.7); }
+
+#bubble-actions { margin-top: 8px; display: flex; gap: 8px; }
+#bubble-actions.hidden { display: none; }
+
+#bubble-actions button {
+  flex: 1;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: #fff;
+  cursor: pointer;
+}
+#btn-allow { background: #16a34a; }
+#btn-deny  { background: #dc2626; }
+#btn-allow:hover { background: #15803d; }
+#btn-deny:hover  { background: #b91c1c; }
+
+/* ── 指令輸入框（雙擊喚出）──────────────────── */
+#commander {
+  position: absolute;
+  bottom: 116px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+#commander.hidden { display: none; }
+
+#command-input {
+  flex: 1;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 8px;
+  background: rgba(17, 24, 39, 0.9);
+  color: #e2e8f0;
+  padding: 7px 10px;
+  font-size: 13px;
+  outline: none;
+}
+#command-input:focus { border-color: #60a5fa; }
+
+#command-send {
+  border: none;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  padding: 0 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+#command-send:hover { background: #1d4ed8; }

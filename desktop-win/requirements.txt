@@ -1,0 +1,6 @@
+# 幻影桌面端執行依賴
+pywebview>=5.4
+
+# 語音喚醒（可選，config.json voice.enabled=true 時才需要）
+# pip install sherpa-onnx sounddevice
+# 模型下載：https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html
