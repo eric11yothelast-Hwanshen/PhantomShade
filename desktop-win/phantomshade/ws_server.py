@@ -62,12 +62,14 @@ class WsServer:
         on_approval_response: Callable[[str, str], None] | None = None,
     ) -> None:
         ws_cfg = cfg.get("ws", {})
+        self.cfg = cfg  # 讀 clipboardSync 等設定（api 修改後即時生效）
         self.host = str(ws_cfg.get("host", "0.0.0.0"))
         self.port = int(ws_cfg.get("port", WS_PORT))
         self.token = str(cfg.get("token", "") or "")
         self.on_command = on_command
         self.on_pet_state = on_pet_state
         self.on_approval_response = on_approval_response
+        self.on_bubble: Callable[[str, str], None] = lambda text, level: None  # 主執行緒注入
         self._clients: set = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._srv = None
@@ -199,6 +201,35 @@ class WsServer:
                     self.on_pet_state(state, reason)
                 except Exception:
                     log.exception("pet.state handling failed")
+        elif mtype == "url.open":
+            # Android → 桌面：雙向開網址（幻訊 v5.0.0 跨端功能包）
+            url = str(data.get("url", "")).strip()
+            if url.startswith(("http://", "https://")):
+                try:
+                    import webbrowser
+
+                    webbrowser.open(url[:500])
+                except Exception:
+                    log.exception("url.open failed")
+        elif mtype == "clipboard.sync":
+            # Android → 桌面：剪貼簿同步（需 cfg.clipboardSync 開啟）
+            text = str(data.get("text", ""))
+            if text and self.cfg.get("clipboardSync"):
+                try:
+                    from .win32_utils import set_clipboard_text
+
+                    if set_clipboard_text(text[:2000]):
+                        self.on_bubble("📋 已接收手機剪貼簿內容", "info")
+                except Exception:
+                    log.exception("clipboard.sync failed")
+        elif mtype == "device.status":
+            # Android → 桌面：裝置狀態同步（幻訊 DEVICE_STATUS 同款）
+            battery = data.get("battery")
+            charging = bool(data.get("charging", False))
+            device = str(data.get("device", "手機"))
+            if isinstance(battery, (int, float)):
+                chg = "（充電中 ⚡）" if charging else ""
+                self.on_bubble(f"📱 {device} 電量 {int(battery)}%{chg}", "info")
         else:
             log.debug("ws unhandled message type: %s", mtype)
 

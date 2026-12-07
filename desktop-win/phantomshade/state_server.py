@@ -62,17 +62,26 @@ class ApprovalRegistry:
 class StateServer:
     """綁定 pywebview 視窗，把 HTTP 事件以 evaluate_js 推進前端。"""
 
-    def __init__(self, token: str = "", on_message: Callable[[dict], None] | None = None) -> None:
+    def __init__(self, token: str = "", on_message: Callable[[dict], None] | None = None,
+                 cfg: dict | None = None) -> None:
         self.token = token
         self.on_message = on_message  # 預留：轉發給 WebSocket 跨端通道
+        self.cfg = cfg or {}  # 同一個 config dict（api 修改後即時生效）
         self.window = None  # webview.Window
         self.approvals = ApprovalRegistry()
+        # 氣泡歷史（幻訊桌面對話串化/通知中心簡化版）：最近 20 則
+        self.history: list[dict] = []
+        self._history_lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
     # ── lifecycle ───────────────────────────────────────────
     def attach(self, window) -> None:
         self.window = window
+
+    def get_history(self, limit: int = 20) -> list[dict]:
+        with self._history_lock:
+            return list(self.history[-limit:])
 
     def start(self, port: int = PORT) -> int:
         server_ref = self
@@ -192,11 +201,22 @@ class StateServer:
         self._eval(f"window.Phantom && window.Phantom.onState({json.dumps(payload, ensure_ascii=False)})")
 
     def push_bubble(self, text: str, level: str = "info", ttl_ms: int = 8000) -> None:
+        # 氣泡歷史（通知中心）：一律記錄（空字串=關閉氣泡不記錄）
+        if text:
+            with self._history_lock:
+                self.history.append(
+                    {"text": text[:300], "level": level, "ts": int(time.time() * 1000)}
+                )
+                del self.history[:-20]  # 只保留最近 20 則
         if self.on_message:
             try:
                 self.on_message({"type": "bubble.notify", "data": {"text": text, "level": level}})
             except Exception:
                 pass
+        # 勿擾模式（幻訊一鍵勿擾）：不彈出氣泡，只進歷史記錄
+        if self.cfg.get("dnd") and text:
+            log.info("bubble suppressed by DND: %s", text[:60])
+            return
         self._eval(
             "window.Phantom && window.Phantom.onSay(%s)"
             % json.dumps({"text": text, "level": level, "ttlMs": ttl_ms}, ensure_ascii=False)

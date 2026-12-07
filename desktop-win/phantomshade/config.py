@@ -59,6 +59,20 @@ DEFAULTS: dict = {
         "channel": "stable",
         "autoCheck": True,
     },
+    # 勿擾模式（幻訊「一鍵勿擾」）：開啟時氣泡只進歷史記錄、不彈出
+    "dnd": False,
+    # 氣泡顯示時長（秒，3–20，幻訊桌面彈窗時長自訂同款）
+    "bubble": {
+        "ttlSec": 8,
+    },
+    # 寵物大小倍率（0.8 / 1.0 / 1.2，個人化）
+    "petScale": 1.0,
+    # 開機自啟（HKCU Run；實際機碼由 win32_utils 管理，此值為使用者意願）
+    "autostart": False,
+    # 系統托盤圖示（pystray；不可用時自動降級、隱藏功能停用）
+    "tray": True,
+    # 跨端剪貼簿同步（幻訊 v5.0.0 同款：預設關閉，明確開啟才同步）
+    "clipboardSync": False,
     # 若設定，/state、/say、/approval 需帶 X-Phantom-Token
     "token": "",
 }

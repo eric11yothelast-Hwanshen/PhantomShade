@@ -8,7 +8,7 @@
 </head>
 <body data-state="idle" data-hidden="false">
   <div id="stage">
-    <div id="pet" title="拖我移動 · 雙擊下指令">
+    <div id="pet" title="單擊開選單 · 雙擊下指令 · 拖曳移動">
       <span id="pet-sprite">👻</span>
       <span id="badge"></span>
     </div>
@@ -19,6 +19,27 @@
         <button id="btn-allow">允許</button>
         <button id="btn-deny">拒絕</button>
       </div>
+    </div>
+
+    <!-- 單擊桌寵彈出的快捷選單（v0.2.0：外行人友善核心） -->
+    <div id="menu" class="hidden">
+      <button class="menu-btn" data-act="command">⌨️ 下指令</button>
+      <button class="menu-btn" data-act="settings">⚙️ 設定</button>
+      <button class="menu-btn" data-act="about">ℹ️ 關於與更新</button>
+      <button class="menu-btn" data-act="history">📜 歷史訊息</button>
+      <button class="menu-btn" data-act="dnd">🔕 勿擾</button>
+      <button class="menu-btn" data-act="hide">🙈 隱藏</button>
+      <button class="menu-btn" data-act="help">❓ 說明</button>
+      <button class="menu-btn danger" data-act="quit">✖ 離開</button>
+    </div>
+
+    <!-- 通用面板（設定 / 關於 / 歷史） -->
+    <div id="panel" class="hidden">
+      <div id="panel-header">
+        <span id="panel-title"></span>
+        <button id="panel-close">✕</button>
+      </div>
+      <div id="panel-body"></div>
     </div>
 
     <div id="commander" class="hidden">

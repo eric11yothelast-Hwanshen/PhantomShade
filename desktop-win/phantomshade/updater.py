@@ -68,6 +68,8 @@ def check_update(channel: str = "stable") -> dict | None:
             "latest": latest,
             "url": str(best.get("html_url") or RELEASES_URL),
             "isNewer": _semver(latest) > _semver(APP_VERSION),
+            # 更新內容（Release body）：關於面板捲動顯示（幻訊 ReleaseNotesPreviewBox 同款）
+            "notes": str(best.get("body") or "")[:4000],
         }
     except Exception:
         log.debug("update check failed", exc_info=True)

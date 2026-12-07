@@ -1,15 +1,33 @@
-"""pywebview JS 橋接 API：前端以 window.pywebview.api.<method>() 呼叫。"""
+"""pywebview JS 橋接 API：前端以 window.pywebview.api.<method>() 呼叫。
+
+v0.2.0 大幅擴充（幻訊桌面端同款能力）：
+- get_about / check_update / get_history：關於面板、程式內檢查更新、通知歷史
+- set_setting：設定面板所有開關（更新通道/自動檢查/勿擾/寵物大小/氣泡時長/
+  開機自啟/剪貼簿同步）統一入口，改完即存檔+生效
+- reset_position / quit_app：位置重設、離開程式
+"""
 from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
 from typing import Any
 
 from .config import save_config
 from .state_server import StateServer
-from .win32_utils import get_window_rect, hwnd_of, move_window_by
+from .updater import check_update
+from .version import APP_VERSION, RELEASES_URL, REPO_URL
+from .win32_utils import (
+    center_position,
+    get_window_rect,
+    hwnd_of,
+    is_autostart_enabled,
+    move_window_by,
+    move_window_to,
+    set_autostart,
+)
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +41,7 @@ class PetApi:
         self.command_handler = command_handler  # commands.CommandHandler
         self.voice = voice  # voice_wake.VoiceController
         self.window = None  # main.py 於建窗後 attach
+        self.has_tray = False  # main.py 於托盤啟動成功後設 True
         self._download_thread: threading.Thread | None = None
         self._last_progress = 0.0
 
@@ -61,6 +80,133 @@ class PetApi:
     def send_command(self, text: str) -> None:
         if self.command_handler:
             self.command_handler.handle(text or "", "manual")
+
+    def run_command(self, text: str) -> None:
+        """快捷選單一鍵按鈕用（同 send_command，語意分開）。"""
+        self.send_command(text)
+
+    # ── 關於 / 更新 / 歷史 ───────────────────────────────────
+    def get_about(self) -> str:
+        """關於面板資料（JSON 字串）。"""
+        voice_running = False
+        if self.voice:
+            try:
+                voice_running = bool(self.voice.status().get("running"))
+            except Exception:
+                pass
+        info = {
+            "version": APP_VERSION,
+            "repoUrl": REPO_URL,
+            "releasesUrl": RELEASES_URL,
+            "channel": self.cfg.get("update", {}).get("channel", "stable"),
+            "autoCheck": bool(self.cfg.get("update", {}).get("autoCheck", True)),
+            "dnd": bool(self.cfg.get("dnd")),
+            "petScale": float(self.cfg.get("petScale", 1.0)),
+            "bubbleTtl": int(self.cfg.get("bubble", {}).get("ttlSec", 8)),
+            "clipboardSync": bool(self.cfg.get("clipboardSync")),
+            "autostart": is_autostart_enabled(),
+            "hasTray": self.has_tray,
+            "voiceRunning": voice_running,
+            "wsEnabled": bool(self.cfg.get("ws", {}).get("enabled", True)),
+            "wsPort": int(self.cfg.get("ws", {}).get("port", 47826)),
+        }
+        return json.dumps(info, ensure_ascii=False)
+
+    def check_update(self) -> str:
+        """程式內檢查更新（背景執行；結果以 window.Phantom.onUpdateResult 推回）。"""
+        channel = self.cfg.get("update", {}).get("channel", "stable")
+
+        def worker() -> None:
+            result = check_update(channel)
+            payload = json.dumps(result or {"failed": True}, ensure_ascii=False)
+            try:
+                self.window.evaluate_js(f"window.Phantom && window.Phantom.onUpdateResult({payload})")
+            except Exception:
+                log.exception("update result push failed")
+                if result is None:
+                    self.server.push_bubble("⚠ 檢查更新失敗（離線或 GitHub 限流）", "warn", 8000)
+                elif result["isNewer"]:
+                    self.server.push_bubble(f"🎉 有新版本 {result['latest']}！", "success", 15000)
+                else:
+                    self.server.push_bubble(f"✅ 已是最新版本（v{APP_VERSION}）", "success", 6000)
+
+        threading.Thread(target=worker, daemon=True, name="phantom-update-check").start()
+        return "checking"
+
+    def get_history(self) -> str:
+        """通知歷史（最近 20 則，JSON 字串）。"""
+        return json.dumps(self.server.get_history(), ensure_ascii=False)
+
+    # ── 設定面板統一入口 ─────────────────────────────────────
+    def set_setting(self, key: str, value) -> bool:
+        """設定變更：改 cfg → 存檔 → 立即生效（回 True 表示有推送前端刷新）。"""
+        try:
+            if key == "channel":
+                ch = "beta" if str(value) == "beta" else "stable"
+                self.cfg.setdefault("update", {})["channel"] = ch
+            elif key == "autoCheck":
+                self.cfg.setdefault("update", {})["autoCheck"] = bool(value)
+            elif key == "dnd":
+                self.cfg["dnd"] = bool(value)
+            elif key == "petScale":
+                try:
+                    self.cfg["petScale"] = float(value)
+                except (TypeError, ValueError):
+                    return False
+            elif key == "bubbleTtl":
+                try:
+                    self.cfg.setdefault("bubble", {})["ttlSec"] = max(3, min(20, int(value)))
+                except (TypeError, ValueError):
+                    return False
+            elif key == "clipboardSync":
+                self.cfg["clipboardSync"] = bool(value)
+            elif key == "autostart":
+                ok = set_autostart(
+                    bool(value),
+                    frozen=bool(getattr(sys, "frozen", False)),
+                    exe_path=sys.executable,
+                    script_path=str(_main_py_path()),
+                )
+                if not ok:
+                    return False
+                self.cfg["autostart"] = bool(value)
+            else:
+                return False
+            save_config(self.cfg)
+            log.info("setting changed: %s = %s", key, value)
+            return True
+        except Exception:
+            log.exception("set_setting failed: %s", key)
+            return False
+
+    # ── 視窗控制 ─────────────────────────────────────────────
+    def reset_position(self) -> list[int]:
+        """一鍵回到畫面內（防拖出螢幕找不到）。"""
+        hwnd = hwnd_of(self.window)
+        if not hwnd:
+            return [0, 0]
+        x, y, w, h = get_window_rect(hwnd)
+        nx, ny = center_position(w, h)
+        move_window_to(hwnd, nx, ny)
+        self.cfg["x"], self.cfg["y"] = nx, ny
+        save_config(self.cfg)
+        return [nx, ny]
+
+    def hide_pet(self) -> None:
+        """隱藏視窗（僅托盤可用時允許；由托盤「顯示」還原）。"""
+        if not self.has_tray:
+            return
+        try:
+            self.window.hide()
+        except Exception:
+            log.exception("hide failed")
+
+    def quit_app(self) -> None:
+        """離開程式（快捷選單/托盤）。"""
+        try:
+            self.window.destroy()
+        except Exception:
+            log.exception("quit failed")
 
     # ── 語音喚醒控制 ─────────────────────────────────────────
     def get_voice_status(self) -> str:
@@ -139,3 +285,9 @@ class PetApi:
 
     def ping(self) -> str:
         return "pong"
+
+
+def _main_py_path():
+    from pathlib import Path
+
+    return Path(__file__).resolve().parent.parent / "main.py"

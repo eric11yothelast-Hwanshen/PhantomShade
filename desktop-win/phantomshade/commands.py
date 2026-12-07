@@ -123,6 +123,63 @@ class CommandHandler:
             webbrowser.open(RELEASES_URL)
             return f"已開啟下載頁 📦（{RELEASES_URL}）"
 
+        # ── 跨端功能包（幻訊 v5.0.0 同款：找手機/快速筆記/開網址/剪貼簿）──
+        if re.search(r"找手機|找手机|尋找手機|寻找手机|find.{0,6}phone|手機在哪|手机在哪", low):
+            if self.ws and self.ws.client_count:
+                self.ws.broadcast("findmyphone.ring", {"durationSec": 15})
+                return "已讓手機響鈴 🔔（15 秒）"
+            return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+
+        m = re.search(r"筆記\s*(.+)|笔记\s*(.+)|note\s+(.+)", low)
+        if m:
+            note = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            if not note:
+                return "用法：筆記 <內容>（例：筆記 買牛奶）"
+            if self.ws and self.ws.client_count:
+                self.ws.broadcast("note.push", {"text": note[:300]})
+                return f"已把筆記傳到手機通知 📝：{note[:60]}"
+            return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+
+        m = re.search(r"(?:手機|手机)?(?:開|打開|开|打开)(?:這個)?網址\s*(\S+)|url\s+(\S+)", low)
+        if m:
+            url = (m.group(1) or m.group(2) or "").strip()
+            if not re.match(r"^https?://", url):
+                url = "https://" + url
+            if self.ws and self.ws.client_count:
+                self.ws.broadcast("url.open", {"url": url[:500]})
+                return f"已請手機開啟網址 📱：{url[:80]}"
+            return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+
+        if re.search(r"剪貼簿|剪贴板|clipboard|複製到手機|复制到手机|同步剪貼簿", low):
+            if not self.cfg.get("clipboardSync"):
+                return "剪貼簿同步未開啟：請到「設定」開啟剪貼簿同步"
+            if sys.platform == "win32":
+                from .win32_utils import get_clipboard_text
+
+                text = get_clipboard_text()
+                if not text:
+                    return "剪貼簿是空的"
+                if self.ws and self.ws.client_count:
+                    self.ws.broadcast("clipboard.sync", {"text": text[:2000]})
+                    return f"已把剪貼簿內容傳到手機 📋（{len(text)} 字）"
+                return "手機尚未連線：請先在 Android 端主控台連結桌面端"
+            return "此指令僅支援 Windows"
+
+        # 勿擾模式（幻訊一鍵勿擾）
+        if re.search(r"勿擾|勿扰|安靜|安静|quiet", low):
+            return self._toggle_dnd()
+
+        # 說明 / 教學（外行人友善：完整操作指南）
+        if re.search(r"說明|说明|教學|教学|幫助|帮助|help|怎麼用|怎么用|指令", low):
+            return (
+                "👻 幻影操作指南：\n"
+                "· 單擊我 → 快捷選單（設定/關於/歷史/勿擾）\n"
+                "· 雙擊我 → 輸入指令（開記事本/小算盤/瀏覽器、晚安、找手機、筆記 <內容>、檢查更新）\n"
+                "· 拖我 → 移動位置（自動記憶）\n"
+                "· 說喚醒詞 → 語音下指令\n"
+                "· 系統匣圖示 → 隱藏/顯示/離開"
+            )
+
         if re.search(r"下載(喚醒)?模型|download.{0,12}model", low):
             if self.on_download_model:
                 self.on_download_model("zh-en")
@@ -154,6 +211,18 @@ class CommandHandler:
 
         # TODO: 喚醒後 ASR 離線轉文字（sherpa-onnx zipformer）→ 更完整意圖匹配
         return f"已收到指令：{text}（ASR 意圖匹配開發中）"
+
+    def _toggle_dnd(self) -> str:
+        """切換勿擾模式並持久化（幻訊一鍵勿擾）。"""
+        from .config import save_config
+
+        self.cfg["dnd"] = not bool(self.cfg.get("dnd"))
+        try:
+            save_config(self.cfg)
+        except Exception:
+            log.exception("save dnd failed")
+        on = self.cfg["dnd"]
+        return "🔕 勿擾模式已開啟：氣泡只進歷史記錄、不再彈出" if on else "🔔 勿擾模式已關閉：恢復氣泡通知"
 
     def _check_update_async(self) -> None:
         """背景檢查更新（stable→releases/latest；beta→含 prerelease 取最高版）。"""
