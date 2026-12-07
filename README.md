@@ -5,7 +5,8 @@
 幻影是一隻住在你桌面與手機上的「靈體精靈」：
 
 - **Windows 桌面端**：以 Python + pywebview (WebView2) + Win32 API 打造的無邊框透明懸浮桌寵，內建本地 HTTP Server（`127.0.0.1:47825`）接收 AI Coding Agent（OpenCode / MCP / Hook 腳本）推送的工作狀態（`idle / thinking / coding / building / error / done`），並以氣泡即時顯示、支援高風險指令的氣泡審批按鈕。
-- **Android 端**：Kotlin + Jetpack Compose 實作的全局懸浮精靈（自由拖拽、貼邊半透明化、雙擊喚出指令輸入框），整合 sherpa-onnx 的低功耗自訂語音喚醒，並可透過 mDNS 自動發現 + WebSocket 連回 Windows 桌面端。
+- **離線語音喚醒**：sherpa-onnx 開放詞彙 Keyword Spotting；`keywords.txt` 免重訓自訂喚醒詞。喚醒詞命中後桌寵切換「待機 → 聆聽中 → 處理中」狀態，指令可來自語音、雙擊輸入框或 Android 端跨端轉發。
+- **Android 端**：Kotlin + Jetpack Compose 實作的全局懸浮精靈（自由拖拽、貼邊半透明化、雙擊喚出指令輸入框），並可透過 mDNS 自動發現 + WebSocket 連回 Windows 桌面端。
 - **雙端共用協議**：`shared-protocol/` 定義 JSON WebSocket 訊息（狀態同步、氣泡通知轉發、跨端語音指令轉發、寵物跨螢幕狀態切換）。
 
 ## 專案結構
@@ -14,7 +15,15 @@
 PhantomShade/
 ├── desktop-win/            # Windows 桌面端（Python + pywebview + Win32）
 │   ├── main.py             # 進入點
-│   ├── phantomshade/       # 核心套件（狀態伺服器 / Win32 工具 / 語音喚醒 / JS 橋接）
+│   ├── phantomshade/       # 核心套件
+│   │   ├── state_server.py       # HTTP 狀態伺服器 127.0.0.1:47825
+│   │   ├── ws_server.py          # WebSocket 跨端服務端 0.0.0.0:47826
+│   │   ├── mdns.py               # mDNS 廣播 _phantomshade._tcp.
+│   │   ├── voice_wake.py          # sherpa-onnx KWS 麥克風喚醒
+│   │   ├── model_downloader.py   # 模型下載（斷點續傳 + sha256 完整性檢查）
+│   │   ├── commands.py           # 指令管線（idle→listening→processing）
+│   │   ├── api.py / config.py / win32_utils.py
+│   ├── scripts/download_models.py  # 模型下載 CLI
 │   ├── ui/                 # 原生 HTML/CSS/JS 桌寵前端（無框架）
 │   ├── hooks/              # Agent Hook 橋接腳本（stdin JSON → POST /state）
 │   ├── build.spec          # PyInstaller 打包設定
@@ -44,12 +53,34 @@ pip install -r requirements.txt
 python main.py
 ```
 
+首次啟動若偵測到喚醒模型尚未下載，桌寵會以氣泡詢問是否自動下載（zh-en 中英雙語模型約 38 MB）；也可手動執行：
+
+```powershell
+python scripts/download_models.py              # 預設 zh-en（中英雙語，推薦）
+python scripts/download_models.py --model zh   # 僅中文
+python scripts/download_models.py --model en  # 僅英文
+python scripts/download_models.py --list       # 檢視安裝狀態
+```
+
+模型放置於 `desktop-win/models/`（已列於 `.gitignore`，不會誤推入倉庫；打包後的 exe 則放在 exe 同目錄 `models/`）。支援斷點續傳與 sha256 完整性檢查。
+
+**自訂喚醒詞**（免重訓）：編輯 `models/keywords.txt`，每行一個詞組，拼音聲母韻母以空格分隔：
+
+```
+x iǎo yǐng @小影
+āi jìng lín @幻影精靈
+```
+
+**語音喚醒管線**：喚醒詞命中 → 桌寵切換「聆聽中」（15 秒內可下指令）→「處理中」→ 回到待機。骨架階段支援正則意圖（開記事本／小算盤／瀏覽器、晚安全端休眠、下載模型），ASR 離線轉文字為後續里程碑。
+
 打包單檔 `.exe`（或交給 GitHub Actions）：
 
 ```powershell
 pip install pyinstaller
 pyinstaller build.spec
 ```
+
+模型大檔不打包進 `.exe`，維持輕量；exe 首次啟動同樣會氣泡提示一鍵下載模型。
 
 ### Agent 狀態接入（OpenCode / MCP / Hook）
 
@@ -61,6 +92,12 @@ curl -X POST http://127.0.0.1:47825/state -H "Content-Type: application/json" \
 ```
 
 Hook 腳本用法（stdin JSON → 自動映射狀態）見 [`desktop-win/hooks/README.md`](desktop-win/hooks/README.md)。
+
+### 跨端連線（Windows ↔ Android）
+
+- Windows 端自動啟動 **WebSocket 服務端**（`0.0.0.0:47826`，訊息格式見 `shared-protocol/PROTOCOL.md`）與 **mDNS 廣播**（`_phantomshade._tcp.`）。
+- Android 端以 mDNS 自動發現，或手動輸入電腦 IP + Port `47826` 連線。
+- 連線後：桌面 Agent 狀態與氣泡通知即時同步到手機懸浮精靈；手機上的指令輸入框可跨端下指令到桌面端執行。
 
 ### Android 端
 

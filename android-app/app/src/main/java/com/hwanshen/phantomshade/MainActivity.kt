@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         var serviceRunning by remember { mutableStateOf(false) }
         var voiceRunning by remember { mutableStateOf(false) }
         var host by remember { mutableStateOf("192.168.1.10") }
-        var port by remember { mutableStateOf("47825") }
+        var port by remember { mutableStateOf("47826") }
         val linkEvents = remember { mutableStateListOf<String>() }
         val linkClient = remember { LinkClient { e -> linkEvents.add(0, e) } }
 

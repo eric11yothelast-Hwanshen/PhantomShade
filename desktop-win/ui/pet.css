@@ -60,19 +60,24 @@ body[data-hidden="true"] { opacity: 0; pointer-events: none; }
 }
 
 /* 狀態著色 */
-body[data-state="idle"]     #pet-sprite { filter: drop-shadow(0 0 10px #60a5fa); }
-body[data-state="thinking"] #pet-sprite { filter: drop-shadow(0 0 12px #fbbf24); animation: float 1.2s ease-in-out infinite; }
-body[data-state="coding"]   #pet-sprite { filter: drop-shadow(0 0 12px #34d399); }
-body[data-state="building"] #pet-sprite { filter: drop-shadow(0 0 12px #fb923c); animation: float 0.8s ease-in-out infinite; }
-body[data-state="error"]    #pet-sprite { filter: drop-shadow(0 0 12px #f87171); animation: shake 0.4s linear infinite; }
-body[data-state="done"]     #pet-sprite { filter: drop-shadow(0 0 14px #a78bfa); }
+body[data-state="idle"]       #pet-sprite { filter: drop-shadow(0 0 10px #60a5fa); }
+body[data-state="thinking"]   #pet-sprite { filter: drop-shadow(0 0 12px #fbbf24); animation: float 1.2s ease-in-out infinite; }
+body[data-state="coding"]     #pet-sprite { filter: drop-shadow(0 0 12px #34d399); }
+body[data-state="building"]   #pet-sprite { filter: drop-shadow(0 0 12px #fb923c); animation: float 0.8s ease-in-out infinite; }
+body[data-state="error"]      #pet-sprite { filter: drop-shadow(0 0 12px #f87171); animation: shake 0.4s linear infinite; }
+body[data-state="done"]       #pet-sprite { filter: drop-shadow(0 0 14px #a78bfa); }
+/* 語音喚醒管線：待機 → 聆聽中 → 處理中 */
+body[data-state="listening"]  #pet-sprite { filter: drop-shadow(0 0 12px #22d3ee); animation: float 1.6s ease-in-out infinite; }
+body[data-state="processing"] #pet-sprite { filter: drop-shadow(0 0 12px #f472b6); animation: float 1s ease-in-out infinite; }
 
-body[data-state="idle"]     #badge { background: #60a5fa; }
-body[data-state="thinking"] #badge { background: #fbbf24; }
-body[data-state="coding"]   #badge { background: #34d399; }
-body[data-state="building"] #badge { background: #fb923c; }
-body[data-state="error"]    #badge { background: #f87171; }
-body[data-state="done"]     #badge { background: #a78bfa; }
+body[data-state="idle"]       #badge { background: #60a5fa; }
+body[data-state="thinking"]   #badge { background: #fbbf24; }
+body[data-state="coding"]     #badge { background: #34d399; }
+body[data-state="building"]   #badge { background: #fb923c; }
+body[data-state="error"]      #badge { background: #f87171; }
+body[data-state="done"]       #badge { background: #a78bfa; }
+body[data-state="listening"]  #badge { background: #22d3ee; }
+body[data-state="processing"] #badge { background: #f472b6; }
 
 @keyframes shake {
   0%, 100% { transform: translateX(0); }

@@ -11,6 +11,9 @@ build/
 dist/
 *.manifest
 
+# sherpa-onnx 語音喚醒模型（scripts/download_models.py 下載，勿入庫）
+desktop-win/models/
+
 # Android / Gradle
 .gradle/
 build/
