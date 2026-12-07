@@ -64,6 +64,7 @@ _state: dict = {
     "version": "",
     "error": "",
     "exePath": "",
+    "sha256Verified": None,  # True | False | None (not verified yet / no sidecar)
 }
 _lock = threading.Lock()
 _cancel = threading.Event()
@@ -99,7 +100,7 @@ def _set(**kw) -> None:
 
 
 def _reset_idle() -> None:
-    _set(phase="idle", progress=0, downloadedBytes=0, error="", version="", exePath="")
+    _set(phase="idle", progress=0, downloadedBytes=0, error="", version="", exePath="", sha256Verified=None)
 
 
 def cancel_update() -> bool:
@@ -210,20 +211,23 @@ def download_update(info: dict) -> bool:
         version=str(info.get("latest") or ""),
         error="",
         exePath=str(exe_path),
+        sha256Verified=None,
     )
 
     def worker():
         if not _download(exe_url, exe_path):
             return
         sha_url = info.get("sha256Url")
-        if sha_url and not _verify_sha256(exe_path, sha_url):
-            if _cancel.is_set():
+        if sha_url:
+            if not _verify_sha256(exe_path, sha_url):
+                if _cancel.is_set():
+                    exe_path.unlink(missing_ok=True)
+                    _reset_idle()
+                    return
                 exe_path.unlink(missing_ok=True)
-                _reset_idle()
+                _set(phase="error", sha256Verified=False, error="Checksum verification failed. Download aborted.")
                 return
-            exe_path.unlink(missing_ok=True)
-            _set(phase="error", error="Checksum verification failed. Download aborted.")
-            return
+            _set(sha256Verified=True)
         try:
             if exe_path.stat().st_size <= 0:
                 exe_path.unlink(missing_ok=True)

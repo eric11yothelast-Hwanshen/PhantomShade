@@ -1,19 +1,19 @@
 """PhantomShade - Windows desktop main program.
 
-Startup flow:
+Startup flow (v0.7.0):
 1. Single-instance guard (named mutex, same as PhantomCheck v4.9.0)
-2. Load config (saved position / voice / WebSocket / mDNS / update channel / DND / token)
-3. Start the local HTTP state server on 127.0.0.1:47825 (/state /say /approval /health)
-4. Create the pywebview transparent frameless topmost pet window
-   (focus=True: the command input box needs keyboard focus)
-5. After the window is shown: apply the Win32 transparency style, start voice wake
-   and the model download prompt, show the firewall hint, check updates in background
-6. Start the cross-device WebSocket server (0.0.0.0:47826) and advertise _phantomshade._tcp. via mDNS
-7. System tray icon (pystray, optional: degrades automatically when unavailable, hide disabled)
-8. Full-screen detection (foreground fullscreen -> pet auto-hides)
-9. Full-screen control console window (v0.3.0): a normal resizable maximized window with
-   every setting, history, command input and a prominent Quit button, so the app can
-   always be controlled and exited even without the tray
+2. Load config + apply saved locale (i18n)
+3. Show native Win32 Splash Screen (#39) BEFORE heavy init and BEFORE webview.start()
+4. Start the local HTTP state server on 127.0.0.1:47825 with SQLite history (#42)
+5. Load desktop extensions via `phantomshade.ext.load_extensions(api)` (Rule 3)
+6. Create the pywebview transparent frameless topmost pet window (focus=True)
+7. After the window is shown (`on_shown`): fade out & close splash, apply Win32
+   transparency, DPI auto-fit, start DisplayGuard (#49), start fullscreen_watcher
+   with Event stop flag & per-monitor check (#81), start global hotkey (#43),
+   start voice wake, firewall hint, background update check
+8. Start the cross-device WebSocket server (0.0.0.0:47826) + mDNS
+9. System tray icon (multi-state #40 + expanded menu #44 + dynamic ext Tools)
+10. Full-screen control console window (first launch or showOnStart) + optional Mini Dock (#44)
 """
 from __future__ import annotations
 
@@ -26,10 +26,16 @@ from pathlib import Path
 
 import webview
 
+from phantomshade import i18n
 from phantomshade.api import PetApi
 from phantomshade.commands import CommandHandler
-from phantomshade.config import load_config, log_path, save_config
+from phantomshade.config import history_db_path, load_config, log_path, save_config
+from phantomshade.display_guard import DisplayGuard, is_fullscreen_on_monitor
+from phantomshade.ext import load_extensions, registry as ext_registry
+from phantomshade.hotkey_manager import DEFAULT_MODIFIERS, DEFAULT_VK, HotkeyManager
+from phantomshade.i18n import tr
 from phantomshade.mdns import MdnsBroadcaster
+from phantomshade.splash_window import SplashWindow
 from phantomshade.state_server import StateServer
 from phantomshade.updater import check_update
 from phantomshade.version import APP_VERSION
@@ -43,7 +49,6 @@ from phantomshade.win32_utils import (
     get_window_rect,
     hwnd_of,
     is_autostart_enabled,
-    is_fullscreen_active,
     is_position_visible,
     move_window_to,
     set_autostart,
@@ -55,11 +60,7 @@ LOG_MAX_BYTES = 200 * 1024
 
 
 def _setup_file_logging() -> None:
-    """Also mirror logs to %LOCALAPPDATA%/PhantomShade/PhantomShade.log (v0.4.0).
-
-    A windowed exe has no console, so the file is the only way to diagnose
-    problems in the field. The file is truncated to the last 200KB at startup.
-    """
+    """Also mirror logs to %LOCALAPPDATA%/PhantomShade/PhantomShade.log (v0.4.0)."""
     try:
         if LOG_PATH.is_file() and LOG_PATH.stat().st_size > LOG_MAX_BYTES:
             keep = LOG_PATH.read_bytes()[-LOG_MAX_BYTES:]
@@ -78,10 +79,21 @@ WINDOW_W = 260
 WINDOW_H = 340
 CONSOLE_MIN_W = 760
 CONSOLE_MIN_H = 540
+PALETTE_W = 520
+PALETTE_H = 380
+MINI_DOCK_W = 360
+MINI_DOCK_H = 56
 FULLSCREEN_POLL_S = 2.0
 MODEL_PROMPT_DELAY_S = 2.0
 MODEL_PROMPT_TIMEOUT_S = 180.0
 UPDATE_CHECK_DELAY_S = 4.0
+
+TRAY_STATE_COLORS = {
+    "normal": (167, 139, 250, 255),        # brand purple
+    "listening": (34, 211, 238, 255),      # cyan
+    "disconnected": (148, 163, 184, 255),  # slate gray
+    "dnd": (248, 113, 113, 255),           # red
+}
 
 
 def resource_dir() -> Path:
@@ -91,35 +103,111 @@ def resource_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
-def _make_tray_icon_image():
-    """Draw a ghost icon with Pillow (no external image file needed)."""
+def _resolve_ext_url(raw_url: str) -> str:
+    """Resolve an extension's `EXT_WINDOW_URL` (absolute URI or path relative to ui/)."""
+    s = str(raw_url or "").strip()
+    if s.startswith(("http://", "https://", "file://")):
+        return s
+    p = Path(s)
+    if p.is_absolute():
+        return p.as_uri()
+    candidate = resource_dir() / s
+    if candidate.is_file():
+        return candidate.as_uri()
+    return (resource_dir() / "ui" / s).as_uri()
+
+
+def _make_tray_icon_image(state: str = "normal", has_update: bool = False):
+    """Draw a multi-state ghost tray icon with Pillow (#40).
+
+    States:
+      - normal: brand purple
+      - listening: cyan
+      - disconnected: gray
+      - dnd: red
+    When `has_update` is True, draws a green notification badge in the top-right corner.
+    """
     from PIL import Image, ImageDraw
 
+    color = TRAY_STATE_COLORS.get(state, TRAY_STATE_COLORS["normal"])
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     # round head + body + wavy bottom + eyes
-    d.ellipse((10, 8, 54, 52), fill=(167, 139, 250, 255))
-    d.rectangle((10, 30, 54, 52), fill=(167, 139, 250, 255))
-    d.polygon([(10, 52), (18, 44), (26, 52), (34, 44), (42, 52), (50, 44), (54, 52), (54, 58), (10, 58)], fill=(167, 139, 250, 255))
+    d.ellipse((10, 8, 54, 52), fill=color)
+    d.rectangle((10, 30, 54, 52), fill=color)
+    d.polygon(
+        [(10, 52), (18, 44), (26, 52), (34, 44), (42, 52), (50, 44), (54, 52), (54, 58), (10, 58)],
+        fill=color,
+    )
     d.ellipse((22, 24, 28, 30), fill=(15, 23, 42, 255))
     d.ellipse((36, 24, 42, 30), fill=(15, 23, 42, 255))
+    if has_update:
+        # Green update badge with dark ring for contrast
+        d.ellipse((42, 4, 62, 24), fill=(15, 23, 42, 255))
+        d.ellipse((45, 7, 59, 21), fill=(34, 197, 94, 255))
     return img
 
 
-def _start_tray(api, server, cfg) -> object | None:
-    """Start the system tray (same as the PhantomCheck desktop side); returns None and degrades on failure."""
+def _compute_tray_state(api: PetApi, cfg: dict, has_update: bool = False) -> tuple[str, bool]:
+    if cfg.get("dnd"):
+        return "dnd", has_update
+    if api.voice:
+        try:
+            if api.voice.status().get("running"):
+                return "listening", has_update
+        except Exception:
+            pass
+    if cfg.get("ws", {}).get("enabled", True) and api.ws is not None:
+        if int(getattr(api.ws, "client_count", 0) or 0) == 0:
+            return "normal", has_update
+    elif not cfg.get("ws", {}).get("enabled", True):
+        return "disconnected", has_update
+    return "normal", has_update
+
+
+def _start_tray(api: PetApi, server: StateServer, cfg: dict, update_flag: list[bool]) -> object | None:
+    """Start the system tray (#40 multi-state + #44 rich menu + Rule 3 ext Tools)."""
     if not cfg.get("tray", True):
         return None
     try:
         import pystray
 
+        def refresh_icon_img(icon_obj) -> None:
+            try:
+                st, upd = _compute_tray_state(api, cfg, bool(update_flag[0]))
+                icon_obj.icon = _make_tray_icon_image(st, has_update=upd)
+            except Exception:
+                pass
+
         def toggle_dnd(icon, item):
             cfg["dnd"] = not bool(cfg.get("dnd"))
             save_config(cfg)
             server.push_bubble(
-                "🔕 DND on: bubbles go to history only" if cfg["dnd"] else "🔔 DND off: bubbles restored",
-                "info", 5000,
+                tr("bubble.dnd_on") if cfg["dnd"] else tr("bubble.dnd_off"),
+                "info",
+                5000,
             )
+            refresh_icon_img(icon)
+
+        def toggle_mic(icon, item):
+            if not api.voice:
+                return
+            try:
+                running = bool(api.voice.status().get("running"))
+            except Exception:
+                running = False
+            if running:
+                api.stop_voice()
+            else:
+                api.start_voice()
+            refresh_icon_img(icon)
+
+        def toggle_click_through(icon, item):
+            api.toggle_click_through()
+
+        def disconnect_phone(icon, item):
+            api.disconnect_phone()
+            refresh_icon_img(icon)
 
         def show(icon, item):
             api.show_pet()
@@ -136,6 +224,15 @@ def _start_tray(api, server, cfg) -> object | None:
         def open_console(icon, item):
             api.open_console()
 
+        def open_palette(icon, item):
+            api.open_palette()
+
+        def toggle_mini_dock(icon, item):
+            if api.mini_dock_window is not None:
+                api.close_mini_dock()
+            else:
+                api.open_mini_dock()
+
         def toggle_autostart(icon, item):
             want = not is_autostart_enabled()
             ok = set_autostart(
@@ -148,33 +245,88 @@ def _start_tray(api, server, cfg) -> object | None:
                 cfg["autostart"] = want
                 save_config(cfg)
                 server.push_bubble(
-                    "🚀 Starts with Windows: ON" if want else "🚀 Starts with Windows: OFF",
-                    "info", 5000,
+                    tr("bubble.autostart_on") if want else tr("bubble.autostart_off"),
+                    "info",
+                    5000,
                 )
             else:
-                server.push_bubble("⚠ Could not change the autostart registry key", "warn", 8000)
+                server.push_bubble(tr("bubble.autostart_failed"), "warn", 8000)
 
         def about(icon, item):
-            server.push_bubble(f"👻 PhantomShade v{APP_VERSION} (open Settings / Check for updates from the tray menu)", "info", 8000)
+            server.push_bubble(tr("bubble.about", version=APP_VERSION), "info", 8000)
 
         def quit_(icon, item):
             api.quit_app()
 
-        menu = pystray.Menu(
+        def _is_voice_muted(item) -> bool:
+            if not api.voice:
+                return True
+            try:
+                return not bool(api.voice.status().get("running"))
+            except Exception:
+                return True
+
+        menu_items = [
             pystray.MenuItem("Show Phantom", show, default=True),
             pystray.MenuItem("Hide Phantom", hide),
-            pystray.MenuItem("Do Not Disturb", toggle_dnd, checked=lambda item: bool(cfg.get("dnd"))),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda item: is_autostart_enabled()),
-            pystray.MenuItem("Check for Updates", check_upd),
-            pystray.MenuItem("Open Console", open_console),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("About", about),
-            pystray.MenuItem("Quit", quit_),
+            pystray.MenuItem("Mute Microphone", toggle_mic, checked=_is_voice_muted),
+        ]
+        if api.has_click_through():
+            menu_items.append(
+                pystray.MenuItem(
+                    "Click-Through",
+                    toggle_click_through,
+                    checked=lambda item: bool(api._click_through_enabled),
+                )
+            )
+        menu_items.extend(
+            [
+                pystray.MenuItem("Do Not Disturb", toggle_dnd, checked=lambda item: bool(cfg.get("dnd"))),
+                pystray.MenuItem("Disconnect Phone", disconnect_phone),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Command Palette", open_palette),
+                pystray.MenuItem(
+                    "Mini Control Dock",
+                    toggle_mini_dock,
+                    checked=lambda item: api.mini_dock_window is not None,
+                ),
+            ]
         )
-        icon = pystray.Icon("PhantomShade", _make_tray_icon_image(), f"PhantomShade v{APP_VERSION}", menu)
+
+        # Rule 3: dynamically list registered ext windows under Tools
+        ext_wins = ext_registry.list_windows()
+        if ext_wins:
+            ext_sub_items = [
+                pystray.MenuItem(
+                    ew["title"],
+                    (lambda eid: lambda icon, item: api.open_ext_window(eid))(ew["id"]),
+                )
+                for ew in ext_wins
+            ]
+            menu_items.append(pystray.MenuItem("Tools", pystray.Menu(*ext_sub_items)))
+
+        menu_items.extend(
+            [
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda item: is_autostart_enabled()),
+                pystray.MenuItem("Check for Updates", check_upd),
+                pystray.MenuItem("Open Console", open_console),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("About", about),
+                pystray.MenuItem("Quit", quit_),
+            ]
+        )
+
+        st, upd = _compute_tray_state(api, cfg, bool(update_flag[0]))
+        icon = pystray.Icon(
+            "PhantomShade",
+            _make_tray_icon_image(st, has_update=upd),
+            f"PhantomShade v{APP_VERSION}",
+            pystray.Menu(*menu_items),
+        )
         icon.run_daemon()
         api.has_tray = True
+        api.on_tray_refresh = lambda: refresh_icon_img(icon)
         log.info("tray icon started")
         return icon
     except Exception:
@@ -186,10 +338,6 @@ def main() -> None:
     _setup_file_logging()
 
     # ── single-instance guard ─────────────────────────────────
-    # v0.5.0: a self-update relaunch passes --updated. The old process is still
-    # shutting down at that moment, so the fresh build waits for the mutex
-    # instead of exiting immediately (that was the "app disappears after
-    # updating" bug).
     relaunched = any(str(a).lower() == "--updated" for a in sys.argv[1:])
     acquired = acquire_single_instance()
     if not acquired and relaunched:
@@ -200,7 +348,6 @@ def main() -> None:
                 break
     if not acquired:
         log.warning("PhantomShade is already running (single-instance check), this process exits")
-        # A windowed exe has no console: print() is invisible, so show a MessageBox.
         if sys.platform == "win32":
             try:
                 import ctypes
@@ -220,6 +367,14 @@ def main() -> None:
 
     log.info("PhantomShade v%s starting...", APP_VERSION)
 
+    cfg = load_config()
+    i18n.set_locale(cfg.get("ui", {}).get("locale", "en"))
+
+    # ── #39 Native Win32 Splash Screen (MUST show BEFORE heavy init & webview.start) ──
+    splash_enabled = bool(cfg.get("ui", {}).get("splash", True))
+    splash = SplashWindow(version=APP_VERSION, enabled=splash_enabled)
+    splash.show()
+
     # ── v0.4.0 self-update housekeeping ──────────────────────
     try:
         from phantomshade.self_update import cleanup_old_files
@@ -228,23 +383,26 @@ def main() -> None:
     except Exception:
         log.exception("self-update cleanup failed")
 
-    cfg = load_config()
-    server = StateServer(token=cfg.get("token", ""), cfg=cfg)
+    # #42: SQLite-backed persistent notification history
+    server = StateServer(token=cfg.get("token", ""), cfg=cfg, db_path=history_db_path())
 
     # ── v0.4.0 off-screen position guard ─────────────────────
-    # A saved position can land outside the current monitor layout after an
-    # unplug/resolution change; snap back to the screen center in that case.
     try:
         if not is_position_visible(int(cfg.get("x", 120)), int(cfg.get("y", 120))):
             nx, ny = center_position(WINDOW_W, WINDOW_H)
-            log.warning("saved pet position (%s, %s) is off-screen; resetting to (%s, %s)",
-                        cfg.get("x"), cfg.get("y"), nx, ny)
+            log.warning(
+                "saved pet position (%s, %s) is off-screen; resetting to (%s, %s)",
+                cfg.get("x"),
+                cfg.get("y"),
+                nx,
+                ny,
+            )
             cfg["x"], cfg["y"] = nx, ny
             save_config(cfg)
     except Exception:
         log.exception("position guard failed")
 
-    # ── autostart sync (re-write the registry key after the exe moves/reinstall) ──
+    # ── autostart sync ──
     if cfg.get("autostart") and sys.platform == "win32" and not is_autostart_enabled():
         set_autostart(
             True,
@@ -253,25 +411,27 @@ def main() -> None:
             script_path=str(Path(__file__).resolve()),
         )
 
-    # ── command pipeline (state machine: idle -> listening -> processing) ──
+    # ── command pipeline ──
     router = CommandHandler(server, cfg=cfg)
 
-    # ── voice wake (does not crash when the model is missing; see the prompt in on_shown) ──
+    # ── voice wake ──
     def on_keyword(kw: str) -> None:
         router.notify_listening(kw)
-        server.push_bubble(f'🎙 Heard "{kw}", say a command or double-click to type...', "success", 8000)
+        server.push_bubble(tr("bubble.voice_heard", kw=kw), "success", 8000, source="voice")
 
     def on_voice_error(msg: str) -> None:
-        server.push_bubble(msg, "warn", 10000)
+        server.push_bubble(msg, "warn", 10000, source="voice")
 
     voice = VoiceController(cfg, on_keyword=on_keyword, on_error=on_voice_error)
 
     api = PetApi(server, cfg, command_handler=router, voice=voice)
     router.on_download_model = api.download_models
-    # v0.5.0: voice/manual commands can also drive the windows
     router.on_open_console = api.open_console
     router.on_hide_pet = api.hide_pet
     router.on_show_pet = api.show_pet
+
+    # ── Rule 3: Load desktop extensions (`phantomshade/ext/*_ext.py`) ──
+    load_extensions(api)
 
     ui_path = resource_dir() / "ui" / "pet.html"
     window = webview.create_window(
@@ -286,14 +446,13 @@ def main() -> None:
         frameless=True,
         on_top=True,
         resizable=False,
-        focus=True,  # v0.1.0 lesson: focus=False -> WS_EX_NOACTIVATE -> cannot type
+        focus=True,
     )
     api.attach(window)
     server.attach(window)
 
-    # ── full-screen control console window (v0.3.0) ───────────
+    # ── full-screen control console window ────────────────────
     def create_console_window():
-        """Create (or re-show) the console window; closing it only closes the console."""
         if api.console_window is not None:
             try:
                 api.console_window.show()
@@ -318,9 +477,114 @@ def main() -> None:
 
     api.on_open_console = create_console_window
 
+    # ── #43 Command Palette window ────────────────────────────
+    def create_palette_window():
+        if api.palette_window is not None:
+            try:
+                api.palette_window.show()
+                api.palette_window.evaluate_js("window.PhantomPalette && window.PhantomPalette.focus()")
+                return api.palette_window
+            except Exception:
+                api.palette_window = None
+        palette_path = resource_dir() / "ui" / "palette.html"
+        px, py = center_position(PALETTE_W, PALETTE_H)
+        w = webview.create_window(
+            "PhantomShade Command Palette",
+            url=palette_path.as_uri(),
+            js_api=api,
+            width=PALETTE_W,
+            height=PALETTE_H,
+            x=px,
+            y=max(60, py - 80),
+            frameless=True,
+            on_top=True,
+            resizable=False,
+            focus=True,
+        )
+        api.palette_window = w
+
+        def _on_palette_closed():
+            api.palette_window = None
+
+        w.events.closed += _on_palette_closed
+        return w
+
+    api.on_open_palette = create_palette_window
+
+    # ── #44 Mini Control Dock window ──────────────────────────
+    def create_mini_dock_window():
+        if api.mini_dock_window is not None:
+            try:
+                api.mini_dock_window.show()
+                return api.mini_dock_window
+            except Exception:
+                api.mini_dock_window = None
+        dock_path = resource_dir() / "ui" / "mini_dock.html"
+        dx, _dy = center_position(MINI_DOCK_W, MINI_DOCK_H)
+        w = webview.create_window(
+            "PhantomShade Mini Dock",
+            url=dock_path.as_uri(),
+            js_api=api,
+            width=MINI_DOCK_W,
+            height=MINI_DOCK_H,
+            x=dx,
+            y=24,
+            frameless=True,
+            on_top=True,
+            resizable=False,
+            focus=True,
+        )
+        api.mini_dock_window = w
+
+        def _on_dock_closed():
+            api.mini_dock_window = None
+
+        w.events.closed += _on_dock_closed
+        return w
+
+    api.on_open_mini_dock = create_mini_dock_window
+
+    # ── Rule 3: Dynamic ext window creator ────────────────────
+    def create_ext_window(ext_id: str, title: str, url: str):
+        existing = api.ext_windows.get(ext_id)
+        if existing is not None:
+            try:
+                existing.show()
+                return existing
+            except Exception:
+                api.ext_windows.pop(ext_id, None)
+        w = webview.create_window(
+            title or ext_id,
+            url=_resolve_ext_url(url),
+            js_api=api,
+            width=820,
+            height=600,
+            resizable=True,
+        )
+        api.ext_windows[ext_id] = w
+
+        def _on_ext_closed():
+            api.ext_windows.pop(ext_id, None)
+
+        w.events.closed += _on_ext_closed
+        return w
+
+    api.on_open_ext_window = create_ext_window
+
+    # #81: stop event for background watcher threads
+    quit_event = threading.Event()
+    has_update_flag = [False]
+
     def quit_all():
-        """Close every window (console first, then pet); the tray stops in the finally block."""
-        for w in (api.console_window, api.window):
+        """Close every window and signal background loops to stop."""
+        quit_event.set()
+        for w in list(api.ext_windows.values()):
+            try:
+                if w is not None:
+                    w.destroy()
+            except Exception:
+                pass
+        for w in (api.palette_window, api.mini_dock_window, api.console_window, api.window):
             try:
                 if w is not None:
                     w.destroy()
@@ -331,7 +595,7 @@ def main() -> None:
 
     server.start()
 
-    # ── cross-device WebSocket server + mDNS broadcast (must be ready before on_shown) ──
+    # ── cross-device WebSocket server + mDNS ──
     ws: WsServer | None = None
     mdns: MdnsBroadcaster | None = None
     if cfg.get("ws", {}).get("enabled", True):
@@ -341,24 +605,48 @@ def main() -> None:
             on_pet_state=lambda state, reason: router.set_state(state, reason),
             on_approval_response=lambda rid, decision: server.approvals.resolve(rid, decision),
         )
-        ws.on_bubble = lambda text, level: server.push_bubble(text, level, 8000)
+        ws.on_bubble = lambda text, level: server.push_bubble(text, level, 8000, source="phone")
         ws.start()
         router.ws = ws
-        # HTTP /state, /say events -> forwarded to every connected Android device
+        api.ws = ws
         server.on_message = ws.broadcast_message
         if cfg.get("mdns", {}).get("enabled", True):
             try:
                 mdns = MdnsBroadcaster(ws.port)
                 mdns.start()
             except Exception:
-                log.exception("mDNS broadcast failed (zeroconf not installed? cross-device needs a manual IP)")
+                log.exception("mDNS broadcast failed")
                 mdns = None
 
-    # ── things to do only after the window is ready (evaluate_js needs the frontend loaded) ──
+    # ── #43 Global Hotkey Manager ──
+    hk_cfg = cfg.get("hotkey", {}) or {}
+    hotkey_mgr = HotkeyManager(
+        modifiers=hk_cfg.get("modifiers", DEFAULT_MODIFIERS),
+        vk=int(hk_cfg.get("vk", DEFAULT_VK)),
+        on_trigger=api.open_palette,
+        on_conflict=lambda label: server.push_bubble(
+            tr("bubble.hotkey_conflict", label=label), "warn", 10000
+        ),
+    )
+
+    # ── #49 Multi-monitor Display Guard ──
+    def _on_display_repositioned(nx: int, ny: int) -> None:
+        cfg["x"], cfg["y"] = nx, ny
+        save_config(cfg)
+        server.push_bubble(tr("bubble.display_repositioned"), "info", 5000)
+
+    display_guard = DisplayGuard(
+        get_hwnd=lambda: hwnd_of(window),
+        on_repositioned=_on_display_repositioned,
+    )
+
+    # ── post-shown background tasks ──
     def start_voice_and_prompt() -> None:
-        time.sleep(MODEL_PROMPT_DELAY_S)
+        if quit_event.wait(MODEL_PROMPT_DELAY_S):
+            return
         ok, reason, msg = voice.start()
         if ok:
+            api._notify_tray()
             return
         if reason == "model":
             log.info("wake model missing; prompting for one-click download")
@@ -368,56 +656,43 @@ def main() -> None:
                 {
                     "requestId": request_id,
                     "toolName": "download_models",
-                    "summary": "The offline voice wake model is not downloaded yet (zh-en bilingual, ~38 MB).\nDownload it automatically now?",
+                    "summary": tr("approval.model_summary"),
                 }
             )
             decision = server.approvals.wait(request_id, MODEL_PROMPT_TIMEOUT_S)
             if decision == "allow":
                 api.download_models("zh-en")
             else:
-                server.push_bubble(
-                    "Model download skipped. Later: double-click the pet and type 'download model', "
-                    "or run python scripts/download_models.py",
-                    "info",
-                    12000,
-                )
+                server.push_bubble(tr("bubble.model_skipped"), "info", 12000, source="voice")
         elif reason not in ("disabled", "running"):
             log.warning("voice wake not started: %s", msg)
-            server.push_bubble(f"⚠ Voice wake not started: {msg}", "warn", 10000)
+            server.push_bubble(tr("bubble.voice_not_started", msg=msg), "warn", 10000, source="voice")
 
     def firewall_hint() -> None:
-        """The WS server listens externally for the first time; hint the user to allow the firewall (once)."""
         if cfg.get("hints", {}).get("firewallShown"):
             return
-        time.sleep(MODEL_PROMPT_DELAY_S + 1.0)
+        if quit_event.wait(MODEL_PROMPT_DELAY_S + 1.0):
+            return
         cfg.setdefault("hints", {})["firewallShown"] = True
         try:
             save_config(cfg)
         except Exception:
             log.debug("saving the firewall hint flag failed", exc_info=True)
-        server.push_bubble(
-            "📡 Cross-device link is listening on port 47826. When pairing a phone for the first time, "
-            "if the Windows Firewall prompt appears, click 'Allow access', otherwise the phone cannot connect.",
-            "info",
-            15000,
-        )
+        server.push_bubble(tr("bubble.firewall_hint"), "info", 15000)
 
     def auto_update_check() -> None:
-        """Background update check on startup (PhantomCheck policy: silent on failure, notify only on newer versions).
-
-        v0.4.0: with update.autoDownload (default on) the new build is downloaded
-        in the background right away; once verified, an approval bubble offers
-        "Restart to update" (the install itself always asks).
-        """
-        time.sleep(UPDATE_CHECK_DELAY_S)
+        if quit_event.wait(UPDATE_CHECK_DELAY_S):
+            return
         if not cfg.get("update", {}).get("autoCheck", True):
             return
         channel = cfg.get("update", {}).get("channel", "stable")
         result = check_update(channel)
         if not (result and result.get("isNewer")):
             return
+        has_update_flag[0] = True
+        api._notify_tray()
         server.push_bubble(
-            f"🎉 New version {result['latest']} available! Single-click the pet -> 'About' to see the release notes",
+            tr("bubble.update_available", latest=result["latest"]),
             "success",
             15000,
             bypass_dnd=True,
@@ -429,9 +704,10 @@ def main() -> None:
             self_update.download_update(result)
 
     def on_update_ready(version: str) -> None:
-        """Self-update download finished + verified: offer a one-tap restart (approval bubble)."""
+        has_update_flag[0] = True
+        api._notify_tray()
         server.push_bubble(
-            f"✅ Update {version} downloaded and verified. Restart now to finish updating?",
+            tr("bubble.update_ready", version=version),
             "success",
             20000,
             bypass_dnd=True,
@@ -442,39 +718,31 @@ def main() -> None:
             {
                 "requestId": request_id,
                 "toolName": "apply_update",
-                "summary": f"PhantomShade {version} is downloaded and verified.\nRestart the app now to apply the update?",
+                "summary": tr("approval.update_summary", version=version),
             }
         )
-        decision = server.approvals.wait(request_id, 300)  # 5 minutes
+        decision = server.approvals.wait(request_id, 300)
         if decision == "allow":
             if not api.apply_update():
-                # v0.5.0: never fail silently - the swap can be blocked by a
-                # locked exe (antivirus) or a missing staged file.
                 st = self_update.get_state()
                 server.push_bubble(
-                    "⚠ Could not apply the update: "
-                    + (st.get("error") or "unknown error")
-                    + "\nOpen About to retry, or install from the downloads page.",
+                    tr("bubble.update_apply_failed", err=st.get("error") or "unknown error"),
                     "error",
                     15000,
                     bypass_dnd=True,
                 )
 
-    # v0.4.0: bubble + approval when the self-update download is verified
     from phantomshade import self_update
 
     self_update.on_ready = on_update_ready
 
     def on_shown() -> None:
+        # #39: Fade out and destroy native splash once pet window is visible
+        splash.close(fade=True)
+
         hwnd = hwnd_of(window)
         apply_pet_transparency(hwnd)
 
-        # ── v0.5.0 high-DPI layout fix ─────────────────────────
-        # The window is created at 260x340 logical px. On 125 %/150 % Windows
-        # scaling the WebView viewport can end up smaller than that (173 px at
-        # 150 %), which is why the panels overflowed. Measure the real viewport
-        # and grow the window by the same ratio, so the CSS box is always
-        # 260x340 regardless of the display scale.
         def fix_dpi_layout() -> None:
             try:
                 iw = window.evaluate_js("window.innerWidth")
@@ -495,11 +763,13 @@ def main() -> None:
                 new_h = max(240, min(new_h, int(WINDOW_H * 3)))
                 log.info(
                     "high-DPI layout: viewport %sx%s (scale %.2f) -> window %sx%s",
-                    iw, ih, scale, new_w, new_h,
+                    iw,
+                    ih,
+                    scale,
+                    new_w,
+                    new_h,
                 )
                 window.resize(new_w, new_h)
-                # Keep the grown window inside the desktop (it may now poke out
-                # of the right/bottom edge of a small screen).
                 time.sleep(0.15)
                 try:
                     x, y, w, h = get_window_rect(hwnd)
@@ -513,12 +783,12 @@ def main() -> None:
 
         threading.Thread(target=fix_dpi_layout, daemon=True, name="phantom-dpi").start()
 
+        # #81: fullscreen_watcher with quit_event stop flag + MonitorFromWindow per-monitor check
         def fullscreen_watcher() -> None:
             hidden = False
-            while True:
-                time.sleep(FULLSCREEN_POLL_S)
+            while not quit_event.wait(FULLSCREEN_POLL_S):
                 try:
-                    fs = is_fullscreen_active(hwnd)
+                    fs = is_fullscreen_on_monitor(hwnd)
                     if fs != hidden:
                         hidden = fs
                         window.evaluate_js(
@@ -528,6 +798,9 @@ def main() -> None:
                     pass
 
         threading.Thread(target=fullscreen_watcher, daemon=True, name="phantom-fs-watch").start()
+        display_guard.start()
+        if hk_cfg.get("enabled", True):
+            hotkey_mgr.register()
         threading.Thread(target=start_voice_and_prompt, daemon=True, name="phantom-voice-start").start()
         if ws:
             threading.Thread(target=firewall_hint, daemon=True, name="phantom-fw-hint").start()
@@ -535,12 +808,9 @@ def main() -> None:
 
     window.events.shown += on_shown
 
-    # ── system tray (pystray, optional) ───────────────────────
-    tray_icon = _start_tray(api, server, cfg)
+    # ── system tray ───────────────────────────────────────────
+    tray_icon = _start_tray(api, server, cfg, has_update_flag)
 
-    # Show the console on start: first launch (discoverability) or when the user
-    # explicitly enabled console.showOnStart. v0.5.0: an autostarted pet no
-    # longer throws a maximised window over the desktop on every boot.
     console_cfg = cfg.setdefault("console", {})
     show_console = bool(console_cfg.get("showOnStart", False)) or not bool(
         console_cfg.get("introShown", False)
@@ -553,10 +823,18 @@ def main() -> None:
             log.debug("saving console.introShown failed", exc_info=True)
         create_console_window()
 
+    if cfg.get("miniDock", {}).get("enabled", False):
+        create_mini_dock_window()
+
     log.info("PhantomShade started")
     try:
-        webview.start()  # blocks until all windows are closed
+        # Startup order note (#39): splash.show() ran above, strictly before webview.start()
+        webview.start()
     finally:
+        quit_event.set()
+        splash.close(fade=False)
+        hotkey_mgr.stop()
+        display_guard.stop()
         voice.stop()
         if tray_icon:
             try:

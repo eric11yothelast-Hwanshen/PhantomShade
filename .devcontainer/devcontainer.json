@@ -1,0 +1,31 @@
+{
+  "name": "PhantomShade DevContainer",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.12"
+    },
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "17",
+      "jdkDistro": "tem"
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    }
+  },
+  "containerEnv": {
+    "ANDROID_HOME": "/opt/android-sdk",
+    "ANDROID_SDK_ROOT": "/opt/android-sdk",
+    "PYTHONUTF8": "1"
+  },
+  "postCreateCommand": "python3 -m pip install --upgrade pip && pip install -r desktop-win/requirements.txt pyyaml && python3 scripts/check_versions.py && (cd android-app && if [ -x ./gradlew ]; then ./gradlew --version; else gradle --version || true; fi)",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "fwcd.kotlin",
+        "redhat.vscode-yaml"
+      ]
+    }
+  }
+}

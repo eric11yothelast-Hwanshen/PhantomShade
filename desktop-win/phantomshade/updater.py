@@ -137,12 +137,14 @@ def check_update(channel: str = "stable", use_cache: bool = True) -> dict | None
         latest = str(best.get("tag_name", ""))
         if not latest:
             return None
+        body_text = str(best.get("body") or "")[:12000]
         info = {
             "latest": latest,
             "url": str(best.get("html_url") or RELEASES_URL),
             "isNewer": _semver(latest) > _semver(APP_VERSION),
-            # Release notes (body), shown scrollable in the About panel
-            "notes": str(best.get("body") or "")[:4000],
+            # Release notes (body), shown scrollable in the About panel & Console (#50: widened to 12000)
+            "notes": body_text,
+            "body": body_text,
         }
         info.update(_pick_assets(best))
         _store(channel, info)

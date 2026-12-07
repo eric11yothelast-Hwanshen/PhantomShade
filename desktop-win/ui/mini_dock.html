@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Mini Dock</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      height: 100%;
+      overflow: hidden;
+      user-select: none;
+    }
+    .dock {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      height: 100%;
+      padding: 6px 10px;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.94);
+    }
+    .btn {
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 8px;
+      background: rgba(30, 41, 59, 0.9);
+      color: #e2e8f0;
+      font-size: 14px;
+      padding: 6px 9px;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: #a78bfa; background: rgba(51, 65, 85, 0.95); }
+    .btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+    .btn.danger { color: #fca5a5; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="dock">
+    <button class="btn" id="dk-pet" title="Show/Hide Pet">👻</button>
+    <button class="btn" id="dk-mic" title="Mute/Unmute Microphone">🎙</button>
+    <button class="btn hidden" id="dk-ct" title="Toggle Click-Through">🖱</button>
+    <button class="btn" id="dk-dnd" title="Do Not Disturb">🔕</button>
+    <button class="btn" id="dk-phone" title="Disconnect Phone">🔌</button>
+    <button class="btn" id="dk-palette" title="Command Palette">⚡</button>
+    <button class="btn" id="dk-console" title="Open Console">⚙</button>
+    <button class="btn danger" id="dk-close" title="Close Mini Dock">✖</button>
+  </div>
+  <script>
+    "use strict";
+    (function () {
+      const $ = function (id) { return document.getElementById(id); };
+      const api = function () { return window.pywebview ? window.pywebview.api : null; };
+      let state = { dnd: false, voiceRunning: false, hasClickThrough: false, clickThrough: false, clientCount: 0 };
+      let petVisible = true;
+
+      async function sync() {
+        const a = api();
+        if (!a) return;
+        try {
+          state = JSON.parse(await a.get_dock_state()) || state;
+          $("dk-mic").classList.toggle("active", !!state.voiceRunning);
+          $("dk-dnd").classList.toggle("active", !!state.dnd);
+          $("dk-ct").classList.toggle("hidden", !state.hasClickThrough);
+          $("dk-ct").classList.toggle("active", !!state.clickThrough);
+        } catch (e) {}
+      }
+
+      $("dk-pet").addEventListener("click", async function () {
+        const a = api();
+        if (!a) return;
+        if (petVisible) { await a.hide_pet(); petVisible = false; }
+        else { await a.show_pet(); petVisible = true; }
+      });
+      $("dk-mic").addEventListener("click", async function () {
+        const a = api();
+        if (!a) return;
+        if (state.voiceRunning) await a.stop_voice();
+        else await a.start_voice();
+        await sync();
+      });
+      $("dk-ct").addEventListener("click", async function () {
+        const a = api();
+        if (!a) return;
+        await a.toggle_click_through();
+        await sync();
+      });
+      $("dk-dnd").addEventListener("click", async function () {
+        const a = api();
+        if (!a) return;
+        await a.set_setting("dnd", !state.dnd);
+        await sync();
+      });
+      $("dk-phone").addEventListener("click", async function () {
+        const a = api();
+        if (!a) return;
+        await a.disconnect_phone();
+        await sync();
+      });
+      $("dk-palette").addEventListener("click", function () {
+        const a = api();
+        if (a) a.open_palette();
+      });
+      $("dk-console").addEventListener("click", function () {
+        const a = api();
+        if (a) a.open_console();
+      });
+      $("dk-close").addEventListener("click", function () {
+        const a = api();
+        if (a) a.close_mini_dock();
+      });
+
+      window.addEventListener("pywebviewready", sync);
+      setTimeout(sync, 300);
+      setInterval(sync, 2500);
+    })();
+  </script>
+</body>
+</html>

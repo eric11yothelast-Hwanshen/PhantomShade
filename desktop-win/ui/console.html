@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,142 +11,226 @@
     <div class="brand">
       <span class="logo">👻</span>
       <div>
-        <div class="title">PhantomShade Console</div>
-        <div class="subtitle">Control center · <span id="ver">v—</span></div>
+        <div class="title" data-i18n="app.title">PhantomShade Console</div>
+        <div class="subtitle"><span data-i18n="app.subtitle">Control center</span> · <span id="ver">v—</span></div>
       </div>
     </div>
     <div class="status-chips">
       <span class="chip-status" id="st-voice">Voice: -</span>
       <span class="chip-status" id="st-link">Link: -</span>
       <span class="chip-status" id="st-tray">Tray: -</span>
-      <span class="chip-status new hidden" id="st-update">🔔 Update!</span>
-      <button class="btn" id="btn-refresh" title="Refresh all panels now (Ctrl+R)">↻ Refresh</button>
+      <span class="chip-status new hidden" id="st-update" data-i18n="header.update_badge">🔔 Update!</span>
+      <button class="btn" id="btn-refresh" title="Refresh all panels now (Ctrl+R)" data-i18n="header.refresh">↻ Refresh</button>
     </div>
-    <button id="btn-quit" class="quit">✖ Quit PhantomShade</button>
+    <button id="btn-quit" class="quit" data-i18n="header.quit">✖ Quit PhantomShade</button>
   </header>
 
   <main>
-    <!-- Pet -->
+    <!-- Pet & Windows -->
     <section class="card">
-      <h2>🐾 Pet</h2>
-      <div class="row"><span>Visibility</span><span class="ctrl">
-        <button class="btn" id="pet-show">Show</button>
-        <button class="btn" id="pet-hide">Hide</button>
+      <h2 data-i18n="pet.heading">🐾 Pet &amp; Windows</h2>
+      <div class="row"><span data-i18n="pet.visibility">Visibility</span><span class="ctrl">
+        <button class="btn" id="pet-show" data-i18n="pet.show">Show</button>
+        <button class="btn" id="pet-hide" data-i18n="pet.hide">Hide</button>
       </span></div>
-      <div class="row"><span>Size</span><span class="ctrl">
+      <div class="row"><span data-i18n="pet.size">Size</span><span class="ctrl">
         <button class="btn opt" id="pet-s">S</button>
         <button class="btn opt" id="pet-m">M</button>
         <button class="btn opt" id="pet-l">L</button>
       </span></div>
-      <div class="row"><span>Position</span><span class="ctrl">
-        <button class="btn" id="pet-reset">📍 Reset to center</button>
+      <div class="row"><span data-i18n="pet.position">Position</span><span class="ctrl">
+        <button class="btn" id="pet-reset" data-i18n="pet.reset">📍 Reset to center</button>
       </span></div>
-      <div class="row"><span>Open this console on start</span><span class="ctrl">
-        <button class="btn opt" id="cs-on">On</button>
-        <button class="btn opt" id="cs-off">Off</button>
+      <div class="row"><span data-i18n="pet.console_on_start">Open this console on start</span><span class="ctrl">
+        <button class="btn opt" id="cs-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="cs-off" data-i18n="common.off">Off</button>
+      </span></div>
+      <div class="row"><span data-i18n="pet.quick_windows">Quick windows</span><span class="ctrl">
+        <button class="btn" id="btn-palette" data-i18n="pet.open_palette">⚡ Command Palette</button>
+        <button class="btn" id="btn-dock" data-i18n="pet.open_dock">🎛 Mini Control Dock</button>
+      </span></div>
+      <div class="row"><span data-i18n="pet.hotkey">Global hotkey</span><span class="ctrl"><span id="hotkey-label" class="muted">Alt+Space</span></span></div>
+    </section>
+
+    <!-- Appearance & Language (#45, #46) -->
+    <section class="card">
+      <h2 data-i18n="appearance.heading">🎨 Appearance &amp; Language</h2>
+      <div class="row"><span data-i18n="appearance.theme">Theme</span><span class="ctrl">
+        <button class="btn opt" id="th-dark" data-i18n="appearance.theme_dark">Dark</button>
+        <button class="btn opt" id="th-light" data-i18n="appearance.theme_light">Light</button>
+        <button class="btn opt" id="th-system" data-i18n="appearance.theme_system">System</button>
+      </span></div>
+      <div class="row"><span data-i18n="appearance.accent">Accent color</span><span class="ctrl">
+        <input type="color" id="theme-accent" value="#2563eb" />
+        <span id="theme-accent-val" class="muted">#2563eb</span>
+      </span></div>
+      <div class="row"><span data-i18n="appearance.language">Language</span><span class="ctrl">
+        <button class="btn opt" id="lang-en">English</button>
+        <button class="btn opt" id="lang-zh">繁體中文</button>
+      </span></div>
+      <div class="row"><span data-i18n="appearance.splash">Startup splash screen</span><span class="ctrl">
+        <button class="btn opt" id="sp-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="sp-off" data-i18n="common.off">Off</button>
       </span></div>
     </section>
 
-    <!-- Notifications -->
+    <!-- Notification Center (#42) -->
     <section class="card">
-      <h2>🔔 Notifications</h2>
-      <div class="row"><span>Do Not Disturb</span><span class="ctrl">
-        <button class="btn opt" id="dnd-on">On</button>
-        <button class="btn opt" id="dnd-off">Off</button>
+      <h2 data-i18n="notif.heading">🔔 Notification Center</h2>
+      <div class="row"><span data-i18n="notif.dnd">Do Not Disturb</span><span class="ctrl">
+        <button class="btn opt" id="dnd-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="dnd-off" data-i18n="common.off">Off</button>
       </span></div>
-      <div class="row"><span>Bubble duration</span><span class="ctrl">
+      <div class="row"><span data-i18n="notif.ttl">Bubble duration</span><span class="ctrl">
         <input type="range" id="ttl" min="3" max="20" step="1" value="8" />
         <span id="ttl-val" class="muted">8s</span>
       </span></div>
-      <div class="row"><span>History (last 20)</span><span class="ctrl">
-        <button class="btn" id="hist-clear">🗑 Clear history</button>
+      <div class="row"><span data-i18n="notif.history">History (SQLite, up to 1000)</span><span class="ctrl">
+        <button class="btn" id="hist-export" data-i18n="notif.export">💾 Export JSON</button>
+        <button class="btn" id="hist-clear" data-i18n="notif.clear">🗑 Clear history</button>
       </span></div>
-      <div class="row"><span>Filter by level</span><span class="ctrl">
-        <button class="btn opt active" id="hf-all">All</button>
-        <button class="btn opt" id="hf-success">✅ Success</button>
-        <button class="btn opt" id="hf-warn">⚠ Warn</button>
-        <button class="btn opt" id="hf-error">⛔ Error</button>
+      <div class="row">
+        <input type="search" id="hist-search" data-i18n-placeholder="notif.search_placeholder" placeholder="Search notifications..." />
+      </div>
+      <div class="row"><span data-i18n="notif.source_filter">Source</span><span class="ctrl">
+        <button class="btn opt active" id="hs-all" data-i18n="notif.src_all">All</button>
+        <button class="btn opt" id="hs-agent" data-i18n="notif.src_agent">Agent</button>
+        <button class="btn opt" id="hs-voice" data-i18n="notif.src_voice">Voice</button>
+        <button class="btn opt" id="hs-phone" data-i18n="notif.src_phone">Phone</button>
+        <button class="btn opt" id="hs-system" data-i18n="notif.src_system">System</button>
       </span></div>
-      <div class="row"><span>Test</span><span class="ctrl">
-        <button class="btn" id="hist-test">🔔 Send a test bubble</button>
+      <div class="row"><span data-i18n="notif.level_filter">Level</span><span class="ctrl">
+        <button class="btn opt active" id="hf-all" data-i18n="notif.lv_all">All</button>
+        <button class="btn opt" id="hf-success" data-i18n="notif.lv_success">✅ Success</button>
+        <button class="btn opt" id="hf-warn" data-i18n="notif.lv_warn">⚠ Warn</button>
+        <button class="btn opt" id="hf-error" data-i18n="notif.lv_error">⛔ Error</button>
       </span></div>
+      <div class="row"><span data-i18n="notif.test">Test</span><span class="ctrl">
+        <button class="btn" id="hist-test" data-i18n="notif.test_btn">🔔 Send a test bubble</button>
+      </span></div>
+      <div class="muted" id="hist-note"></div>
       <div id="history" class="history"></div>
     </section>
 
-    <!-- Updates -->
+    <!-- Updates (#50) -->
     <section class="card">
-      <h2>🔄 Updates</h2>
-      <div class="row"><span>Channel</span><span class="ctrl">
-        <button class="btn opt" id="ch-stable">Stable</button>
-        <button class="btn opt" id="ch-beta">Beta</button>
+      <h2 data-i18n="upd.heading">🔄 Updates</h2>
+      <div class="row"><span data-i18n="upd.channel">Channel</span><span class="ctrl">
+        <button class="btn opt" id="ch-stable" data-i18n="upd.stable">Stable</button>
+        <button class="btn opt" id="ch-beta" data-i18n="upd.beta">Beta</button>
       </span></div>
-      <div class="row"><span>Auto-check on start</span><span class="ctrl">
-        <button class="btn opt" id="ac-on">On</button>
-        <button class="btn opt" id="ac-off">Off</button>
+      <div class="row"><span data-i18n="upd.auto_check">Auto-check on start</span><span class="ctrl">
+        <button class="btn opt" id="ac-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="ac-off" data-i18n="common.off">Off</button>
       </span></div>
-      <div class="row"><span>Auto-download new versions</span><span class="ctrl">
-        <button class="btn opt" id="ad-on">On</button>
-        <button class="btn opt" id="ad-off">Off</button>
+      <div class="row"><span data-i18n="upd.auto_download">Auto-download new versions</span><span class="ctrl">
+        <button class="btn opt" id="ad-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="ad-off" data-i18n="common.off">Off</button>
       </span></div>
-      <div class="row"><span>Check now</span><span class="ctrl">
-        <button class="btn primary" id="upd-check">Check for Updates</button>
-        <button class="btn success" id="upd-dl">⬇ Download &amp; Install</button>
-        <button class="btn danger hidden" id="upd-cancel">🛑 Cancel download</button>
+      <div class="row"><span data-i18n="upd.check_now">Check now</span><span class="ctrl">
+        <button class="btn primary" id="upd-check" data-i18n="upd.check_btn">Check for Updates</button>
+        <button class="btn success" id="upd-dl" data-i18n="upd.dl_btn">⬇ Download &amp; Install</button>
+        <button class="btn danger hidden" id="upd-cancel" data-i18n="upd.cancel_btn">🛑 Cancel download</button>
       </span></div>
+      <div id="upd-meta" class="muted"></div>
       <div id="upd-progress" class="progress hidden">
         <div class="progress-track"><div class="progress-fill" id="upd-progress-fill"></div></div>
         <div class="muted" id="upd-progress-label">Downloading...</div>
       </div>
-      <div class="row hidden" id="upd-apply-row"><span>Update ready</span><span class="ctrl">
-        <button class="btn success" id="upd-apply">🔁 Restart to Update</button>
+      <div class="row hidden" id="upd-apply-row"><span data-i18n="upd.ready_label">Update ready</span><span class="ctrl">
+        <span id="upd-sha-badge" class="muted"></span>
+        <button class="btn success" id="upd-apply" data-i18n="upd.apply_btn">🔁 Restart to Update</button>
       </span></div>
-      <div id="upd-result" class="result muted">Click "Check for Updates" to see the result.</div>
+      <div id="upd-result" class="result muted" data-i18n="upd.default_hint">Click "Check for Updates" to see the latest release notes.</div>
+    </section>
+
+    <!-- Tools / Extensions (Rule 3) -->
+    <section class="card">
+      <h2 data-i18n="tools.heading">🧩 Tools (Extensions)</h2>
+      <div id="ext-tools-list" class="tools-list">
+        <span class="muted" data-i18n="tools.empty">No extension windows registered yet.</span>
+      </div>
+    </section>
+
+    <!-- AI Agent Hooks Setup (#48) -->
+    <section class="card">
+      <h2 data-i18n="hooks.heading">🤖 AI Agent Hooks Setup</h2>
+      <div class="row">
+        <button class="btn" id="hooks-detect" data-i18n="hooks.detect">🔍 Detect Agents</button>
+        <button class="btn" id="hooks-test" data-i18n="hooks.test_btn">🧪 Send Simulated Coding/Error</button>
+      </div>
+      <div id="hooks-list"></div>
+      <div id="hooks-preview-box" class="hidden">
+        <div class="muted" data-i18n="hooks.preview_title">Preview configuration to write (existing file backed up as .bak)</div>
+        <div class="muted" id="hooks-preview-path"></div>
+        <pre id="hooks-preview-code" class="code-preview"></pre>
+        <div class="row">
+          <button class="btn success" id="hooks-confirm" data-i18n="hooks.confirm_install">✅ Confirm &amp; Write</button>
+          <button class="btn" id="hooks-cancel" data-i18n="hooks.cancel_preview">Cancel</button>
+        </div>
+      </div>
+      <div class="muted" id="hooks-note"></div>
+    </section>
+
+    <!-- Diagnostics (#47) -->
+    <section class="card">
+      <h2 data-i18n="diag.heading">🩺 Diagnostics</h2>
+      <div class="row">
+        <span class="ctrl">
+          <button class="btn" id="diag-refresh" data-i18n="diag.refresh">↻ Re-check</button>
+          <button class="btn" id="diag-copy" data-i18n="diag.copy">📋 Copy text</button>
+          <button class="btn primary" id="diag-export-zip" data-i18n="diag.export_zip">📦 Export ZIP</button>
+        </span>
+      </div>
+      <div id="diag-grid" class="diag-grid"></div>
+      <div class="muted" id="diag-note"></div>
     </section>
 
     <!-- Cross-device -->
     <section class="card">
-      <h2>📱 Cross-device</h2>
-      <div class="row"><span>Clipboard sync</span><span class="ctrl">
-        <button class="btn opt" id="clip-on">On</button>
-        <button class="btn opt" id="clip-off">Off</button>
+      <h2 data-i18n="link.heading">📱 Cross-device</h2>
+      <div class="row"><span data-i18n="link.clipboard">Clipboard sync</span><span class="ctrl">
+        <button class="btn opt" id="clip-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="clip-off" data-i18n="common.off">Off</button>
       </span></div>
-      <div class="row"><span>Link port (WebSocket)</span><span class="ctrl"><span id="ws-port" class="muted">-</span></span></div>
-      <div class="row"><span>Pairing address</span><span class="ctrl">
+      <div class="row"><span data-i18n="link.port">Link port (WebSocket)</span><span class="ctrl"><span id="ws-port" class="muted">-</span></span></div>
+      <div class="row"><span data-i18n="link.pairing">Pairing address</span><span class="ctrl">
         <span id="pair-ip" class="muted">-</span>
-        <button class="btn" id="pair-copy">📋 Copy</button>
+        <button class="btn" id="pair-copy" data-i18n="link.copy">📋 Copy</button>
       </span></div>
-      <div class="row"><span>Test the link</span><span class="ctrl">
-        <button class="btn" id="cmd-findphone">🔔 Find my phone</button>
+      <div class="row"><span data-i18n="link.test">Link actions</span><span class="ctrl">
+        <button class="btn" id="cmd-findphone" data-i18n="link.find_phone">🔔 Find my phone</button>
+        <button class="btn danger" id="btn-disconnect-phone" data-i18n="link.disconnect">🔌 Disconnect phone</button>
       </span></div>
-      <div class="muted">Type the pairing address into the Android app (Scan works too when mDNS is not blocked by the router).</div>
+      <div class="muted" data-i18n="link.hint">Type the pairing address into the Android app (Scan works too when mDNS is not blocked by the router).</div>
       <div class="muted" id="pair-note"></div>
     </section>
 
     <!-- Autostart -->
     <section class="card">
-      <h2>🚀 Autostart</h2>
-      <div class="row"><span>Start with Windows</span><span class="ctrl">
-        <button class="btn opt" id="as-on">On</button>
-        <button class="btn opt" id="as-off">Off</button>
+      <h2 data-i18n="autostart.heading">🚀 Autostart</h2>
+      <div class="row"><span data-i18n="autostart.label">Start with Windows</span><span class="ctrl">
+        <button class="btn opt" id="as-on" data-i18n="common.on">On</button>
+        <button class="btn opt" id="as-off" data-i18n="common.off">Off</button>
       </span></div>
     </section>
 
     <!-- Voice -->
     <section class="card">
-      <h2>🎙 Voice Wake</h2>
-      <div class="row"><span>Status</span><span class="ctrl"><span id="voice-status" class="muted">-</span></span></div>
-      <div class="row"><span>Control</span><span class="ctrl">
-        <button class="btn" id="voice-start">Start</button>
-        <button class="btn" id="voice-stop">Stop</button>
-        <button class="btn" id="voice-dl">⬇ Download model (zh-en)</button>
+      <h2 data-i18n="voice.heading">🎙 Voice Wake</h2>
+      <div class="row"><span data-i18n="voice.status">Status</span><span class="ctrl"><span id="voice-status" class="muted">-</span></span></div>
+      <div class="row"><span data-i18n="voice.control">Control</span><span class="ctrl">
+        <button class="btn" id="voice-start" data-i18n="voice.start">Start</button>
+        <button class="btn" id="voice-stop" data-i18n="voice.stop">Stop</button>
+        <button class="btn" id="voice-dl" data-i18n="voice.dl">⬇ Download model (zh-en)</button>
       </span></div>
       <div class="muted" id="voice-note"></div>
     </section>
 
     <!-- Command -->
     <section class="card">
-      <h2>⌨️ Command</h2>
-      <div class="row"><span>Type a command</span><span class="ctrl cmd-input">
+      <h2 data-i18n="cmd.heading">⌨️ Command</h2>
+      <div class="row"><span data-i18n="cmd.label">Type a command</span><span class="ctrl cmd-input">
         <input type="text" id="cmd-input" list="command-suggestions"
                placeholder="e.g. notepad / find my phone / note buy milk / my ip / good night" />
         <datalist id="command-suggestions">
@@ -176,22 +260,18 @@
           <option value="download page"></option>
           <option value="test bubble"></option>
         </datalist>
-        <button class="btn primary" id="cmd-run">Run</button>
+        <button class="btn primary" id="cmd-run" data-i18n="cmd.run">Run</button>
       </span></div>
-      <div class="muted">↑/↓ walks through your command history · Ctrl+K focuses this box · results appear as bubbles and in the history.</div>
+      <div class="muted" data-i18n="cmd.hint">↑/↓ walks through your command history · Ctrl+K focuses this box · results appear as bubbles and in the history.</div>
     </section>
 
     <!-- About -->
     <section class="card">
-      <h2>ℹ️ About</h2>
-      <div class="row"><span>Version</span><span class="ctrl"><span id="about-ver" class="muted">-</span></span></div>
-      <div class="row"><span>Repository</span><span class="ctrl"><span class="muted">github.com/eric11yothelast-Hwanshen/PhantomShade</span></span></div>
-      <div class="row"><span>Diagnostics</span><span class="ctrl">
-        <button class="btn" id="diag-copy">📋 Copy diagnostics</button>
-      </span></div>
-      <div class="muted" id="diag-note"></div>
-      <div class="row"><span>Downloads</span><span class="ctrl">
-        <button class="btn" id="about-releases">📦 Open downloads page</button>
+      <h2 data-i18n="about.heading">ℹ️ About</h2>
+      <div class="row"><span data-i18n="about.version">Version</span><span class="ctrl"><span id="about-ver" class="muted">-</span></span></div>
+      <div class="row"><span data-i18n="about.repo">Repository</span><span class="ctrl"><span class="muted">github.com/eric11yothelast-Hwanshen/PhantomShade</span></span></div>
+      <div class="row"><span data-i18n="about.downloads">Downloads</span><span class="ctrl">
+        <button class="btn" id="about-releases" data-i18n="about.releases_btn">📦 Open downloads page</button>
       </span></div>
     </section>
   </main>
