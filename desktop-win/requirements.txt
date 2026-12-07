@@ -9,6 +9,9 @@ numpy>=1.24
 # Cross-device WebSocket server (pin 12.x: handler(ws, path) signature)
 websockets>=12.0,<13.0
 
+# TLS self-signed cert generation for the wss link (phantomshade/tls_cert.py)
+cryptography>=42.0
+
 # mDNS LAN advertisement (_phantomshade._tcp.)
 zeroconf>=0.131.0
 
