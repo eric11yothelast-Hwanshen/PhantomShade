@@ -1,5 +1,83 @@
 # Changelog
 
+## v0.4.0 (2026-12-07)
+
+Convenience + UX overhaul round (60 numbered changes). The headline: **in-app self-update on both platforms** - checking for an update no longer means opening a browser; the desktop downloads, verifies and swaps its own exe, and the Android app downloads the APK and overwrite-installs it. Plus a large desktop UX/layout pack, new hardware command intents, and Android reliability improvements.
+
+### A. Windows desktop: in-app self-update (headline)
+1. **check_update now returns asset info**: `exeUrl`, `sha256Url`, `assetSize` are parsed from the GitHub release assets (updater.py).
+2. **New `self_update.py` module**: staged background download to `%LOCALAPPDATA%/PhantomShade/update/` with a progress callback.
+3. **sha256 verification**: the published `.sha256` sidecar is downloaded and compared before anything is installed; a mismatch aborts the update.
+4. **Pollable update state**: `phase` (idle/downloading/ready/applying/error), progress %, downloaded/total bytes, version, error text.
+5. **Cancel support**: an in-flight self-update download can be aborted at any time (partial file removed).
+6. **One-click apply**: `apply_update()` renames the running exe to `PhantomShade.old.exe`, moves the staged build into place, launches it and exits - the app updates itself in place.
+7. **Startup housekeeping**: leftover `*.old.exe` and staged files are cleaned on every launch.
+8. **New JS API methods**: `download_update`, `get_update_state`, `cancel_update`, `apply_update`.
+9. **About panel "Download & Install" button** with a live progress bar and MB readout.
+10. **About panel "Restart to Update" button** appears once the download is verified.
+11. **Console update card**: progress bar, MB readout, **Cancel download** button and a **Restart to Update** row.
+12. **Console header badge**: "🔔 Updating... / Update ready!" chip while an update is in flight.
+13. **"update now" command intent**: type it in the command box to run the whole flow hands-free.
+14. **`update.autoDownload` setting (default on)**: after the startup check finds a newer version, the download starts in the background automatically.
+15. **Approval bubble on completion**: once the download is verified, an Allow/Deny bubble offers "Restart to update" (the install itself always asks).
+16. **Update notifications bypass DND**: update-available / update-ready bubbles always show (critical notices).
+
+### B. Android: in-app APK update + overwrite install
+17. **UpdateChecker returns `apkUrl`**: the release APK asset URL is parsed alongside the version info.
+18. **New `update/UpdateInstaller.kt`**: system DownloadManager download (survives app death, visible notification) + FileProvider + `ACTION_VIEW` install intent.
+19. **`REQUEST_INSTALL_PACKAGES` permission** + `canInstall()` check and a one-tap jump to the "Install unknown apps" settings page.
+20. **New `res/xml/file_paths.xml`** + FileProvider declaration in the manifest.
+21. **About card "Download & Install" button** with a live LinearProgressIndicator.
+22. **Auto-launch installer on completion**: when the DownloadManager finishes, the system installer opens automatically.
+23. **Overwrite install guaranteed**: identical `applicationId` + monotonically increasing `versionCode` (5) means the new APK replaces the old app in place - settings and data survive.
+24. **versionName 0.4.0 / versionCode 5.**
+
+### C. Windows desktop: UX / layout pack
+25. **Pet menu re-laid-out as a 3×3 grid** (was a cramped 2-column list).
+26. **Esc closes every popup** (menu, panel, command box) from anywhere.
+27. **Command history**: the last 20 commands are persisted in config; ↑/↓ arrows recall them in the pet command box.
+28. **Command echo bubble**: submitting a command shows "⌨️ <text>" so voice-style feedback confirms what was sent.
+29. **Real toggle switches** in Settings (boolean rows are switches now, not On/Off chips).
+30. **New "Auto-download new versions" toggle** in Settings and the console.
+31. **Bubble max-height + scrolling**: long release notes scroll inside the bubble instead of overflowing the window.
+32. **Update dot on the About menu button**: the menu lights up green when a newer version is known.
+33. **Console manual Refresh button** in the header.
+34. **Console polling pauses while the window is hidden** (document.hidden) and refreshes immediately on return - less idle CPU.
+35. **Console history shows full timestamps** (YYYY-MM-DD HH:MM:SS, was HH:MM only).
+36. **Console history level filter chips**: All / Success / Warn / Error.
+37. **Console command box ↑/↓ history** (same persisted list as the pet).
+38. **Console "Send a test bubble" button** for verifying notifications end-to-end.
+39. **Tray tooltip shows the version** ("PhantomShade v0.4.0").
+40. **Tray "Start with Windows" toggle item** with a live checkmark.
+
+### D. Windows desktop: new command intents & robustness
+41. **Volume intents**: "volume up / volume down / mute" (keybd_event VK_VOLUME_*).
+42. **Media intents**: "play pause", "next track", "previous track" (VK_MEDIA_*).
+43. **Lock screen intent**: "lock screen" (LockWorkStation).
+44. **Time & date intents**: "what time is it", "what is the date".
+45. **Battery intent**: "battery" (GetSystemPowerStatus, shows % and charging state).
+46. **win32_utils additions**: `send_vk_key`, `volume_step`, `media_key`, `lock_workstation`, `system_battery`, `is_position_visible`.
+47. **Single-instance failure now shows a MessageBox** (a windowed exe has no console, `print` was invisible).
+48. **File logging**: logs mirror to `%LOCALAPPDATA%/PhantomShade/PhantomShade.log`, truncated to the last 200 KB at startup - the only way to diagnose field issues in a windowed exe.
+49. **Off-screen position guard**: a saved pet position that lands outside the current monitor layout (unplugged dock, resolution change) is auto-reset to the screen center at startup.
+50. **Unknown commands now suggest help** ("Type \"help\" to see everything I can do") instead of a dead-end echo.
+51. **Wake-model download is cancellable** (`cancel_model_download` API + DownloadCancelled handling).
+52. **"test bubble" intent** backs the console test button.
+
+### E. Android: reliability pack
+53. **Periodic device.status**: the phone re-reports battery/charging every 5 minutes while connected (the desktop bubble stays fresh).
+54. **Host/port persistence + auto-reconnect**: the last desktop address is remembered; with autoConnect (default on) the app reconnects on launch.
+55. **POST_NOTIFICATIONS runtime request** on Android 13+ (notifications silently failed before).
+56. **Overlay permission re-checked on every resume** (returning from system Settings updates the UI immediately).
+57. **Floating pet position persistence**: the pet reappears where it was last left.
+58. **Floating pet size setting** (S/M/L, persisted, applied on next start).
+59. **Update flow saves the discovered desktop**: mDNS-resolved addresses are persisted too.
+
+### F. Infrastructure & docs
+60. **Test suite grown from 36 to 59 checks** (new intents, updater asset parsing, self-update state machine, command history, position guard).
+61. **New `AGENT_REVIEW_BRIEF.md`**: a hand-off brief for review agents (known issues, review checklist, project policies).
+62. README and ARCHITECTURE updated with the self-update flow.
+
 ## v0.3.0 (2026-12-07)
 
 English localization + full-screen console round. The entire UI, code comments, docs and release notes are now English, and the desktop app gains a full-screen control console so it can always be controlled and exited.

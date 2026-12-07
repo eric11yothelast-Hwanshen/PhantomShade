@@ -82,13 +82,16 @@ Transparency uses `WS_EX_NOREDIRECTIONBITMAP` + DWM glassing. `apply_pet_transpa
 
 - Channels: **stable** → `releases/latest` (official only); **beta** → highest semver including prereleases. Anonymous, silent on 403/429/offline.
 - Desktop auto-checks on start (toggleable); About panel and Console show scrollable release notes (`body` of the release).
+- **In-app self-update (v0.4.0)**:
+  - Desktop: `updater.check_update` also returns the release's `exeUrl` / `sha256Url` / `assetSize`. `self_update.py` streams the exe to `%LOCALAPPDATA%/PhantomShade/update/`, verifies it against the published `.sha256`, and on confirmation swaps it in (running exe → `PhantomShade.old.exe`, staged file moved into place, new exe launched, old process exits; leftovers cleaned on next start). With `update.autoDownload` the download starts automatically after the startup check; the install itself always asks via an approval bubble.
+  - Android: `UpdateChecker` returns the APK asset URL; `update/UpdateInstaller.kt` downloads it with the system DownloadManager and launches the installer through FileProvider + `ACTION_VIEW` (needs the one-time "Install unknown apps" allowance). Same `applicationId` + increasing `versionCode` → the install overwrites the existing app in place.
 - **prerelease-first**: push `prerelease/v*` → CI tags and publishes a Pre-release; after field testing, promote by unchecking Pre-release (or push `release/v*` to patch it). Tag stays; stable users see it immediately.
 
 ## 7. CI/CD (`.github/workflows/build.yml`)
 
 | Job | Runner | Output |
 |---|---|---|
-| build-windows | windows-latest, Python 3.12 | runs `tests/test_logic.py` (36 pure-logic tests) → PyInstaller single-file `PhantomShade.exe` |
+| build-windows | windows-latest, Python 3.12 | runs `tests/test_logic.py` (59 pure-logic tests) → PyInstaller single-file `PhantomShade.exe` |
 | build-android | ubuntu-latest, JDK 17, Gradle | `app-debug.apk`, `app-release.apk` (debug-signed for easy install) |
 | release | on `v*` tag, `release/<tag>` or `prerelease/<tag>` | GitHub Release with exe/apk + `.sha256` per asset; body extracted from the matching `CHANGELOG.md` section; prerelease flag per branch type |
 

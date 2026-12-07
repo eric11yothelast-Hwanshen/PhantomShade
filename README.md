@@ -119,7 +119,10 @@ Hook script usage (stdin JSON → automatic state mapping) is in [`desktop-win/h
 Follows the PhantomCheck update policy:
 
 - Both apps have a built-in **Check for Updates**: the stable channel only looks at official releases (`releases/latest`); the beta channel includes prereleases and picks the highest semver. No token; offline or rate-limited checks fail silently.
-- The Windows app auto-checks in the background on every start (toggleable in Settings) and notifies once via bubble only when a newer version exists. **Single-click the pet → About** shows the version, channel, the release notes of the new version (scrollable), plus one-tap "Check for Updates" and "Open downloads page". The channel (stable/beta) is switchable in Settings.
+- **In-app self-update (v0.4.0)**: checking for an update no longer means opening a browser.
+  - **Windows**: the About panel and the Console have a "Download & Install" button. The new build is downloaded in the background (progress bar, cancellable), verified against the published `.sha256`, and then swapped in: "Restart to Update" relaunches the app on the new version. With `update.autoDownload` (default on) the download starts by itself after the startup check.
+  - **Android**: the About card downloads the release APK through the system DownloadManager (progress bar) and opens the installer automatically. The new APK **overwrites** the installed app in place (same applicationId, increasing versionCode), so settings survive. Android 8+ requires the one-time "Install unknown apps" allowance for this app.
+- The Windows app auto-checks in the background on every start (toggleable in Settings) and notifies once via bubble only when a newer version exists. **Single-click the pet → About** shows the version, channel, the release notes of the new version (scrollable), plus one-tap "Check for Updates", "Download & Install" and "Open downloads page". The channel (stable/beta) is switchable in Settings.
 - **prerelease-first releases**: a new version first goes out on a `prerelease/v*` branch as a pre-release (Release marked Pre-release); after real-device testing, uncheck Pre-release on the Release page to promote it (the tag is unchanged, and stable-channel users see it immediately).
 
 ### Android app
