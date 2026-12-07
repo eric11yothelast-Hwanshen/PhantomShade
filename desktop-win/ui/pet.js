@@ -1,14 +1,15 @@
-/* 幻影 PhantomShade — 桌寵前端邏輯（原生 JS，無框架）
+/* PhantomShade - desktop pet frontend logic (plain JS, no framework)
  *
- * v0.2.0：單擊桌寵 → 快捷選單（設定/關於/歷史/勿擾/隱藏/離開），
- *         雙擊 → 指令輸入框；所有功能按得到、看得到（外行人友善）。
+ * v0.2.0: single-click on the pet -> quick menu (settings/about/history/DND/hide/quit),
+ *         double-click -> command input; every feature is visible and clickable.
+ * v0.3.0: English UI + "Console" menu button opens the full-screen control console.
  *
- * Python → JS 推送：window.Phantom.onState/onSay/onApproval/setHidden/onUpdateResult
- * JS → Python：window.pywebview.api.*
+ * Python -> JS push: window.Phantom.onState/onSay/onApproval/setHidden/onUpdateResult
+ * JS -> Python: window.pywebview.api.*
  */
 "use strict";
 
-/* ── Python 推送入口 ────────────────────────── */
+/* ── Python push entry points ───────────────── */
 window.Phantom = {
   onState: function (payload) {
     if (!payload) return;
@@ -27,7 +28,7 @@ window.Phantom = {
     if (!payload) return;
     closeAllPopups();
     showBubble(
-      "⚠ 指令審批：" + payload.toolName + "\n" + payload.summary,
+      "⚠ Command approval: " + payload.toolName + "\n" + payload.summary,
       "warn",
       0
     );
@@ -44,18 +45,18 @@ window.Phantom = {
     const box = document.getElementById("update-result");
     if (!box || !payload) return;
     if (payload.failed) {
-      box.textContent = "⚠ 檢查更新失敗（離線或 GitHub 限流），稍後再試";
+      box.textContent = "⚠ Update check failed (offline or GitHub rate limit), try again later";
       return;
     }
     if (payload.isNewer) {
-      box.textContent = "🎉 有新版本 " + payload.latest + " 可下載！\n\n" + (payload.notes || "");
+      box.textContent = "🎉 New version " + payload.latest + " available!\n\n" + (payload.notes || "");
     } else {
-      box.textContent = "✅ 已是最新版本（" + payload.latest + "）";
+      box.textContent = "✅ Up to date (" + payload.latest + ")";
     }
   },
 };
 
-/* ── 氣泡 ──────────────────────────────────── */
+/* ── bubble ────────────────────────────────── */
 let bubbleTimer = null;
 
 function showBubble(text, level, ttlMs) {
@@ -92,7 +93,7 @@ async function resolveApproval(decision) {
   }
 }
 
-/* ── 快捷選單 / 面板 ────────────────────────── */
+/* ── quick menu / panel ────────────────────── */
 const menuEl = document.getElementById("menu");
 const panelEl = document.getElementById("panel");
 const panelTitle = document.getElementById("panel-title");
@@ -119,10 +120,10 @@ async function refreshMenuState() {
     aboutInfo = JSON.parse(await window.pywebview.api.get_about());
     const dndBtn = menuEl.querySelector('[data-act="dnd"]');
     dndBtn.classList.toggle("active", !!aboutInfo.dnd);
-    dndBtn.textContent = aboutInfo.dnd ? "🔔 取消勿擾" : "🔕 勿擾";
+    dndBtn.textContent = aboutInfo.dnd ? "🔔 DND Off" : "🔕 Do Not Disturb";
     const hideBtn = menuEl.querySelector('[data-act="hide"]');
     hideBtn.style.display = aboutInfo.hasTray ? "" : "none";
-  } catch (e) { /* pywebview 尚未就緒 */ }
+  } catch (e) { /* pywebview not ready yet */ }
 }
 
 menuEl.addEventListener("click", function (e) {
@@ -142,13 +143,15 @@ menuEl.addEventListener("click", function (e) {
     if (window.pywebview && aboutInfo) {
       window.pywebview.api.set_setting("dnd", !aboutInfo.dnd);
       aboutInfo.dnd = !aboutInfo.dnd;
-      showBubble(aboutInfo.dnd ? "🔕 勿擾開啟：氣泡只進歷史記錄" : "🔔 勿擾關閉：恢復氣泡通知", "info", 5000);
+      showBubble(aboutInfo.dnd ? "🔕 DND on: bubbles go to history only" : "🔔 DND off: bubbles restored", "info", 5000);
     }
+  } else if (act === "console") {
+    if (window.pywebview) window.pywebview.api.open_console();
   } else if (act === "hide") {
     if (window.pywebview) window.pywebview.api.hide_pet();
   } else if (act === "help") {
     showBubble(
-      "👻 操作指南：單擊=選單 · 雙擊=指令 · 拖曳=移動\n指令例：開記事本 / 找手機 / 筆記 買牛奶 / 檢查更新 / 晚安",
+      "👻 Guide: single-click = menu · double-click = command · drag = move\nCommand examples: notepad / find my phone / note buy milk / check update / good night",
       "info", 12000
     );
   } else if (act === "quit") {
@@ -160,21 +163,21 @@ document.getElementById("panel-close").addEventListener("click", function () {
   panelEl.classList.add("hidden");
 });
 
-/* ── 面板內容渲染 ───────────────────────────── */
+/* ── panel content rendering ───────────────── */
 async function openPanel(name) {
   closeAllPopups();
   panelEl.classList.remove("hidden");
   if (name === "settings") {
-    panelTitle.textContent = "⚙️ 設定";
-    panelBody.innerHTML = "<div class='muted'>載入中…</div>";
+    panelTitle.textContent = "⚙️ Settings";
+    panelBody.innerHTML = "<div class='muted'>Loading...</div>";
     await renderSettings();
   } else if (name === "about") {
-    panelTitle.textContent = "ℹ️ 關於與更新";
-    panelBody.innerHTML = "<div class='muted'>載入中…</div>";
+    panelTitle.textContent = "ℹ️ About & Updates";
+    panelBody.innerHTML = "<div class='muted'>Loading...</div>";
     await renderAbout();
   } else if (name === "history") {
-    panelTitle.textContent = "📜 歷史訊息（最近 20 則）";
-    panelBody.innerHTML = "<div class='muted'>載入中…</div>";
+    panelTitle.textContent = "📜 History (last 20)";
+    panelBody.innerHTML = "<div class='muted'>Loading...</div>";
     await renderHistory();
   }
 }
@@ -196,22 +199,22 @@ function chip(id, text, active) {
 
 async function renderSettings() {
   const info = await fetchAbout();
-  if (!info) { panelBody.innerHTML = "<div class='muted'>無法載入設定</div>"; return; }
+  if (!info) { panelBody.innerHTML = "<div class='muted'>Could not load settings</div>"; return; }
   panelBody.innerHTML =
-    "<div class='section-title'>更新</div>" +
-    setRow("更新通道", chip("set-channel-stable", "正式版", info.channel !== "beta") + chip("set-channel-beta", "測試版", info.channel === "beta")) +
-    setRow("啟動時自動檢查", chip("set-autocheck", info.autoCheck ? "開" : "關", info.autoCheck)) +
-    "<div class='section-title'>通知</div>" +
-    setRow("勿擾模式", chip("set-dnd", info.dnd ? "開" : "關", info.dnd)) +
-    setRow("氣泡顯示秒數", "<input type='range' id='set-ttl' min='3' max='20' step='1' value='" + info.bubbleTtl + "' style='width:90px'><span id='set-ttl-val' class='muted'>" + info.bubbleTtl + "s</span>") +
-    "<div class='section-title'>跨端</div>" +
-    setRow("剪貼簿同步", chip("set-clip", info.clipboardSync ? "開" : "關", info.clipboardSync)) +
-    setRow("連線埠", "<span class='muted'>" + (info.wsEnabled ? info.wsPort : "已停用") + "</span>") +
-    "<div class='section-title'>桌寵</div>" +
-    setRow("大小", chip("set-scale-08", "小", info.petScale === 0.8) + chip("set-scale-10", "中", info.petScale === 1) + chip("set-scale-12", "大", info.petScale === 1.2)) +
-    setRow("開機自動啟動", chip("set-autostart", info.autostart ? "開" : "關", info.autostart)) +
-    "<button class='panel-btn outline' id='set-resetpos'>📍 位置重設（回到畫面內）</button>" +
-    "<div class='muted' style='margin-top:8px'>語音喚醒：" + (info.voiceRunning ? "運行中 ✅" : "未啟動") + "</div>";
+    "<div class='section-title'>Updates</div>" +
+    setRow("Update channel", chip("set-channel-stable", "Stable", info.channel !== "beta") + chip("set-channel-beta", "Beta", info.channel === "beta")) +
+    setRow("Auto-check on start", chip("set-autocheck", info.autoCheck ? "On" : "Off", info.autoCheck)) +
+    "<div class='section-title'>Notifications</div>" +
+    setRow("Do Not Disturb", chip("set-dnd", info.dnd ? "On" : "Off", info.dnd)) +
+    setRow("Bubble duration", "<input type='range' id='set-ttl' min='3' max='20' step='1' value='" + info.bubbleTtl + "' style='width:90px'><span id='set-ttl-val' class='muted'>" + info.bubbleTtl + "s</span>") +
+    "<div class='section-title'>Cross-device</div>" +
+    setRow("Clipboard sync", chip("set-clip", info.clipboardSync ? "On" : "Off", info.clipboardSync)) +
+    setRow("Link port", "<span class='muted'>" + (info.wsEnabled ? info.wsPort : "disabled") + "</span>") +
+    "<div class='section-title'>Pet</div>" +
+    setRow("Size", chip("set-scale-08", "S", info.petScale === 0.8) + chip("set-scale-10", "M", info.petScale === 1) + chip("set-scale-12", "L", info.petScale === 1.2)) +
+    setRow("Start with Windows", chip("set-autostart", info.autostart ? "On" : "Off", info.autostart)) +
+    "<button class='panel-btn outline' id='set-resetpos'>📍 Reset position (back on screen)</button>" +
+    "<div class='muted' style='margin-top:8px'>Voice wake: " + (info.voiceRunning ? "running ✅" : "not started") + "</div>";
 
   const api = window.pywebview ? window.pywebview.api : null;
   const bind = function (id, fn) {
@@ -227,7 +230,7 @@ async function renderSettings() {
   bind("set-scale-08", function () { api && api.set_setting("petScale", 0.8); applyPetScale(0.8); renderSettings(); });
   bind("set-scale-10", function () { api && api.set_setting("petScale", 1.0); applyPetScale(1.0); renderSettings(); });
   bind("set-scale-12", function () { api && api.set_setting("petScale", 1.2); applyPetScale(1.2); renderSettings(); });
-  bind("set-resetpos", function () { api && api.reset_position(); showBubble("📍 已回到畫面內", "success", 4000); });
+  bind("set-resetpos", function () { api && api.reset_position(); showBubble("📍 Moved back on screen", "success", 4000); });
   const ttl = document.getElementById("set-ttl");
   if (ttl) {
     ttl.addEventListener("input", function () {
@@ -241,27 +244,27 @@ async function renderSettings() {
 
 async function renderAbout() {
   const info = await fetchAbout();
-  if (!info) { panelBody.innerHTML = "<div class='muted'>無法載入</div>"; return; }
+  if (!info) { panelBody.innerHTML = "<div class='muted'>Could not load</div>"; return; }
   panelBody.innerHTML =
     "<div style='text-align:center;font-size:28px;margin:4px 0'>👻</div>" +
-    "<div style='text-align:center;font-weight:bold;color:#e2e8f0'>幻影 PhantomShade v" + info.version + "</div>" +
-    "<div class='muted' style='text-align:center;margin-bottom:6px'>AI Agent 狀態感知桌寵 × 離線語音喚醒中樞</div>" +
-    setRow("更新通道", info.channel === "beta" ? "測試版" : "正式版") +
-    setRow("語音喚醒", info.voiceRunning ? "運行中 ✅" : "未啟動") +
-    setRow("跨端連線", info.wsEnabled ? "埠 " + info.wsPort : "已停用") +
-    setRow("系統托盤", info.hasTray ? "可用 ✅" : "不可用") +
-    "<button class='panel-btn' id='about-check'>🔄 檢查更新</button>" +
-    "<button class='panel-btn outline' id='about-open'>📦 打開下載頁</button>" +
-    "<div id='update-result' class='muted'>點「檢查更新」查看結果</div>" +
-    "<div class='muted' style='margin-top:6px'>倉庫：github.com/" + "eric11yothelast-Hwanshen/PhantomShade</div>";
+    "<div style='text-align:center;font-weight:bold;color:#e2e8f0'>PhantomShade v" + info.version + "</div>" +
+    "<div class='muted' style='text-align:center;margin-bottom:6px'>AI agent-aware desktop pet × offline voice wake hub</div>" +
+    setRow("Update channel", info.channel === "beta" ? "Beta" : "Stable") +
+    setRow("Voice wake", info.voiceRunning ? "running ✅" : "not started") +
+    setRow("Cross-device link", info.wsEnabled ? "port " + info.wsPort : "disabled") +
+    setRow("System tray", info.hasTray ? "available ✅" : "unavailable") +
+    "<button class='panel-btn' id='about-check'>🔄 Check for Updates</button>" +
+    "<button class='panel-btn outline' id='about-open'>📦 Open Downloads Page</button>" +
+    "<div id='update-result' class='muted'>Click 'Check for Updates' to see the result</div>" +
+    "<div class='muted' style='margin-top:6px'>Repo: github.com/" + "eric11yothelast-Hwanshen/PhantomShade</div>";
   const api = window.pywebview ? window.pywebview.api : null;
   const checkBtn = document.getElementById("about-check");
   if (checkBtn) checkBtn.addEventListener("click", function () {
-    document.getElementById("update-result").textContent = "檢查中… ⏳";
+    document.getElementById("update-result").textContent = "Checking... ⏳";
     api && api.check_update();
   });
   const openBtn = document.getElementById("about-open");
-  if (openBtn) openBtn.addEventListener("click", function () { api && api.run_command("下載頁"); });
+  if (openBtn) openBtn.addEventListener("click", function () { api && api.run_command("download page"); });
 }
 
 async function renderHistory() {
@@ -270,7 +273,7 @@ async function renderHistory() {
     try { items = JSON.parse(await window.pywebview.api.get_history()) || []; } catch (e) {}
   }
   if (!items.length) {
-    panelBody.innerHTML = "<div class='muted'>還沒有歷史訊息</div>";
+    panelBody.innerHTML = "<div class='muted'>No history yet</div>";
     return;
   }
   let html = "";
@@ -293,7 +296,7 @@ function applyPetScale(scale) {
   document.documentElement.style.setProperty("--pet-scale", String(scale));
 }
 
-/* ── 拖拽 + 單擊/雙擊手勢 ───────────────────── */
+/* ── dragging + single/double-click gestures ─ */
 (function () {
   const pet = document.getElementById("pet");
   let dragging = false;
@@ -338,15 +341,15 @@ function applyPetScale(scale) {
     const now = Date.now();
     if (now - lastTapAt < 350) {
       closeAllPopups();
-      toggleCommander();  // 雙擊 → 指令輸入框
+      toggleCommander();  // double-click -> command input
     } else {
-      toggleMenu();       // 單擊 → 快捷選單
+      toggleMenu();       // single-click -> quick menu
     }
     lastTapAt = now;
   }
 })();
 
-/* ── 指令輸入框 ─────────────────────────────── */
+/* ── command input ─────────────────────────── */
 function toggleCommander() {
   const commander = document.getElementById("commander");
   const input = document.getElementById("command-input");
@@ -373,9 +376,9 @@ document.getElementById("command-input").addEventListener("keydown", function (e
   if (e.key === "Escape") document.getElementById("commander").classList.add("hidden");
 });
 
-/* ── 啟動：載入寵物大小 + 提示氣泡 ──────────── */
+/* ── startup: load pet scale + hint bubble ─── */
 (async function init() {
   const info = await fetchAbout();
   if (info && info.petScale) applyPetScale(info.petScale);
-  showBubble("👻 幻影已啟動：單擊=選單 · 雙擊=指令 · 拖曳=移動", "info", 6000);
+  showBubble("👻 PhantomShade ready: click = menu · double-click = command · drag = move", "info", 6000);
 })();

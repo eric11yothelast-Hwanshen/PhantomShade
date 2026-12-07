@@ -1,17 +1,17 @@
-# 幻影桌面端執行依賴（鎖 5.x：PyInstaller hiddenimports 對應此版本的模組佈局）
+# PhantomShade desktop runtime dependencies (pin 5.x: PyInstaller hiddenimports match this version's module layout)
 pywebview>=5.0,<6
 
-# 離線語音喚醒（sherpa-onnx KWS；模型用 scripts/download_models.py 下載）
+# Offline voice wake (sherpa-onnx KWS; models downloaded via scripts/download_models.py)
 sherpa-onnx>=1.10.0
 sounddevice>=0.4.6
 numpy>=1.24
 
-# 跨端 WebSocket 服務端（鎖 12.x：handler(ws, path) 簽名）
+# Cross-device WebSocket server (pin 12.x: handler(ws, path) signature)
 websockets>=12.0,<13.0
 
-# mDNS 區域網路廣播（_phantomshade._tcp.）
+# mDNS LAN advertisement (_phantomshade._tcp.)
 zeroconf>=0.131.0
 
-# 系統托盤（幻訊桌面端同款制度；不可用時自動降級）
+# System tray (same as the PhantomCheck desktop side; auto-degrades when unavailable)
 pystray>=0.19
 Pillow>=10.0

@@ -1,11 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec — 單檔打包幻影桌面端。
+"""PyInstaller spec - single-file build of the PhantomShade desktop app.
 
-本機：pip install pyinstaller && pyinstaller desktop-win/build.spec
-CI：見 .github/workflows/build.yml（windows-latest + Python 3.12）
+Local: pip install pyinstaller && pyinstaller desktop-win/build.spec
+CI: see .github/workflows/build.yml (windows-latest + Python 3.12)
 
-模型大檔（models/）不打包進 .exe：由 scripts/download_models.py
-於執行期下載至 exe 同目錄 models/，維持單檔輕量。
+Large model files (models/) are NOT bundled into the .exe: they are downloaded
+at runtime by scripts/download_models.py into models/ next to the exe,
+keeping the single file lightweight.
 """
 from pathlib import Path
 
@@ -14,8 +15,8 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 _ROOT = Path(SPECPATH)  # desktop-win/
 _UI_DIR = _ROOT / "ui"
 
-# sherpa-onnx（_sherpa_onnx*.pyd + onnxruntime DLL）與
-# sounddevice（PortAudio DLL）的原生庫與資料檔
+# Native libs and data files of sherpa_onnx (_sherpa_onnx*.pyd + onnxruntime DLL)
+# and sounddevice (PortAudio DLL)
 _extra_binaries = []
 _extra_datas = [(str(_UI_DIR), "ui")]
 for _pkg in ("sherpa_onnx", "sounddevice"):

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""幻影 Hook 橋接器 — 把 Agent Lifecycle Hook 事件推送給桌寵。
+"""PhantomShade hook bridge - pushes Agent lifecycle hook events to the desktop pet.
 
-用法（任何可執行指令的 Agent hook 機制皆可用）：
+Usage (works with any Agent hook mechanism that can run a command):
     echo '{"hookEventName":"PreToolUse","toolName":"run_command"}' | python phantom_hook.py
 
-設計參考 Wlaeg/antigravity-pet 的 scripts/hook-bridge.mjs：
-- 從 stdin 讀取 hook payload（JSON）
-- 依事件名稱映射桌寵狀態（idle/thinking/coding/building/error/done）
-- POST 到 127.0.0.1:47825/state
-- 桌寵未啟動時（/health 不通）靜默退出，絕不阻塞 Agent
+Design based on Wlaeg/antigravity-pet's scripts/hook-bridge.mjs:
+- Reads the hook payload (JSON) from stdin
+- Maps the event name to a pet state (idle/thinking/coding/building/error/done)
+- POSTs to 127.0.0.1:47825/state
+- Exits silently when the pet is not running (/health fails), never blocks the Agent
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ HOST = "127.0.0.1"
 PORT = 47825
 TIMEOUT_S = 0.4
 
-# 高風險命令 → 可要求氣泡審批（桌寵會顯示允許/拒絕按鈕）
+# High-risk commands -> can request bubble approval (the pet shows Allow/Deny buttons)
 HIGH_RISK = (
     "rm -rf", "remove-item", "del /", "format ", "git push",
     "git reset --hard", "shutdown", "reg delete",
@@ -57,7 +57,7 @@ def health() -> bool:
 
 
 def map_event(evt: str, payload: dict) -> tuple[str, str, str]:
-    """回傳 (state, toolPhase, message)"""
+    """Returns (state, toolPhase, message)."""
     tool = str(payload.get("toolName") or payload.get("toolCall", {}).get("name") or "")
     cmd = str(payload.get("toolCall", {}).get("args", {}).get("CommandLine")
                or payload.get("toolCall", {}).get("args", {}).get("command") or "")
@@ -65,23 +65,23 @@ def map_event(evt: str, payload: dict) -> tuple[str, str, str]:
 
     if evt in ("SessionStart", "Stop", "PostInvocation"):
         if payload.get("error"):
-            return "error", "error", "任務出錯"
+            return "error", "error", "Task error"
         if evt == "PostInvocation":
-            return "done", "finishing", "整理回覆中"
+            return "done", "finishing", "Composing the reply"
         return "idle", "", ""
     if evt == "PreInvocation":
-        return "thinking", "thinking", "正在思考"
+        return "thinking", "thinking", "Thinking"
     if evt == "PreToolUse":
         if any(t in low for t in TEST_RE):
-            return "building", "start", "正在跑測試"
+            return "building", "start", "Running tests"
         if any(t in low for t in BUILD_RE):
-            return "building", "start", "正在建置專案"
+            return "building", "start", "Building the project"
         if "edit" in tool.lower() or "write" in tool.lower():
-            return "coding", "start", "正在編輯檔案"
-        return "coding", "start", f"正在執行 {tool}".strip()
+            return "coding", "start", "Editing files"
+        return "coding", "start", f"Running {tool}".strip()
     if evt == "PostToolUse":
         if payload.get("error"):
-            return "error", "error", "工具出錯"
+            return "error", "error", "Tool error"
         return "coding", "end", ""
     return "thinking", "", ""
 
@@ -118,7 +118,7 @@ def main() -> None:
         },
     )
 
-    # 高風險命令 → 氣泡審批（阻塞等待使用者按允許/拒絕，最長 42s）
+    # High-risk command -> bubble approval (blocks waiting for Allow/Deny, up to 42s)
     cmd = str(payload.get("toolCall", {}).get("args", {}).get("CommandLine") or "")
     if evt == "PreToolUse" and any(h in cmd.lower() for h in HIGH_RISK):
         result = post("/approval", {"toolName": str(payload.get("toolName") or "run_command"),

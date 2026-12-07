@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Console</title>
+  <link rel="stylesheet" href="console.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">👻</span>
+      <div>
+        <div class="title">PhantomShade Console</div>
+        <div class="subtitle">Full-screen control center · <span id="ver">v0.3.0</span></div>
+      </div>
+    </div>
+    <div class="status-chips">
+      <span class="chip-status" id="st-voice">Voice: -</span>
+      <span class="chip-status" id="st-link">Link: -</span>
+      <span class="chip-status" id="st-tray">Tray: -</span>
+    </div>
+    <button id="btn-quit" class="quit">✖ Quit PhantomShade</button>
+  </header>
+
+  <main>
+    <!-- Pet -->
+    <section class="card">
+      <h2>🐾 Pet</h2>
+      <div class="row"><span>Visibility</span><span class="ctrl">
+        <button class="btn" id="pet-show">Show</button>
+        <button class="btn" id="pet-hide">Hide</button>
+      </span></div>
+      <div class="row"><span>Size</span><span class="ctrl">
+        <button class="btn opt" id="pet-s">S</button>
+        <button class="btn opt" id="pet-m">M</button>
+        <button class="btn opt" id="pet-l">L</button>
+      </span></div>
+      <div class="row"><span>Position</span><span class="ctrl">
+        <button class="btn" id="pet-reset">📍 Reset to center</button>
+      </span></div>
+    </section>
+
+    <!-- Notifications -->
+    <section class="card">
+      <h2>🔔 Notifications</h2>
+      <div class="row"><span>Do Not Disturb</span><span class="ctrl">
+        <button class="btn opt" id="dnd-on">On</button>
+        <button class="btn opt" id="dnd-off">Off</button>
+      </span></div>
+      <div class="row"><span>Bubble duration</span><span class="ctrl">
+        <input type="range" id="ttl" min="3" max="20" step="1" value="8" />
+        <span id="ttl-val" class="muted">8s</span>
+      </span></div>
+      <div class="row"><span>History (last 20)</span><span class="ctrl">
+        <button class="btn" id="hist-clear">🗑 Clear history</button>
+      </span></div>
+      <div id="history" class="history"></div>
+    </section>
+
+    <!-- Updates -->
+    <section class="card">
+      <h2>🔄 Updates</h2>
+      <div class="row"><span>Channel</span><span class="ctrl">
+        <button class="btn opt" id="ch-stable">Stable</button>
+        <button class="btn opt" id="ch-beta">Beta</button>
+      </span></div>
+      <div class="row"><span>Auto-check on start</span><span class="ctrl">
+        <button class="btn opt" id="ac-on">On</button>
+        <button class="btn opt" id="ac-off">Off</button>
+      </span></div>
+      <div class="row"><span>Check now</span><span class="ctrl">
+        <button class="btn primary" id="upd-check">Check for Updates</button>
+      </span></div>
+      <div id="upd-result" class="result muted">Click "Check for Updates" to see the result.</div>
+    </section>
+
+    <!-- Cross-device -->
+    <section class="card">
+      <h2>📱 Cross-device</h2>
+      <div class="row"><span>Clipboard sync</span><span class="ctrl">
+        <button class="btn opt" id="clip-on">On</button>
+        <button class="btn opt" id="clip-off">Off</button>
+      </span></div>
+      <div class="row"><span>Link port (WebSocket)</span><span class="ctrl"><span id="ws-port" class="muted">-</span></span></div>
+      <div class="row"><span>Actions</span><span class="ctrl">
+        <button class="btn" id="cmd-findphone">🔔 Find my phone</button>
+      </span></div>
+    </section>
+
+    <!-- Autostart -->
+    <section class="card">
+      <h2>🚀 Autostart</h2>
+      <div class="row"><span>Start with Windows</span><span class="ctrl">
+        <button class="btn opt" id="as-on">On</button>
+        <button class="btn opt" id="as-off">Off</button>
+      </span></div>
+    </section>
+
+    <!-- Voice -->
+    <section class="card">
+      <h2>🎙 Voice Wake</h2>
+      <div class="row"><span>Status</span><span class="ctrl"><span id="voice-status" class="muted">-</span></span></div>
+      <div class="row"><span>Control</span><span class="ctrl">
+        <button class="btn" id="voice-start">Start</button>
+        <button class="btn" id="voice-stop">Stop</button>
+        <button class="btn" id="voice-dl">⬇ Download model (zh-en)</button>
+      </span></div>
+    </section>
+
+    <!-- Command -->
+    <section class="card">
+      <h2>⌨️ Command</h2>
+      <div class="row"><span>Type a command</span><span class="ctrl cmd-input">
+        <input type="text" id="cmd-input" placeholder="e.g. notepad / find my phone / note buy milk / good night" />
+        <button class="btn primary" id="cmd-run">Run</button>
+      </span></div>
+      <div class="muted">Command results appear as bubbles on the pet and in the notification history.</div>
+    </section>
+
+    <!-- About -->
+    <section class="card">
+      <h2>ℹ️ About</h2>
+      <div class="row"><span>Version</span><span class="ctrl"><span id="about-ver" class="muted">-</span></span></div>
+      <div class="row"><span>Repository</span><span class="ctrl"><span class="muted">github.com/eric11yothelast-Hwanshen/PhantomShade</span></span></div>
+      <div class="row"><span>Downloads</span><span class="ctrl">
+        <button class="btn" id="about-releases">📦 Open downloads page</button>
+      </span></div>
+    </section>
+  </main>
+
+  <script src="console.js"></script>
+</body>
+</html>

@@ -1,12 +1,13 @@
-// 幻影 PhantomShade — GitHub Release 更新檢查（沿用幻訊 PhantomCheck 更新制度）
+// PhantomShade - GitHub Release update check (same policy as PhantomCheck)
 //
-// stable（預設）：GET /releases/latest → 只看非 prerelease 的正式版
-// beta：GET /releases?per_page=20 → 含 prerelease，取 semver 最高者
+// stable (default): GET /releases/latest -> only official (non-prerelease) releases
+// beta: GET /releases?per_page=20 -> includes prereleases, picks the highest semver
 //
-// 原則：
-// - 無 token（匿名 60 次/小時足夠）；403/429 與離線一律靜默回 null
-// - 阻塞式：呼叫端須在背景執行緒呼叫（如 Thread { } 或 coroutine IO）
-// - notes：Release 更新內容（body），供關於卡片捲動顯示（幻訊 ReleaseNotesPreviewBox 同款）
+// Principles:
+// - No token (anonymous 60 req/hour is enough); 403/429 and offline all return null silently
+// - Blocking: callers must run it on a background thread (e.g. Thread { } or coroutine IO)
+// - notes: the release body, shown scrollable on the About card
+//   (same as the PhantomCheck ReleaseNotesPreviewBox)
 package com.hwanshen.phantomshade
 
 import okhttp3.OkHttpClient
@@ -31,7 +32,7 @@ object UpdateChecker {
 
     private const val API_BASE = "https://api.github.com/repos/${Version.REPO_OWNER}/${Version.REPO_NAME}"
 
-    /** 'v0.1.2' → 0*1000000 + 1*1000 + 2；非數字後綴忽略。 */
+    /** 'v0.1.2' -> 0*1000000 + 1*1000 + 2; non-numeric suffixes ignored. */
     fun semverKey(tag: String): Long {
         val parts = tag.trim().trimStart('v', 'V').split(".")
         var key = 0L
@@ -42,7 +43,7 @@ object UpdateChecker {
         return key
     }
 
-    /** 失敗（離線 / 限流 / 解析錯誤）一律回 null，由呼叫端顯示「檢查失敗」。 */
+    /** Any failure (offline / rate limit / parse error) returns null; the caller shows "check failed". */
     fun check(channel: String = "stable"): UpdateInfo? {
         return try {
             val best: JSONObject = if (channel == "beta") {
