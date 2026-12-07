@@ -1,0 +1,129 @@
+"""指令管線：桌寵狀態機（待機 idle → 聆聽中 listening → 處理中 processing）
+與骨架意圖匹配。
+
+指令來源：
+- 語音喚醒詞命中（VoiceController.on_keyword）→ notify_listening()
+- 桌寵雙擊輸入框（PetApi.send_command）→ handle(text, "manual")
+- Android 端跨端轉發（WsServer voice.command）→ handle(text, source)
+
+骨架階段採正則意圖匹配（開記事本/計算機/瀏覽器、晚安全端休眠、下載模型），
+其餘指令回聲確認；ASR（喚醒後錄音轉文字）為後續里程碑。
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import sys
+import threading
+import time
+import webbrowser
+from typing import Callable
+
+log = logging.getLogger(__name__)
+
+LISTEN_TIMEOUT_S = 15.0
+
+
+class CommandHandler:
+    def __init__(
+        self,
+        server,
+        ws=None,
+        on_download_model: Callable[[str], object] | None = None,
+    ) -> None:
+        self.server = server  # StateServer：push_state / push_bubble
+        self.ws = ws  # WsServer（可後設；廣播 bubble.notify / pet.state）
+        self.on_download_model = on_download_model
+        self._listening = False
+        self._timer: threading.Timer | None = None
+        self._lock = threading.Lock()
+
+    # ── 狀態機 ───────────────────────────────────────────────
+    def set_state(self, state: str, message: str = "") -> None:
+        """切換桌寵狀態（idle/listening/processing/...）並同步到前端與跨端。"""
+        try:
+            self.server.push_state(
+                {"state": state, "message": message, "ts": int(time.time() * 1000)}
+            )
+        except Exception:
+            log.exception("set_state failed")
+
+    def notify_listening(self, keyword: str = "") -> None:
+        """喚醒詞命中 → 聆聽中；LISTEN_TIMEOUT_S 內沒有指令則回到待機。"""
+        with self._lock:
+            self._listening = True
+            if self._timer:
+                self._timer.cancel()
+            self._timer = threading.Timer(LISTEN_TIMEOUT_S, self._back_to_idle)
+            self._timer.daemon = True
+            self._timer.start()
+        self.set_state("listening", f"聽到喚醒詞「{keyword}」，請說指令…" if keyword else "聆聽中…")
+
+    def _back_to_idle(self) -> None:
+        with self._lock:
+            if not self._listening:
+                return
+            self._listening = False
+        self.set_state("idle", "")
+
+    # ── 指令入口 ─────────────────────────────────────────────
+    def handle(self, text: str, source: str = "manual") -> str:
+        text = (text or "").strip()
+        if not text:
+            return ""
+        with self._lock:
+            self._listening = False
+            if self._timer:
+                self._timer.cancel()
+        self.set_state("processing", f"執行中：{text}")
+        reply = self._dispatch(text)
+        if reply:
+            try:
+                self.server.push_bubble(reply, "info", 7000)
+                if self.ws:
+                    self.ws.broadcast(
+                        "bubble.notify",
+                        {"text": reply, "level": "info", "ttlMs": 7000},
+                    )
+            except Exception:
+                log.exception("reply bubble failed")
+        self.set_state("idle", "")
+        log.info("command handled (source=%s): %s → %s", source, text, reply)
+        return reply
+
+    # ── 骨架意圖匹配 ─────────────────────────────────────────
+    def _dispatch(self, text: str) -> str:
+        low = text.lower()
+
+        if re.search(r"下載(喚醒)?模型|download.{0,12}model", low):
+            if self.on_download_model:
+                self.on_download_model("zh-en")
+                return "開始下載喚醒模型 ⏳（zh-en 中英雙語，約 38 MB）"
+            return "模型下載功能未啟用"
+
+        if re.search(r"晚安|休息一下|睡覺", text):
+            if self.ws:
+                self.ws.broadcast(
+                    "pet.state", {"state": "sleep", "reason": "voice", "origin": "desktop"}
+                )
+            return "晚安～幻影先休息了 👻（說喚醒詞可再叫醒我）"
+
+        if re.search(r"記事本|notepad", low):
+            if sys.platform == "win32":
+                os.startfile("notepad")  # noqa: S606
+                return "已開啟記事本 📝"
+            return "此指令僅支援 Windows"
+
+        if re.search(r"計算機|計算器|小算盤|calculator", low):
+            if sys.platform == "win32":
+                os.startfile("calc")  # noqa: S606
+                return "已開啟小算盤 🧮"
+            return "此指令僅支援 Windows"
+
+        if re.search(r"瀏覽器|浏览器|browser|上網|上网", low):
+            webbrowser.open("https://www.google.com")
+            return "已開啟瀏覽器 🌐"
+
+        # TODO: 喚醒後 ASR 離線轉文字（sherpa-onnx zipformer）→ 更完整意圖匹配
+        return f"已收到指令：{text}（ASR 意圖匹配開發中）"

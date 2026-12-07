@@ -1,4 +1,4 @@
-"""組態讀寫：位置記憶、語音喚醒設定、HTTP token。"""
+"""組態讀寫：位置記憶、語音喚醒設定、WebSocket / mDNS、HTTP token。"""
 from __future__ import annotations
 
 import json
@@ -28,10 +28,11 @@ DEFAULTS: dict = {
     "x": 120,
     "y": 120,
     "petScale": 1.0,
-    # 語音喚醒（需 pip install sherpa-onnx sounddevice，模型見
-    # https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html）
+    # 語音喚醒：模型用 scripts/download_models.py 下載（或啟動時氣泡一鍵下載）。
+    # 路徑欄位留空 = 自動探測 models/ 下的 sherpa-onnx-kws-* 模型。
     "voice": {
-        "enabled": False,
+        "enabled": True,
+        "modelsDir": "",
         "tokens": "",
         "encoder": "",
         "decoder": "",
@@ -40,6 +41,16 @@ DEFAULTS: dict = {
         "keywordsThreshold": 0.25,
         "keywordsScore": 1.0,
         "numTrailingBlanks": 1,
+    },
+    # 跨端 WebSocket 服務端（Android 端以 mDNS _phantomshade._tcp. 自動發現）
+    "ws": {
+        "enabled": True,
+        "host": "0.0.0.0",
+        "port": 47826,
+    },
+    # mDNS 區域網路廣播
+    "mdns": {
+        "enabled": True,
     },
     # 若設定，/state、/say、/approval 需帶 X-Phantom-Token
     "token": "",
