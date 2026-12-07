@@ -1,0 +1,6 @@
+// Shell 2 optional Android dependencies.
+// FloatingPetService uses native Android ImageDecoder + AnimatedImageDrawable (API 28+)
+// and BitmapFactory / ViewOutlineProvider (API 26+) for PNG/WebP/GIF rendering and
+// circle/rounded/original transparent clipping, requiring zero extra third-party libraries.
+dependencies {
+}

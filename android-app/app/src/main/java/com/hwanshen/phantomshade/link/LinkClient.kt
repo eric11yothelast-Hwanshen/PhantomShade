@@ -130,6 +130,7 @@ class LinkClient(
                 val data = msg.optJSONObject("data") ?: return
                 val state = data.optString("state", "")
                 val message = data.optString("message", "")
+                com.hwanshen.phantomshade.overlay.PetSyncBus.updateDesktopState(state, message)
                 onEvent("Desktop state: $state${if (message.isNotEmpty()) " · $message" else ""}")
             }
             "bubble.notify" -> {
@@ -177,7 +178,10 @@ class LinkClient(
             "device.status.request" -> sendDeviceStatus()
             "pet.state" -> {
                 val data = msg.optJSONObject("data") ?: return
-                onEvent("Pet state: ${data.optString("state", "")}")
+                val st = data.optString("state", "")
+                val message = data.optString("message", "")
+                com.hwanshen.phantomshade.overlay.PetSyncBus.updateDesktopState(st, message)
+                onEvent("Pet state: $st")
             }
             else -> onEvent("Received: ${msg.optString("type")}")
         }
