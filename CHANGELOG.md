@@ -1,5 +1,37 @@
-# Changelog
+successfully downloaded text file (SHA: 039177dcb950a369a019d7a7060963bdc305aa56)# Changelog
 
+## v0.6.0 (2026-12-07)
+
+Android UI/UX overhaul round. The Android console was rebuilt from a single 712-line `MainActivity.kt` into a tabbed, token-based design system with full English / Traditional Chinese localization. Zero business logic changed: every WebSocket / mDNS / overlay / update / clipboard / battery flow, lifecycle hook and SharedPreferences key survives exactly as in v0.5.0. The Windows desktop app is unchanged in this round (a matching console reskin is planned separately).
+
+### A. Information architecture
+
+1. **Three-tab navigation** (Pet / Link / Settings) replaces the single scrolling debug-panel page: TopAppBar + NavigationBar with a live green connection dot on the Link tab, AnimatedContent tab transitions (fade + 8 dp slide, <= 200 ms).
+2. **`MainActivity.kt` is 53 lines** (was 712): entry, theme bootstrap and permission request only. UI code moved to `ui/AppRoot.kt`, `ui/AppStateHolder.kt` (shared state container), `ui/theme/`, `ui/components/`, `ui/screens/`.
+3. **Voice wake moved off the home screen** into Settings -> Experimental (coming soon): the raw "libsherpa-onnx-jni.so not bundled yet" developer string is gone, replaced with user-facing copy; the nativeAvailable gate and start/stop logic are preserved for the future AAR.
+4. **Update channel is a settings row + ModalBottomSheet** (Stable / Beta) instead of a long pill button; release notes collapse behind an animated chevron.
+
+### B. Design system
+
+5. **Brand color tokens** (`ui/theme/Color.kt`): deep abyss dark surfaces (#0B0E14 / #121722 / #1B2231), spectral indigo-violet accent (#8B7CF6 dark / #6D5BD0 light), fully populated darkColorScheme / lightColorScheme with no bare Material defaults; WCAG AA text contrast in both themes.
+6. **GlassCard component**: 20 dp corners, 1 dp inner-glow border drawn in the draw phase (`drawWithCache`, zero per-frame recomposition, API 26-35 safe, no blur dependency).
+7. **StatusPill semantic badges** replace every emoji status string: connected / connecting / offline, permission granted / missing, and update result banners with OK / pending / error tones and a pulse animation.
+8. **Custom components**: ShadeSwitch (spring + Role.Switch semantics), SettingsListRow (heightIn(min = 64 dp), fontScale-safe), SegmentedSelector for pet size S / M / L, SectionHeader with SpaceBetween alignment.
+
+### C. Layout bug fixes (the round's trigger)
+
+9. **The top bar no longer squeezes the theme toggle into vertical text**: standard TopAppBar, the long subtitle moved to Settings -> About, and the theme switch is an icon button.
+10. **All buttons are single-line and equal height** (maxLines = 1, softWrap = false, ellipsis, weight-based rows): "Check for Updates" / "Open downloads page" no longer wrap at different heights, and the "Recent events" header lines up with its Clear action.
+11. **Long text is clamped** (maxLines = 2 + ellipsis) everywhere; every row is heightIn-based (no fixed heights), verified at fontScale 1.3.
+
+### D. Internationalization
+
+12. **Full i18n**: every hardcoded UI string extracted to `res/values/strings.xml` (English) + `res/values-zh-rTW/strings.xml` (Traditional Chinese), 118 keys each in perfect parity, defaulting to the system locale with product-grade copy.
+13. **Zero emoji in status strings** and zero developer TODO strings on any screen (verified by script scan).
+
+### E. Preserved behavior (verified file-by-file)
+
+14. All nine SharedPreferences keys and defaults unchanged (`phantomshade`: onboarded / darkTheme / host / port / autoConnect / updateChannel / autostartEnabled / clipboardSync / petScale); mDNS 8 s timeout, exponential-backoff reconnect, CommandBus forwarding, the download-complete receiver + 1 s progress poller, APK sha256 verification and every DisposableEffect cleanup are identical to v0.5.0. LinkClient callbacks now marshal to the main thread (a latent threading fix); rotation behavior is unchanged.
 ## v0.5.0 (2026-12-07)
 
 Review-and-harden round. The brief's "known weak spots" were audited end to end: the in-app updater could make the app vanish, the console's whole self-update card was invisible, the Android updater crashed on Android 14 and installed the *debug* build, and the settings file could be corrupted by concurrent writes. Everything below is a concrete fix plus a small set of convenience features. No policy was relaxed: prerelease-first releases, bilingual commands, token-less silent update checks, side-effect-free tests and the five-place version bump all still hold.
