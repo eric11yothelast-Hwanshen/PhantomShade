@@ -23,7 +23,23 @@ object UpdateChecker {
         val url: String,
         val isNewer: Boolean,
         val notes: String,
+        /** v0.4.0: the release APK asset URL for the in-app installer (null when absent). */
+        val apkUrl: String?,
     )
+
+    /** Pick the release APK asset URL (prefers the PhantomShade-*.apk name). */
+    private fun pickApkUrl(release: JSONObject): String? {
+        val assets = release.optJSONArray("assets") ?: return null
+        var apk: String? = null
+        for (i in 0 until assets.length()) {
+            val a = assets.optJSONObject(i) ?: continue
+            val name = a.optString("name", "").lowercase()
+            val url = a.optString("browser_download_url", "")
+            if (url.isEmpty() || !name.endsWith(".apk")) continue
+            if (apk == null || name.contains("phantomshade")) apk = url
+        }
+        return apk
+    }
 
     private val client = OkHttpClient.Builder()
         .callTimeout(10, TimeUnit.SECONDS)
@@ -69,6 +85,7 @@ object UpdateChecker {
                 url = best.optString("html_url", Version.RELEASES_URL),
                 isNewer = semverKey(latest) > semverKey(Version.APP_VERSION),
                 notes = best.optString("body", "").take(4000),
+                apkUrl = pickApkUrl(best),
             )
         } catch (t: Throwable) {
             null

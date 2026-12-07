@@ -19,6 +19,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -73,6 +74,7 @@ import com.hwanshen.phantomshade.link.LinkClient
 import com.hwanshen.phantomshade.link.MdnsDiscovery
 import com.hwanshen.phantomshade.overlay.CommandBus
 import com.hwanshen.phantomshade.overlay.FloatingPetService
+import com.hwanshen.phantomshade.update.UpdateInstaller
 import com.hwanshen.phantomshade.voice.VoiceWakeManager
 
 class MainActivity : ComponentActivity() {
@@ -80,9 +82,19 @@ class MainActivity : ComponentActivity() {
     private val requestAudioPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    // v0.4.0: Android 13+ runtime notification permission
+    private val requestNotificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge() // targetSdk 35: content draws under system bars, handle insets ourselves
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent {
             val context = LocalContext.current
             val prefs = remember { context.getSharedPreferences("phantomshade", Context.MODE_PRIVATE) }
@@ -134,8 +146,10 @@ class MainActivity : ComponentActivity() {
         var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
         var serviceRunning by remember { mutableStateOf(false) }
         var voiceRunning by remember { mutableStateOf(false) }
-        var host by remember { mutableStateOf("") }
-        var port by remember { mutableStateOf("47826") }
+        // v0.4.0: host/port persist across launches + autoConnect (default on)
+        var host by remember { mutableStateOf(prefs.getString("host", "") ?: "") }
+        var port by remember { mutableStateOf(prefs.getString("port", "47826") ?: "47826") }
+        var autoConnect by remember { mutableStateOf(prefs.getBoolean("autoConnect", true)) }
         var connected by remember { mutableStateOf(false) }
         var connecting by remember { mutableStateOf(false) }
         var scanning by remember { mutableStateOf(false) }
@@ -144,6 +158,13 @@ class MainActivity : ComponentActivity() {
         var checkingUpdate by remember { mutableStateOf(false) }
         var autostartEnabled by remember { mutableStateOf(prefs.getBoolean("autostartEnabled", false)) }
         var clipboardSync by remember { mutableStateOf(prefs.getBoolean("clipboardSync", false)) }
+        // v0.4.0: in-app APK self-update state
+        var updateInfo by remember { mutableStateOf<UpdateChecker.UpdateInfo?>(null) }
+        var apkDownloadId by remember { mutableStateOf(-1L) }
+        var apkDownloading by remember { mutableStateOf(false) }
+        var apkProgress by remember { mutableStateOf(-1) }
+        // v0.4.0: floating pet size (persisted pref, applied on next service start)
+        var petScale by remember { mutableStateOf(prefs.getFloat("petScale", 1.0f)) }
         val linkEvents = remember { mutableStateListOf<String>() }
 
         val linkClient = remember {
@@ -174,6 +195,8 @@ class MainActivity : ComponentActivity() {
                     host = h
                     port = p.toString()
                     scanning = false
+                    // v0.4.0: remember the discovered desktop for auto-reconnect
+                    prefs.edit().putString("host", h).putString("port", p.toString()).apply()
                     linkEvents.add(0, "mDNS found \"$name\" -> $h:$p, connecting...")
                     linkClient.connect("ws://$h:$p")
                     connecting = true
@@ -194,6 +217,53 @@ class MainActivity : ComponentActivity() {
                 } else {
                     linkEvents.add(0, "Not connected, command not forwarded: $cmd (link the Windows desktop from the console first)")
                 }
+            }
+        }
+
+        // v0.4.0: recheck the overlay permission every time the app comes back to
+        // the foreground (the user may have just granted it in system Settings)
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(lifecycleOwner) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    overlayGranted = Settings.canDrawOverlays(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        // v0.4.0: auto-reconnect to the last desktop when the app opens
+        LaunchedEffect(Unit) {
+            if (autoConnect && host.isNotBlank()) {
+                linkClient.connect("ws://$host:$port")
+                connecting = true
+            }
+        }
+
+        // v0.4.0: system DownloadManager completion -> launch the installer
+        // (keyed on the live download id so it always observes the right one)
+        val currentDownloadId = apkDownloadId
+        DisposableEffect(currentDownloadId) {
+            if (currentDownloadId < 0) return@DisposableEffect onDispose { }
+            val receiver = UpdateInstaller.registerDownloadComplete(context, currentDownloadId) {
+                apkDownloading = false
+                apkProgress = 100
+                if (UpdateInstaller.installDownloadedApk(context, currentDownloadId)) {
+                    updateResult = "📦 Update downloaded: the installer is open, tap Install (it overwrites the old version)"
+                } else {
+                    updateResult = "⚠ Allow \"Install unknown apps\" for PhantomShade first (opening settings...)"
+                    UpdateInstaller.requestInstallPermission(context)
+                }
+            }
+            onDispose { context.unregisterReceiver(receiver) }
+        }
+        // v0.4.0: poll APK download progress once a second while downloading
+        LaunchedEffect(apkDownloading) {
+            while (apkDownloading) {
+                apkProgress = UpdateInstaller.downloadProgress(context, apkDownloadId)
+                if (apkProgress < 0) break
+                kotlinx.coroutines.delay(1000)
             }
         }
 
@@ -266,6 +336,26 @@ class MainActivity : ComponentActivity() {
                     }) { Text("Stop") }
                 }
                 Text(if (serviceRunning) "Pet running 👻 (drag to move · edge-snap dimming · double-click to command)" else "Pet not started")
+                // v0.4.0: floating pet size (persisted, read by FloatingPetService)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Pet size", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("S" to 0.8f, "M" to 1.0f, "L" to 1.2f).forEach { (label, scale) ->
+                            val active = petScale == scale
+                            if (active) {
+                                Button(onClick = { }) { Text(label) }
+                            } else {
+                                OutlinedButton(onClick = {
+                                    petScale = scale
+                                    prefs.edit().putFloat("petScale", scale).apply()
+                                }) { Text(label) }
+                            }
+                        }
+                    }
+                }
             }
 
             // ── voice wake ────────────────────────────
@@ -337,6 +427,8 @@ class MainActivity : ComponentActivity() {
                         if (host.isBlank()) {
                             linkEvents.add(0, "Enter the IP first, or tap Scan to discover automatically")
                         } else {
+                            // v0.4.0: remember the desktop for auto-reconnect on next launch
+                            prefs.edit().putString("host", host).putString("port", port).apply()
                             linkClient.connect("ws://$host:$port")
                             connecting = true
                         }
@@ -401,6 +493,22 @@ class MainActivity : ComponentActivity() {
                         prefs.edit().putBoolean("clipboardSync", it).apply()
                     })
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-reconnect on launch", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Reconnect to the last desktop automatically when the app opens",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(checked = autoConnect, onCheckedChange = {
+                        autoConnect = it
+                        prefs.edit().putBoolean("autoConnect", it).apply()
+                    })
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         if (linkClient.connected) {
@@ -433,6 +541,7 @@ class MainActivity : ComponentActivity() {
                         val channel = updateChannel
                         Thread {
                             val info = UpdateChecker.check(channel)
+                            updateInfo = info
                             updateResult = when {
                                 info == null -> "⚠ Update check failed (offline or GitHub rate limit)"
                                 info.isNewer -> "🎉 New version ${info.latest} available"
@@ -444,6 +553,28 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Version.RELEASES_URL)))
                     }) { Text("Open downloads page") }
+                }
+                // v0.4.0: in-app download + overwrite install (same applicationId,
+                // increasing versionCode -> the system installer replaces the app)
+                val info = updateInfo
+                if (info != null && info.isNewer && info.apkUrl != null) {
+                    Button(enabled = !apkDownloading, onClick = {
+                        if (!UpdateInstaller.canInstall(context)) {
+                            updateResult = "⚠ Allow \"Install unknown apps\" for PhantomShade first (opening settings...)"
+                            UpdateInstaller.requestInstallPermission(context)
+                            return@Button
+                        }
+                        apkDownloadId = UpdateInstaller.downloadApk(context, info.apkUrl, info.latest)
+                        apkDownloading = true
+                        apkProgress = 0
+                        updateResult = "⬇ Downloading ${info.latest}... (progress below; installs over the current version)"
+                    }) { Text(if (apkDownloading) "⬇ Downloading... $apkProgress%" else "⬇ Download & Install ${info.latest}") }
+                    if (apkDownloading) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { (apkProgress.coerceAtLeast(0)) / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
                 updateResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }

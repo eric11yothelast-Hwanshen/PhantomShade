@@ -107,13 +107,18 @@ class FloatingPetService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showPet() {
+        // v0.4.0: persisted pet size (S/M/L from the console) + last position
+        val prefs = getSharedPreferences("phantomshade", Context.MODE_PRIVATE)
+        val petScale = prefs.getFloat("petScale", 1.0f)
+        val savedX = prefs.getInt("petX", 40)
+        val savedY = prefs.getInt("petY", 240)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(6, 6, 6, 6)
         }
         val pet = TextView(this).apply {
             text = "👻"
-            textSize = 40f
+            textSize = 40f * petScale
         }
         container.addView(pet)
 
@@ -125,8 +130,8 @@ class FloatingPetService : Service() {
             width = WindowManager.LayoutParams.WRAP_CONTENT
             height = WindowManager.LayoutParams.WRAP_CONTENT
             gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 240
+            x = savedX
+            y = savedY
         }
 
         var downRawX = 0f
@@ -179,7 +184,7 @@ class FloatingPetService : Service() {
         lastTapAt = now
     }
 
-    /** After release: snap to the nearer left/right edge and dim. */
+    /** After release: snap to the nearer left/right edge, dim, and remember the position (v0.4.0). */
     private fun stickToEdge(view: LinearLayout, params: WindowManager.LayoutParams) {
         val screenW = resources.displayMetrics.widthPixels
         val target = if (params.x + view.width / 2 < screenW / 2) 0 else screenW - view.width
@@ -191,6 +196,11 @@ class FloatingPetService : Service() {
         anim.duration = 200
         anim.start()
         view.alpha = 0.45f
+        // v0.4.0: persist the resting position so the pet reappears where it was left
+        getSharedPreferences("phantomshade", Context.MODE_PRIVATE).edit()
+            .putInt("petX", target)
+            .putInt("petY", params.y)
+            .apply()
     }
 
     private fun toggleCommandInput() {

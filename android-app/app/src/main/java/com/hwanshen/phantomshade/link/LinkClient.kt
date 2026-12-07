@@ -95,6 +95,7 @@ class LinkClient(
             sendHello()
             onEvent("Connected: $targetUrl")
             sendDeviceStatus() // report battery right after connecting (same as PhantomCheck DEVICE_STATUS)
+            startPeriodicStatus() // v0.4.0: keep the desktop's battery bubble fresh
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -332,6 +333,21 @@ class LinkClient(
     }
 
     // ── lifecycle ────────────────────────────────────────────
+    /** v0.4.0: report device.status every 5 minutes while connected. */
+    private fun startPeriodicStatus() {
+        mainHandler.removeCallbacks(periodicStatusRunnable)
+        mainHandler.postDelayed(periodicStatusRunnable, STATUS_INTERVAL_MS)
+    }
+
+    private val periodicStatusRunnable = object : Runnable {
+        override fun run() {
+            if (state == State.CONNECTED) {
+                sendDeviceStatus()
+                mainHandler.postDelayed(this, STATUS_INTERVAL_MS)
+            }
+        }
+    }
+
     private fun clearSocket() {
         synchronized(this) { webSocket = null }
         setState(State.DISCONNECTED)
@@ -365,5 +381,6 @@ class LinkClient(
 
     companion object {
         private const val CHANNEL_ID = "phantomshade_link"
+        private const val STATUS_INTERVAL_MS = 5 * 60 * 1000L
     }
 }
