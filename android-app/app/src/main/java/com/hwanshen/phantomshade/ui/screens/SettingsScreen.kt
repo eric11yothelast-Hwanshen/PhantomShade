@@ -308,6 +308,7 @@ fun SettingsScreen(
                         tagText = stringResource(R.string.settings_voice_coming_soon),
                     )
                 }
+                VoiceModelsEntry(state) // [S3]
             }
         }
 
