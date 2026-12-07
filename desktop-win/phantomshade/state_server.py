@@ -205,7 +205,7 @@ class StateServer:
                 pass
         self._eval(f"window.Phantom && window.Phantom.onState({json.dumps(payload, ensure_ascii=False)})")
 
-    def push_bubble(self, text: str, level: str = "info", ttl_ms: int = 8000) -> None:
+    def push_bubble(self, text: str, level: str = "info", ttl_ms: int = 8000, bypass_dnd: bool = False) -> None:
         # Bubble history (notification center): always record non-empty text
         if text:
             with self._history_lock:
@@ -219,7 +219,8 @@ class StateServer:
             except Exception:
                 pass
         # Do Not Disturb: never show the bubble, history only
-        if self.cfg.get("dnd") and text:
+        # (bypass_dnd=True is reserved for critical update notices, v0.4.0)
+        if self.cfg.get("dnd") and text and not bypass_dnd:
             log.info("bubble suppressed by DND: %s", text[:60])
             return
         self._eval(

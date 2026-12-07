@@ -9,6 +9,15 @@ v0.3.0 (full-screen console + English UI):
   changes are saved and applied immediately
 - open_console / show_pet / reset_position / hide_pet / quit_app: window control;
   quit_app closes every window (pet + console) so the app can always be exited
+
+v0.4.0 (self-update + UX pack):
+- download_update / get_update_state / cancel_update / apply_update: in-app
+  self-update (background download with progress, sha256 verify, one-click
+  swap + restart)
+- send_command records a persisted command history (get_command_history /
+  clear_command_history, capped at 20) for up/down-arrow recall
+- set_setting adds autoDownload (background-download new versions)
+- cancel_model_download aborts the wake-model download
 """
 from __future__ import annotations
 
@@ -19,6 +28,7 @@ import threading
 import time
 from typing import Any
 
+from . import self_update
 from .config import save_config
 from .state_server import StateServer
 from .updater import check_update
@@ -34,6 +44,8 @@ from .win32_utils import (
 )
 
 log = logging.getLogger(__name__)
+
+COMMAND_HISTORY_MAX = 20
 
 
 class PetApi:
@@ -85,8 +97,36 @@ class PetApi:
 
     # ── command pipeline ─────────────────────────────────────
     def send_command(self, text: str) -> None:
+        text = (text or "").strip()
+        if not text:
+            return
+        self._remember_command(text)
         if self.command_handler:
-            self.command_handler.handle(text or "", "manual")
+            self.command_handler.handle(text, "manual")
+
+    def _remember_command(self, text: str) -> None:
+        """Append to the persisted command history (deduped consecutive, capped)."""
+        try:
+            hist = self.cfg.setdefault("commandHistory", [])
+            if hist and hist[-1] == text:
+                return
+            hist.append(text)
+            del hist[:-COMMAND_HISTORY_MAX]
+            save_config(self.cfg)
+        except Exception:
+            log.exception("command history save failed")
+
+    def get_command_history(self) -> str:
+        """Command input history for up/down arrows (JSON array, oldest -> newest)."""
+        return json.dumps(self.cfg.get("commandHistory", []), ensure_ascii=False)
+
+    def clear_command_history(self) -> bool:
+        try:
+            self.cfg["commandHistory"] = []
+            save_config(self.cfg)
+            return True
+        except Exception:
+            return False
 
     def run_command(self, text: str) -> None:
         """Used by the quick-menu one-tap buttons (same as send_command, separate semantics)."""
@@ -107,6 +147,7 @@ class PetApi:
             "releasesUrl": RELEASES_URL,
             "channel": self.cfg.get("update", {}).get("channel", "stable"),
             "autoCheck": bool(self.cfg.get("update", {}).get("autoCheck", True)),
+            "autoDownload": bool(self.cfg.get("update", {}).get("autoDownload", True)),
             "dnd": bool(self.cfg.get("dnd")),
             "petScale": float(self.cfg.get("petScale", 1.0)),
             "bubbleTtl": int(self.cfg.get("bubble", {}).get("ttlSec", 8)),
@@ -146,6 +187,45 @@ class PetApi:
         result = check_update(channel)
         return json.dumps(result or {"failed": True}, ensure_ascii=False)
 
+    # ── v0.4.0 in-app self-update ────────────────────────────
+    def download_update(self) -> str:
+        """Start the background self-update download using the current channel.
+
+        Returns "started" | "downloading" | "no-asset" | "up-to-date" | "failed".
+        """
+        channel = self.cfg.get("update", {}).get("channel", "stable")
+        st = self_update.get_state()
+        if st["phase"] == "downloading":
+            return "downloading"
+        result = check_update(channel)
+        if result is None:
+            return "failed"
+        if not result["isNewer"]:
+            return "up-to-date"
+        if not result.get("exeUrl"):
+            return "no-asset"
+        ok = self_update.download_update(result)
+        return "started" if ok else "failed"
+
+    def get_update_state(self) -> str:
+        """Self-update progress/state for the UI (polled)."""
+        return json.dumps(self_update.get_state(), ensure_ascii=False)
+
+    def cancel_update(self) -> bool:
+        """Abort an in-flight self-update download."""
+        return self_update.cancel_update()
+
+    def apply_update(self) -> bool:
+        """Swap in the downloaded build and restart the app (phase must be ready)."""
+        ok = self_update.apply_update()
+        if ok and self.on_quit:
+            # New exe launched; shut every window down cleanly.
+            try:
+                self.on_quit()
+            except Exception:
+                log.exception("quit after apply_update failed")
+        return ok
+
     def get_history(self) -> str:
         """Notification history (last 20 entries, JSON string)."""
         return json.dumps(self.server.get_history(), ensure_ascii=False)
@@ -168,6 +248,8 @@ class PetApi:
                 self.cfg.setdefault("update", {})["channel"] = ch
             elif key == "autoCheck":
                 self.cfg.setdefault("update", {})["autoCheck"] = bool(value)
+            elif key == "autoDownload":
+                self.cfg.setdefault("update", {})["autoDownload"] = bool(value)
             elif key == "dnd":
                 self.cfg["dnd"] = bool(value)
             elif key == "petScale":
@@ -279,8 +361,9 @@ class PetApi:
 
         def worker() -> None:
             try:
-                from .model_downloader import download_model
+                from .model_downloader import DownloadCancelled, download_model, reset_cancel
 
+                reset_cancel()
                 result = download_model(model, on_progress=self._progress_bubble)
                 if result:
                     self.server.push_bubble(
@@ -293,6 +376,11 @@ class PetApi:
                 else:
                     self.server.push_bubble("⚠ Model files still not found after download", "error", 10000)
             except Exception as e:  # noqa: BLE001
+                from .model_downloader import DownloadCancelled
+
+                if isinstance(e, DownloadCancelled):
+                    self.server.push_bubble("🛑 Model download cancelled", "warn", 6000)
+                    return
                 log.exception("model download failed")
                 self.server.push_bubble(f"⚠ Model download failed: {e}", "error", 12000)
 
@@ -302,6 +390,14 @@ class PetApi:
         self._download_thread.start()
         log.info("model download started: %s", model)
         return "started"
+
+    def cancel_model_download(self) -> bool:
+        """Abort the in-flight wake-model download (v0.4.0)."""
+        if not (self._download_thread and self._download_thread.is_alive()):
+            return False
+        from .model_downloader import cancel_download
+
+        return cancel_download()
 
     def _progress_bubble(self, done: int, total: int) -> None:
         """Throttled download progress bubble (every 3 seconds or on completion)."""

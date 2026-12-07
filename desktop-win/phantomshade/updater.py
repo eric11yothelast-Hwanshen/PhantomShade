@@ -49,8 +49,35 @@ def _semver(tag: str) -> tuple[int, int, int]:
     return (nums[0], nums[1], nums[2])
 
 
+def _pick_assets(release: dict) -> dict:
+    """Extract the Windows installer asset + its .sha256 sidecar from a release.
+
+    Returns {"exeUrl", "sha256Url", "assetSize"}; urls are None when missing.
+    """
+    exe_url = sha_url = None
+    size = 0
+    for a in release.get("assets") or []:
+        name = str(a.get("name", ""))
+        url = str(a.get("browser_download_url") or "")
+        if not url:
+            continue
+        lower = name.lower()
+        if lower.endswith(".sha256") and lower.endswith("exe.sha256"):
+            sha_url = url
+        elif lower.endswith(".exe"):
+            # Prefer the plain PhantomShade-<ver>-win64.exe asset
+            if exe_url is None or "phantomshade" in lower:
+                exe_url = url
+                size = int(a.get("size") or 0)
+    return {"exeUrl": exe_url, "sha256Url": sha_url, "assetSize": size}
+
+
 def check_update(channel: str = "stable") -> dict | None:
-    """Returns {"latest", "url", "isNewer", "notes"}; returns None silently on failure."""
+    """Returns {"latest", "url", "isNewer", "notes", "exeUrl", "sha256Url", "assetSize"}.
+
+    exeUrl/sha256Url power the in-app self-update flow (v0.4.0); both are None
+    when the release has no matching assets. Returns None silently on failure.
+    """
     try:
         if channel == "beta":
             data = _fetch(f"{API_BASE}/releases?per_page=20")
@@ -65,13 +92,15 @@ def check_update(channel: str = "stable") -> dict | None:
         latest = str(best.get("tag_name", ""))
         if not latest:
             return None
-        return {
+        info = {
             "latest": latest,
             "url": str(best.get("html_url") or RELEASES_URL),
             "isNewer": _semver(latest) > _semver(APP_VERSION),
             # Release notes (body), shown scrollable in the About panel
             "notes": str(best.get("body") or "")[:4000],
         }
+        info.update(_pick_assets(best))
+        return info
     except Exception:
         log.debug("update check failed", exc_info=True)
         return None

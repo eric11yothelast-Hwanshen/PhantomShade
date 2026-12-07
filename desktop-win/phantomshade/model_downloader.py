@@ -26,12 +26,32 @@ import json
 import logging
 import sys
 import tarfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
 from typing import Callable
 
 log = logging.getLogger(__name__)
+
+
+class DownloadCancelled(Exception):
+    """Raised inside download_model when cancel_download() was called."""
+
+
+_cancel = threading.Event()
+
+
+def cancel_download() -> bool:
+    """Request cancellation of the in-flight model download (if any)."""
+    if not _cancel.is_set():
+        _cancel.set()
+        return True
+    return False
+
+
+def reset_cancel() -> None:
+    _cancel.clear()
 
 RELEASE_BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models"
 
@@ -100,6 +120,10 @@ def _download(url: str, dest: Path, on_progress: ProgressFn | None = None) -> st
             offset, total, mode = 0, int(resp.headers.get("Content-Length") or 0), "wb"
         with open(part, mode) as f:
             while True:
+                if _cancel.is_set():
+                    f.close()
+                    log.info("download cancelled by user: %s", dest.name)
+                    raise DownloadCancelled(dest.name)
                 block = resp.read(CHUNK_BYTES)
                 if not block:
                     break

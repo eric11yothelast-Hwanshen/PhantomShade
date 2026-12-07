@@ -59,7 +59,13 @@ DEFAULTS: dict = {
     "update": {
         "channel": "stable",
         "autoCheck": True,
+        # v0.4.0 in-app self-update: when a check finds a newer version,
+        # start downloading it in the background automatically. The install
+        # itself always asks for confirmation ("Restart to update").
+        "autoDownload": True,
     },
+    # Command input history (up/down arrows in the command box, newest last)
+    "commandHistory": [],
     # Do Not Disturb (one-tap DND): bubbles are only recorded to history, never shown
     "dnd": False,
     # Bubble display duration (seconds, 3-20)

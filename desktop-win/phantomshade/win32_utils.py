@@ -71,6 +71,17 @@ ERROR_ALREADY_EXISTS = 183
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
 
+# Virtual-key codes for media/hardware keys (keybd_event)
+VK_VOLUME_MUTE = 0xAD
+VK_VOLUME_DOWN = 0xAE
+VK_VOLUME_UP = 0xAF
+VK_MEDIA_NEXT = 0xB0
+VK_MEDIA_PREV = 0xB1
+VK_MEDIA_STOP = 0xB2
+VK_MEDIA_PLAY_PAUSE = 0xB3
+
+KEYEVENTF_KEYUP = 0x0002
+
 
 class MARGINS(ctypes.Structure):
     _fields_ = [
@@ -301,3 +312,97 @@ def get_clipboard_text() -> str:
     except Exception:
         log.exception("get clipboard failed")
         return ""
+
+
+# ── hardware keys / power / lock (v0.4.0 command intents) ─────
+def send_vk_key(vk: int) -> bool:
+    """Press and release a virtual key (volume/media keys)."""
+    if not IS_WINDOWS:
+        return False
+    try:
+        _user32.keybd_event(vk, 0, 0, 0)
+        _user32.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+        return True
+    except Exception:
+        log.exception("keybd_event failed for vk=%s", vk)
+        return False
+
+
+def volume_step(direction: str, times: int = 3) -> bool:
+    """direction: 'up' | 'down' | 'mute'; presses the key `times` (default 3 = ~6%)."""
+    vk = {"up": VK_VOLUME_UP, "down": VK_VOLUME_DOWN, "mute": VK_VOLUME_MUTE}.get(direction)
+    if vk is None:
+        return False
+    for _ in range(max(1, min(10, times))):
+        if not send_vk_key(vk):
+            return False
+    return True
+
+
+def media_key(key: str) -> bool:
+    """key: 'playpause' | 'next' | 'prev' | 'stop'."""
+    vk = {
+        "playpause": VK_MEDIA_PLAY_PAUSE,
+        "next": VK_MEDIA_NEXT,
+        "prev": VK_MEDIA_PREV,
+        "stop": VK_MEDIA_STOP,
+    }.get(key)
+    if vk is None:
+        return False
+    return send_vk_key(vk)
+
+
+def lock_workstation() -> bool:
+    """Lock the screen immediately (Win+L equivalent)."""
+    if not IS_WINDOWS:
+        return False
+    try:
+        return bool(_user32.LockWorkStation())
+    except Exception:
+        log.exception("LockWorkStation failed")
+        return False
+
+
+class SYSTEM_POWER_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("ACLineStatus", ctypes.c_byte),
+        ("BatteryFlag", ctypes.c_byte),
+        ("BatteryLifePercent", ctypes.c_byte),
+        ("Reserved1", ctypes.c_byte),
+        ("BatteryLifeTime", ctypes.c_ulong),
+        ("BatteryFullLifeTime", ctypes.c_ulong),
+    ]
+
+
+def system_battery() -> dict:
+    """Battery status via GetSystemPowerStatus: {percent, charging, present}."""
+    if not IS_WINDOWS:
+        return {"percent": -1, "charging": False, "present": False}
+    try:
+        ps = SYSTEM_POWER_STATUS()
+        if not _kernel32.GetSystemPowerStatus(ctypes.byref(ps)):
+            return {"percent": -1, "charging": False, "present": False}
+        percent = ps.BatteryLifePercent if 0 <= ps.BatteryLifePercent <= 100 else -1
+        return {
+            "percent": percent,
+            "charging": ps.ACLineStatus == 1,
+            "present": ps.BatteryFlag != 128 and percent >= 0,
+        }
+    except Exception:
+        log.exception("GetSystemPowerStatus failed")
+        return {"percent": -1, "charging": False, "present": False}
+
+
+def is_position_visible(x: int, y: int, margin: int = 40) -> bool:
+    """Whether a window position is (mostly) on the current virtual screen.
+
+    Guards against a saved position landing off-screen after the monitor
+    layout changed (unplugged dock, resolution change) - v0.4.0 auto-fix.
+    """
+    if not IS_WINDOWS:
+        return True
+    try:
+        sw, sh = screen_size()
+        return -margin <= x <= sw - margin and -margin <= y <= sh - margin
+    except Exception:
+        return True

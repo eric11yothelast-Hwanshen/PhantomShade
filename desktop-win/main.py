@@ -28,7 +28,7 @@ import webview
 
 from phantomshade.api import PetApi
 from phantomshade.commands import CommandHandler
-from phantomshade.config import load_config, save_config
+from phantomshade.config import data_dir, load_config, save_config
 from phantomshade.mdns import MdnsBroadcaster
 from phantomshade.state_server import StateServer
 from phantomshade.updater import check_update
@@ -37,12 +37,35 @@ from phantomshade.voice_wake import VoiceController
 from phantomshade.win32_utils import (
     acquire_single_instance,
     apply_pet_transparency,
+    center_position,
     hwnd_of,
     is_autostart_enabled,
     is_fullscreen_active,
+    is_position_visible,
     set_autostart,
 )
 from phantomshade.ws_server import WsServer
+
+LOG_PATH = data_dir() / "PhantomShade.log"
+LOG_MAX_BYTES = 200 * 1024
+
+
+def _setup_file_logging() -> None:
+    """Also mirror logs to %LOCALAPPDATA%/PhantomShade/PhantomShade.log (v0.4.0).
+
+    A windowed exe has no console, so the file is the only way to diagnose
+    problems in the field. The file is truncated to the last 200KB at startup.
+    """
+    try:
+        if LOG_PATH.is_file() and LOG_PATH.stat().st_size > LOG_MAX_BYTES:
+            keep = LOG_PATH.read_bytes()[-LOG_MAX_BYTES:]
+            LOG_PATH.write_bytes(keep)
+        handler = logging.FileHandler(LOG_PATH, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s %(message)s"))
+        logging.getLogger().addHandler(handler)
+    except Exception:
+        pass  # logging must never break the app
+
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s %(message)s")
 log = logging.getLogger("phantomshade")
@@ -109,6 +132,24 @@ def _start_tray(api, server, cfg) -> object | None:
         def open_console(icon, item):
             api.open_console()
 
+        def toggle_autostart(icon, item):
+            want = not is_autostart_enabled()
+            ok = set_autostart(
+                want,
+                frozen=bool(getattr(sys, "frozen", False)),
+                exe_path=sys.executable,
+                script_path=str(Path(__file__).resolve()),
+            )
+            if ok:
+                cfg["autostart"] = want
+                save_config(cfg)
+                server.push_bubble(
+                    "🚀 Starts with Windows: ON" if want else "🚀 Starts with Windows: OFF",
+                    "info", 5000,
+                )
+            else:
+                server.push_bubble("⚠ Could not change the autostart registry key", "warn", 8000)
+
         def about(icon, item):
             server.push_bubble(f"👻 PhantomShade v{APP_VERSION} (open Settings / Check for updates from the tray menu)", "info", 8000)
 
@@ -119,12 +160,15 @@ def _start_tray(api, server, cfg) -> object | None:
             pystray.MenuItem("Show Phantom", show, default=True),
             pystray.MenuItem("Hide Phantom", hide),
             pystray.MenuItem("Do Not Disturb", toggle_dnd, checked=lambda item: bool(cfg.get("dnd"))),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda item: is_autostart_enabled()),
             pystray.MenuItem("Check for Updates", check_upd),
             pystray.MenuItem("Open Console", open_console),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("About", about),
             pystray.MenuItem("Quit", quit_),
         )
-        icon = pystray.Icon("PhantomShade", _make_tray_icon_image(), "PhantomShade", menu)
+        icon = pystray.Icon("PhantomShade", _make_tray_icon_image(), f"PhantomShade v{APP_VERSION}", menu)
         icon.run_daemon()
         api.has_tray = True
         log.info("tray icon started")
@@ -135,15 +179,54 @@ def _start_tray(api, server, cfg) -> object | None:
 
 
 def main() -> None:
+    _setup_file_logging()
+
     # ── single-instance guard ─────────────────────────────────
     if not acquire_single_instance():
         log.warning("PhantomShade is already running (single-instance check), this process exits")
-        print("PhantomShade is already running (check the system tray or the ghost on your desktop)")
+        # A windowed exe has no console: print() is invisible, so show a MessageBox.
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                ctypes.windll.user32.MessageBoxW(
+                    0,
+                    "PhantomShade is already running.\n"
+                    "Look for the ghost on your desktop or the tray icon.",
+                    "PhantomShade",
+                    0x00000040,  # MB_ICONINFORMATION
+                )
+            except Exception:
+                pass
+        else:
+            print("PhantomShade is already running (check the system tray or the ghost on your desktop)")
         return
 
     log.info("PhantomShade v%s starting...", APP_VERSION)
+
+    # ── v0.4.0 self-update housekeeping ──────────────────────
+    try:
+        from phantomshade.self_update import cleanup_old_files
+
+        cleanup_old_files()
+    except Exception:
+        log.exception("self-update cleanup failed")
+
     cfg = load_config()
     server = StateServer(token=cfg.get("token", ""), cfg=cfg)
+
+    # ── v0.4.0 off-screen position guard ─────────────────────
+    # A saved position can land outside the current monitor layout after an
+    # unplug/resolution change; snap back to the screen center in that case.
+    try:
+        if not is_position_visible(int(cfg.get("x", 120)), int(cfg.get("y", 120))):
+            nx, ny = center_position(WINDOW_W, WINDOW_H)
+            log.warning("saved pet position (%s, %s) is off-screen; resetting to (%s, %s)",
+                        cfg.get("x"), cfg.get("y"), nx, ny)
+            cfg["x"], cfg["y"] = nx, ny
+            save_config(cfg)
+    except Exception:
+        log.exception("position guard failed")
 
     # ── autostart sync (re-write the registry key after the exe moves/reinstall) ──
     if cfg.get("autostart") and sys.platform == "win32" and not is_autostart_enabled():
@@ -293,18 +376,56 @@ def main() -> None:
         )
 
     def auto_update_check() -> None:
-        """Background update check on startup (PhantomCheck policy: silent on failure, notify only on newer versions)."""
+        """Background update check on startup (PhantomCheck policy: silent on failure, notify only on newer versions).
+
+        v0.4.0: with update.autoDownload (default on) the new build is downloaded
+        in the background right away; once verified, an approval bubble offers
+        "Restart to update" (the install itself always asks).
+        """
         time.sleep(UPDATE_CHECK_DELAY_S)
         if not cfg.get("update", {}).get("autoCheck", True):
             return
         channel = cfg.get("update", {}).get("channel", "stable")
         result = check_update(channel)
-        if result and result.get("isNewer"):
-            server.push_bubble(
-                f"🎉 New version {result['latest']} available! Single-click the pet -> 'About' to see the release notes",
-                "success",
-                15000,
-            )
+        if not (result and result.get("isNewer")):
+            return
+        server.push_bubble(
+            f"🎉 New version {result['latest']} available! Single-click the pet -> 'About' to see the release notes",
+            "success",
+            15000,
+            bypass_dnd=True,
+        )
+        if cfg.get("update", {}).get("autoDownload", True) and result.get("exeUrl"):
+            from phantomshade import self_update
+
+            log.info("auto-downloading update %s in the background", result["latest"])
+            self_update.download_update(result)
+
+    def on_update_ready(version: str) -> None:
+        """Self-update download finished + verified: offer a one-tap restart (approval bubble)."""
+        server.push_bubble(
+            f"✅ Update {version} downloaded and verified. Restart now to finish updating?",
+            "success",
+            20000,
+            bypass_dnd=True,
+        )
+        request_id = uuid.uuid4().hex
+        server.approvals.create(request_id)
+        server.push_approval(
+            {
+                "requestId": request_id,
+                "toolName": "apply_update",
+                "summary": f"PhantomShade {version} is downloaded and verified.\nRestart the app now to apply the update?",
+            }
+        )
+        decision = server.approvals.wait(request_id, 300)  # 5 minutes
+        if decision == "allow":
+            api.apply_update()
+
+    # v0.4.0: bubble + approval when the self-update download is verified
+    from phantomshade import self_update
+
+    self_update.on_ready = on_update_ready
 
     def on_shown() -> None:
         hwnd = hwnd_of(window)

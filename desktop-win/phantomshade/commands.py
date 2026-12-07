@@ -112,6 +112,91 @@ class CommandHandler:
                 f"Update channel: {channel} · Cross-device WS port: {ws_port}"
             )
 
+        # ── v0.4.0 in-app self-update: "update now" downloads + installs ──
+        if re.search(
+            r"更新並安裝|安装更新|安裝更新|install update|update now|self.?update|自動更新|自动更新|download (?:and )?install|直接更新", low
+        ):
+            threading.Thread(
+                target=self._self_update_async, daemon=True, name="phantom-self-update"
+            ).start()
+            return "Starting the in-app update ⏳ (downloading the new build...)"
+
+        # ── v0.4.0 hardware intents: volume / media / lock / battery / time ──
+        if re.search(r"靜音|静音|mute(?! ?point)|取消音量|unmute", low):
+            if sys.platform == "win32":
+                from .win32_utils import volume_step
+
+                volume_step("mute", 1)
+                return "🔇 Muted"
+            return "This command is Windows-only"
+
+        if re.search(r"音量[大加高]|調[高大]|调[高大]|volume up|louder|increase (?:the )?volume|turn (?:it )?up", low):
+            if sys.platform == "win32":
+                from .win32_utils import volume_step
+
+                volume_step("up", 3)
+                return "🔊 Volume up"
+            return "This command is Windows-only"
+
+        if re.search(r"音量[小減低]|調[小低]|调[小低]|volume down|quieter|decrease (?:the )?volume|lower (?:the )?volume|turn (?:it )?down", low):
+            if sys.platform == "win32":
+                from .win32_utils import volume_step
+
+                volume_step("down", 3)
+                return "🔉 Volume down"
+            return "This command is Windows-only"
+
+        if re.search(r"下一[首個曲]|next (?:song|track|video)|skip(?! ?.*back)", low):
+            if sys.platform == "win32":
+                from .win32_utils import media_key
+
+                media_key("next")
+                return "⏭ Next track"
+            return "This command is Windows-only"
+
+        if re.search(r"上一[首個曲]|previous (?:song|track|video)|prev(?!iew)|last (?:song|track)", low):
+            if sys.platform == "win32":
+                from .win32_utils import media_key
+
+                media_key("prev")
+                return "⏮ Previous track"
+            return "This command is Windows-only"
+
+        if re.search(r"播放暫停|暫停播放|暂停播放|继续播放|play ?pause|pause (?:music|playback)?|resume playback", low):
+            if sys.platform == "win32":
+                from .win32_utils import media_key
+
+                media_key("playpause")
+                return "⏯ Play/Pause toggled"
+            return "This command is Windows-only"
+
+        if re.search(r"鎖屏|锁屏|鎖定螢幕|锁定屏幕|lock (?:the )?(?:screen|pc|computer|windows)|lock screen", low):
+            if sys.platform == "win32":
+                from .win32_utils import lock_workstation
+
+                ok = lock_workstation()
+                return "🔒 Locking the screen" if ok else "⚠ Could not lock the screen"
+            return "This command is Windows-only"
+
+        if re.search(r"電量|电量|battery(?! ?point)", low):
+            if sys.platform == "win32":
+                from .win32_utils import system_battery
+
+                b = system_battery()
+                if not b.get("present"):
+                    return "🔌 No battery detected (running on AC power)"
+                charging = " (charging ⚡)" if b.get("charging") else ""
+                return f"🔋 Battery: {b.get('percent')}%{charging}"
+            return "This command is Windows-only"
+
+        if re.search(r"幾點|几点|什麼時間|什么时间|几点了|what time|current time|時間是|时间是", low):
+            now = time.strftime("%H:%M")
+            return f"🕐 It's {now}"
+
+        if re.search(r"幾號|几号|日期|今天是|what(?:'?s| is) (?:the |today'?s )?date|today'?s date", low):
+            today = time.strftime("%Y-%m-%d (%a)")
+            return f"📅 Today is {today}"
+
         # Check for updates (runs in background; result arrives as a bubble)
         if re.search(r"检查更新|檢查更新|檢查版本|检查版本|有沒有更新|有没有更新|check.{0,8}update|updates?", low):
             threading.Thread(
@@ -179,10 +264,13 @@ class CommandHandler:
             return (
                 "👻 PhantomShade guide:\n"
                 "· Single-click me -> quick menu (Settings / About / History / DND / Console)\n"
-                "· Double-click me -> type a command (notepad / calculator / browser, good night, find phone, note <text>, check update)\n"
+                "· Double-click me -> type a command, e.g.:\n"
+                "    notepad / calculator / browser · good night · find phone · note <text>\n"
+                "    volume up / down / mute · next track / play pause · lock screen\n"
+                "    battery · what time / what date · check update · update now\n"
                 "· Drag me -> move (position is remembered)\n"
                 "· Say the wake word -> voice command\n"
-                "· Tray icon -> hide / show / quit"
+                "· Tray icon -> hide / show / console / quit"
             )
 
         if re.search(r"下載(喚醒)?模型|下载(唤醒)?模型|download.{0,12}model", low):
@@ -223,8 +311,15 @@ class CommandHandler:
                 log.exception("open browser failed")
             return "Opened the browser 🌐"
 
+        # v0.4.0: test notification (Console "Send a test bubble" button)
+        if re.search(r"測試氣泡|测试气泡|test (?:bubble|notification)", low):
+            return "✅ Test notification: if you can read this, bubbles are working!"
+
         # TODO: offline ASR after wake (sherpa-onnx zipformer) -> richer intent matching
-        return f'Received: {text} (ASR intent matching is in development)'
+        return (
+            f'🤔 Unknown command: {text}\n'
+            'Type "help" to see everything I can do.'
+        )
 
     def _toggle_dnd(self) -> str:
         """Toggle Do Not Disturb and persist it."""
@@ -255,3 +350,28 @@ class CommandHandler:
                 )
         else:
             self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)
+
+    def _self_update_async(self) -> None:
+        """v0.4.0 in-app self-update: check -> download -> verify (install on confirm)."""
+        from . import self_update
+
+        channel = self.cfg.get("update", {}).get("channel", "stable")
+        result = check_update(channel)
+        if result is None:
+            self.server.push_bubble("⚠ Update check failed (offline or GitHub rate limit), try later", "warn", 8000)
+            return
+        if not result["isNewer"]:
+            self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)
+            return
+        if not result.get("exeUrl"):
+            self.server.push_bubble(
+                f"⚠ {result['latest']} has no in-app installer; open the download page instead", "warn", 10000
+            )
+            return
+        self.server.push_bubble(
+            f"⬇ Downloading {result['latest']} in the background...\n"
+            "Watch the About panel or Console for progress.",
+            "info",
+            8000,
+        )
+        self_update.download_update(result)
