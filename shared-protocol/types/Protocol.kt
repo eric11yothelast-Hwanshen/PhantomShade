@@ -1,17 +1,19 @@
-// 幻影 PhantomShade — shared protocol v1 (Kotlin 參考型別)
-// 此檔為 shared-protocol 的參考定義；未來可移入 android-app 模組直接編譯。
+// PhantomShade - shared protocol v1 (Kotlin reference types)
+// Reference definition for the shared protocol; can be moved into the android-app module to compile directly.
 
 object Protocol {
     const val VERSION = 1
     const val SERVICE_TYPE_MDNS = "_phantomshade._tcp."
-    const val DEFAULT_PORT = 47825
+    const val DEFAULT_PORT = 47826
 }
 
 enum class MsgType {
     HELLO, HELLO_ACK,
     STATE_SYNC, BUBBLE_NOTIFY, VOICE_COMMAND, PET_STATE,
     APPROVAL_REQUEST, APPROVAL_RESPONSE,
-    PING, PONG;
+    PING, PONG,
+    FINDMYPHONE_RING, NOTE_PUSH, CLIPBOARD_SYNC, URL_OPEN,
+    DEVICE_STATUS, DEVICE_STATUS_REQUEST;
 
     val wire: String get() = when (this) {
         HELLO -> "hello"; HELLO_ACK -> "hello.ack"
@@ -19,6 +21,9 @@ enum class MsgType {
         VOICE_COMMAND -> "voice.command"; PET_STATE -> "pet.state"
         APPROVAL_REQUEST -> "approval.request"; APPROVAL_RESPONSE -> "approval.response"
         PING -> "ping"; PONG -> "pong"
+        FINDMYPHONE_RING -> "findmyphone.ring"; NOTE_PUSH -> "note.push"
+        CLIPBOARD_SYNC -> "clipboard.sync"; URL_OPEN -> "url.open"
+        DEVICE_STATUS -> "device.status"; DEVICE_STATUS_REQUEST -> "device.status.request"
     }
 }
 
@@ -54,15 +59,21 @@ data class BubbleNotify(
     val text: String,
     val level: String = "info",
     val ttlMs: Long = 8000,
-    val intent: String? = null, // 預留：phantomcheck://notify
+    val intent: String? = null, // reserved: phantomcheck://notify
 )
 
 data class VoiceCommand(
     val text: String,
     val source: String = "manual",
     val confidence: Float? = null,
-    val target: String? = null, // 預留：phantomcontrol
+    val target: String? = null, // reserved: phantomcontrol
 )
+
+data class FindMyPhoneRing(val durationSec: Int = 30)
+data class NotePush(val text: String)
+data class ClipboardSync(val text: String)
+data class UrlOpen(val url: String)
+data class DeviceStatus(val device: String = "", val battery: Int = -1, val charging: Boolean = false)
 
 data class ApprovalRequest(val requestId: String, val toolName: String, val summary: String)
 

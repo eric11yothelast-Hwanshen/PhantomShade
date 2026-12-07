@@ -1,7 +1,7 @@
-"""幻影 PhantomShade — shared protocol v1 (Python 參考型別)
+"""PhantomShade - shared protocol v1 (Python reference types)
 
-此檔為 shared-protocol 的參考定義，desktop-win 尚未直接 import；
-未來若桌面端需要強型別處理，可將本檔複製進 phantomshade/ 套件。
+Reference definition for the shared protocol; desktop-win does not import it yet.
+If the desktop side needs strict typing later, copy this file into the phantomshade/ package.
 """
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ MessageType = Literal[
     "state.sync", "bubble.notify", "voice.command", "pet.state",
     "approval.request", "approval.response",
     "ping", "pong",
+    "findmyphone.ring", "note.push", "clipboard.sync", "url.open",
+    "device.status", "device.status.request",
 ]
 PetState = Literal["idle", "thinking", "coding", "building", "error", "done"]
 ToolPhase = Literal["thinking", "start", "end", "finishing", "error"]
@@ -40,7 +42,7 @@ class BubbleNotify:
     text: str
     level: BubbleLevel = "info"
     ttlMs: int = 8000
-    intent: str | None = None  # 預留：phantomcheck://notify
+    intent: str | None = None  # reserved: phantomcheck://notify
 
 
 @dataclass
@@ -48,7 +50,34 @@ class VoiceCommand:
     text: str
     source: VoiceSource = "manual"
     confidence: float | None = None
-    target: str | None = None  # 預留：phantomcontrol
+    target: str | None = None  # reserved: phantomcontrol
+
+
+@dataclass
+class FindMyPhoneRing:
+    durationSec: int = 30
+
+
+@dataclass
+class NotePush:
+    text: str
+
+
+@dataclass
+class ClipboardSync:
+    text: str
+
+
+@dataclass
+class UrlOpen:
+    url: str
+
+
+@dataclass
+class DeviceStatus:
+    device: str = ""
+    battery: int = -1
+    charging: bool = False
 
 
 @dataclass

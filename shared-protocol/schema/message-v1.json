@@ -14,7 +14,9 @@
         "hello", "hello.ack",
         "state.sync", "bubble.notify", "voice.command", "pet.state",
         "approval.request", "approval.response",
-        "ping", "pong"
+        "ping", "pong",
+        "findmyphone.ring", "note.push", "clipboard.sync", "url.open",
+        "device.status", "device.status.request"
       ]
     },
     "ts": { "type": "integer", "description": "unix epoch milliseconds" },
@@ -86,6 +88,77 @@
             "properties": {
               "requestId": { "type": "string" },
               "decision": { "type": "string", "enum": ["allow", "deny", "ask"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "findmyphone.ring" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "durationSec": { "type": "integer", "minimum": 1, "maximum": 60 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "note.push" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "clipboard.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "url.open" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+              "url": { "type": "string", "pattern": "^https?://" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "device.status" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["battery"],
+            "properties": {
+              "device": { "type": "string" },
+              "battery": { "type": "integer", "minimum": -1, "maximum": 100 },
+              "charging": { "type": "boolean" }
             }
           }
         }

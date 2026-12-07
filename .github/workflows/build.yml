@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  # ── Windows 單檔 .exe（PyInstaller）──────────────────────────
+  # ── Windows single-file .exe (PyInstaller) ──────────────────
   build-windows:
     runs-on: windows-latest
     steps:
@@ -47,7 +47,7 @@ jobs:
           path: dist/PhantomShade.exe
           if-no-files-found: error
 
-  # ── Android Debug / Release .apk（Gradle）─────────────────────
+  # ── Android Debug / Release .apk (Gradle) ────────────────────
   build-android:
     runs-on: ubuntu-latest
     steps:
@@ -79,13 +79,15 @@ jobs:
           if-no-files-found: error
 
   # ── Release ─────────────────────────────────────────────────
-  # 觸發方式（擇一）：
-  #   1. 推送 v* tag（手動 git push --tags 或 gh release create）
-  #   2. 推送 release/<tag> 分支（如 release/v0.1.0）：正式版
-  #   3. 推送 prerelease/<tag> 分支（如 prerelease/v0.1.1）：測試版
-  #      （幻訊 prerelease-first 制度：先發測試版、實測通過後升格正式版
-  #        = 到 Release 頁編輯、取消 Pre-release 勾選即可，tag 不變）
-  # 分支觸發時 CI 會先以 API 在 main head 建 <tag>，再發佈 Release 並掛上雙端成品
+  # Trigger (one of):
+  #   1. push a v* tag (manual git push --tags or gh release create)
+  #   2. push a release/<tag> branch (e.g. release/v0.1.0): official release
+  #   3. push a prerelease/<tag> branch (e.g. prerelease/v0.1.1): pre-release
+  #      (PhantomCheck prerelease-first policy: publish a pre-release first,
+  #        then promote after field testing = edit the Release page and uncheck
+  #        Pre-release; the tag is unchanged)
+  # On a branch trigger, CI first creates <tag> at the main head via the API,
+  # then publishes the Release with both platform builds attached.
   release:
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/prerelease/')
     needs: [build-windows, build-android]
@@ -149,7 +151,7 @@ jobs:
             seen { print }
           ' CHANGELOG.md > release_body.md
           if [ ! -s release_body.md ]; then
-            echo "幻影 PhantomShade ${TAG}" > release_body.md
+            echo "PhantomShade ${TAG}" > release_body.md
           fi
           echo "---- release notes ----"
           cat release_body.md
