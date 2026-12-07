@@ -12,9 +12,9 @@
       "type": "string",
       "enum": [
         "hello", "hello.ack",
-        "state.sync", "bubble.notify", "voice.command", "pet.state",
+        "state.sync", "bubble.notify", "voice.command", "command.ack", "pet.state",
         "approval.request", "approval.response",
-        "ping", "pong",
+        "ping", "pong", "link.rtt", "error",
         "findmyphone.ring", "note.push", "clipboard.sync", "url.open",
         "device.status", "device.status.request"
       ]
@@ -159,6 +159,53 @@
               "device": { "type": "string" },
               "battery": { "type": "integer", "minimum": -1, "maximum": 100 },
               "charging": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "command.ack" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {
+              "ok": { "type": "boolean" },
+              "error": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "link.rtt" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["clientTs"],
+            "properties": {
+              "seq": { "type": "integer" },
+              "clientTs": { "type": "integer" },
+              "serverTs": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "error" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["code"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "forType": { "type": "string" }
             }
           }
         }

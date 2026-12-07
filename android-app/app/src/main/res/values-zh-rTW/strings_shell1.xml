@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shell 1: QR 配對、TLS、診斷、RTT、權限與審計 -->
+    <string name="link_btn_scan_qr">掃描 QR</string>
+    <string name="link_btn_paste_pairing">貼上配對碼</string>
+    <string name="link_btn_try_history">嘗試歷史主機</string>
+    <string name="link_tls_pinned">WSS TLS · 已綁定指紋</string>
+    <string name="link_tls_unpinned">WS · 相容模式</string>
+    <string name="link_rtt_label">延遲：%1$d ms</string>
+    <string name="link_rtt_unknown">延遲：—</string>
+    <string name="link_reconnect_countdown">%1$d 秒後重連…</string>
+    <string name="link_reason_network">網路錯誤</string>
+    <string name="link_reason_auth">認證被拒（Token 錯誤或裝置已撤銷）</string>
+    <string name="link_reason_fp_mismatch">TLS 憑證指紋不符，請重新配對</string>
+    <string name="link_reason_server_closed">桌面端已關閉連線</string>
+    <string name="link_reason_invalid_url">主機位址或連接埠格式錯誤</string>
+    <string name="link_multicast_blocked">Wi-Fi 可能阻擋 Multicast，請改用 QR 或手動輸入</string>
+    <string name="link_qr_paired">已配對 %1$s（%2$s:%3$d），正在透過 WSS 連線…</string>
+    <string name="link_qr_invalid">配對碼格式無效：%1$s</string>
+    <string name="link_qr_clipboard_empty">剪貼簿為空，請先從電腦端配對視窗複製配對碼。</string>
+    <string name="link_qr_camera_denied">未授予相機權限，請改用「貼上配對碼」。</string>
+    <string name="link_qr_scan_title">掃描桌面端 QR Code</string>
+    <string name="link_qr_scan_hint">將鏡頭對準電腦端 PhantomShade 配對視窗的 QR Code</string>
+    <string name="link_qr_scan_fallback">此裝置無法啟動 QR 掃描器，請改用貼上配對碼。</string>
+    <string name="link_perms_title">桌面端已授予權限</string>
+    <string name="link_perm_url">開啟網址</string>
+    <string name="link_perm_clipboard">剪貼簿同步</string>
+    <string name="link_perm_voice">語音指令</string>
+    <string name="link_perm_approval">操作審批</string>
+    <string name="link_sent_audit_title">最近送出的指令（最多 20 筆）</string>
+    <string name="link_sent_audit_empty">尚未送出任何遠端指令。</string>
+    <string name="link_fallback_trying">正在嘗試歷史主機 %1$s:%2$d…</string>
+    <string name="link_fallback_none">尚無已配對的歷史主機。</string>
+</resources>

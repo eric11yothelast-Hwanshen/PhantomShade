@@ -9,18 +9,18 @@ object Protocol {
 
 enum class MsgType {
     HELLO, HELLO_ACK,
-    STATE_SYNC, BUBBLE_NOTIFY, VOICE_COMMAND, PET_STATE,
+    STATE_SYNC, BUBBLE_NOTIFY, VOICE_COMMAND, COMMAND_ACK, PET_STATE,
     APPROVAL_REQUEST, APPROVAL_RESPONSE,
-    PING, PONG,
+    PING, PONG, LINK_RTT, ERROR,
     FINDMYPHONE_RING, NOTE_PUSH, CLIPBOARD_SYNC, URL_OPEN,
     DEVICE_STATUS, DEVICE_STATUS_REQUEST;
 
     val wire: String get() = when (this) {
         HELLO -> "hello"; HELLO_ACK -> "hello.ack"
         STATE_SYNC -> "state.sync"; BUBBLE_NOTIFY -> "bubble.notify"
-        VOICE_COMMAND -> "voice.command"; PET_STATE -> "pet.state"
+        VOICE_COMMAND -> "voice.command"; COMMAND_ACK -> "command.ack"; PET_STATE -> "pet.state"
         APPROVAL_REQUEST -> "approval.request"; APPROVAL_RESPONSE -> "approval.response"
-        PING -> "ping"; PONG -> "pong"
+        PING -> "ping"; PONG -> "pong"; LINK_RTT -> "link.rtt"; ERROR -> "error"
         FINDMYPHONE_RING -> "findmyphone.ring"; NOTE_PUSH -> "note.push"
         CLIPBOARD_SYNC -> "clipboard.sync"; URL_OPEN -> "url.open"
         DEVICE_STATUS -> "device.status"; DEVICE_STATUS_REQUEST -> "device.status.request"
@@ -78,3 +78,6 @@ data class DeviceStatus(val device: String = "", val battery: Int = -1, val char
 data class ApprovalRequest(val requestId: String, val toolName: String, val summary: String)
 
 data class ApprovalResponse(val requestId: String, val decision: String)
+data class CommandAck(val ok: Boolean, val error: String = "")
+data class LinkRtt(val clientTs: Long, val serverTs: Long = 0L, val seq: Int = 0)
+data class ErrorPayload(val code: String, val message: String = "", val forType: String = "")
