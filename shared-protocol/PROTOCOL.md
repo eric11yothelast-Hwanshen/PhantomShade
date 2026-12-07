@@ -112,6 +112,55 @@
 
 每 20 秒一輪；逾 60 秒未回應視為斷線，Android 端自動重連（指數退避）。
 
+### 2.8 跨端功能包（v0.2.0，幻訊 v5.0.0 同款）
+
+#### `findmyphone.ring` — 找手機（desktop → android）
+
+桌面端收到「找手機」指令後廣播；Android 端以預設鈴聲 + Waveform 震動 + 通知回應，30 秒自動停止。
+
+```json
+{ "v": 1, "type": "findmyphone.ring", "ts": 0, "src": "desktop-win", "dst": "android-app",
+  "data": { "durationSec": 30 } }
+```
+
+#### `note.push` — 快速筆記（desktop → android）
+
+```json
+{ "v": 1, "type": "note.push", "ts": 0, "src": "desktop-win", "dst": "android-app",
+  "data": { "text": "記得買咖啡豆" } }
+```
+
+Android 端以通知（Android 13+ 未授權時退回 Toast）顯示。
+
+#### `clipboard.sync` — 剪貼簿同步（desktop → android）
+
+**預設關閉**：Android 端 `clipboardSyncEnabled` 為 false 時靜默略過，需使用者明確開啟（幻訊同款隱私預設）。
+
+```json
+{ "v": 1, "type": "clipboard.sync", "ts": 0, "src": "desktop-win", "dst": "android-app",
+  "data": { "text": "貼上的內容" } }
+```
+
+#### `url.open` — 跨端開網址（desktop → android）
+
+```json
+{ "v": 1, "type": "url.open", "ts": 0, "src": "desktop-win", "dst": "android-app",
+  "data": { "url": "https://example.com" } }
+```
+
+Android 端只接受 `http(s)` 開頭的網址（防濫用）。
+
+#### `device.status` / `device.status.request` — 裝置狀態（android → desktop）
+
+Android 連線成功後自動回報一次；桌面端也可主動請求（`device.status.request`，data 為空物件）。
+
+```json
+{ "v": 1, "type": "device.status", "ts": 0, "src": "android-app", "dst": "desktop-win",
+  "data": { "device": "Pixel 8", "battery": 85, "charging": true } }
+```
+
+`battery`：0-100，無法讀取時 -1。桌面端以氣泡顯示「手機電量 85%（充電中）」。
+
 ## 3. 與既有專案的預留接口
 
 - **幻訊 PhantomCheck**：`bubble.notify` 可攜帶 `data.intent = "phantomcheck://notify"`，Android 端收到後以 Intent 跳轉。

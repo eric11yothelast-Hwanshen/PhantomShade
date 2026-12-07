@@ -5,6 +5,7 @@
 幻影是一隻住在你桌面與手機上的「靈體精靈」：
 
 - **Windows 桌面端**：以 Python + pywebview (WebView2) + Win32 API 打造的無邊框透明懸浮桌寵，內建本地 HTTP Server（`127.0.0.1:47825`）接收 AI Coding Agent（OpenCode / MCP / Hook 腳本）推送的工作狀態（`idle / thinking / coding / building / error / done`），並以氣泡即時顯示、支援高風險指令的氣泡審批按鈕。
+- **零門檻操作模型**：**單擊**寵物彈出快捷選單（設定 / 關於 / 歷史 / 勿擾 / 找手機 / 筆記 / 網址 / 隱藏），**雙擊**才是指令輸入；所有設定都有圖形介面開關（更新通道、勿擾、氣泡時長、寵物大小、剪貼簿同步、開機自啟），完全不用背指令、不用改設定檔。另有系統托盤選單、通知歷史（20 則）、單實例防雙開。
 - **離線語音喚醒**：sherpa-onnx 開放詞彙 Keyword Spotting；`keywords.txt` 免重訓自訂喚醒詞。喚醒詞命中後桌寵切換「待機 → 聆聽中 → 處理中」狀態，指令可來自語音、雙擊輸入框或 Android 端跨端轉發。
 - **Android 端**：Kotlin + Jetpack Compose 實作的全局懸浮精靈（自由拖拽、貼邊半透明化、雙擊喚出指令輸入框），並可透過 mDNS 自動發現 + WebSocket 連回 Windows 桌面端。
 - **雙端共用協議**：`shared-protocol/` 定義 JSON WebSocket 訊息（狀態同步、氣泡通知轉發、跨端語音指令轉發、寵物跨螢幕狀態切換）。
@@ -98,6 +99,12 @@ Hook 腳本用法（stdin JSON → 自動映射狀態）見 [`desktop-win/hooks/
 - Windows 端自動啟動 **WebSocket 服務端**（`0.0.0.0:47826`，訊息格式見 `shared-protocol/PROTOCOL.md`）與 **mDNS 廣播**（`_phantomshade._tcp.`）。
 - Android 端主控台點「掃描」即可 mDNS 自動發現電腦並自動連線，或手動輸入 IP + Port `47826`。
 - 連線後：桌面 Agent 狀態與氣泡通知即時同步到手機懸浮精靈；手機上的指令輸入框可跨端下指令到桌面端執行。
+- **跨端功能包**（幻訊 v5.0.0 同款，預設關閉剪貼簿同步其餘全開）：
+  - 找手機：對桌寵說「找手機」→ 手機響鈴 + 震動 + 通知（30 秒自動停）。
+  - 快速筆記：「筆記 …」→ 文字推到手機通知。
+  - 開網址：「打開網址 …」→ 手機瀏覽器開啟。
+  - 剪貼簿同步：「複製到手機 …」→ 寫入手機剪貼簿（需在設定面板或手機端開啟）。
+  - 裝置狀態：手機連上自動回報電量與充電狀態（桌寵氣泡顯示）。
 - **連不上時檢查**：
   1. 電腦端已啟動且彈出 Windows 防火牆時有點「允許存取」（首次啟動會氣泡提醒）；
   2. 手機與電腦在同一 Wi-Fi／區域網路；
@@ -109,7 +116,7 @@ Hook 腳本用法（stdin JSON → 自動映射狀態）見 [`desktop-win/hooks/
 沿用幻訊 PhantomCheck 的更新制度：
 
 - 雙端內建「檢查更新」：stable 通道只看正式 Release（`releases/latest`），beta 通道含測試版取 semver 最高者；無 token、離線或限流時靜默失敗。
-- Windows 端每次啟動自動背景檢查（`config.json` 的 `update.autoCheck` 可關閉），有新版本才氣泡通知；雙擊桌寵輸入「關於」可看版本與通道、「檢查更新」手動檢查、「下載頁」直達 Releases。
+- Windows 端每次啟動自動背景檢查（設定面板可關閉），有新版本才氣泡通知一次；**單擊桌寵 → 「關於」**可看版本與通道、該版更新內容捲動閱讀、一鍵「檢查更新」與「打開下載頁」；更新通道（穩定版/測試版）在設定面板切換。
 - **prerelease-first 發佈**：新版本先推 `prerelease/v*` 分支發測試版（Release 標記 Pre-release），實測通過後到該 Release 頁面取消 Pre-release 勾選即升格正式版（tag 不變，stable 通道使用者隨即看得到）。
 
 ### Android 端
@@ -120,15 +127,15 @@ gradle assembleDebug      # Debug APK
 gradle assembleRelease    # Release APK（以 debug key 簽署，便於安裝測試）
 ```
 
-安裝後：主畫面申請「懸浮在其他應用上層」權限 → 啟動懸浮精靈 → 拖拽、貼邊自動半透明、雙擊喚出指令輸入框。
+安裝後：首次啟動有 3 步新手教學（可略過）→ 主畫面申請「懸浮在其他應用上層」權限 → 啟動懸浮精靈 → 拖拽、貼邊自動半透明、雙擊喚出指令輸入框。其他：右上角切換深淺主題、設定卡可開「開機自動啟動懸浮精靈」與「接收電腦剪貼簿」、一鍵「回報電量」。本機資料不進雲端備份（`allowBackup=false`）。
 
 ## CI/CD
 
 `.github/workflows/build.yml`：
 
-- **build-windows**：`windows-latest` + Python 3.12 + PyInstaller → 單檔 `PhantomShade.exe`
+- **build-windows**：`windows-latest` + Python 3.12 + PyInstaller → 單檔 `PhantomShade.exe`（建置前先跑 34 項純邏輯測試 `desktop-win/tests/test_logic.py`）
 - **build-android**：`ubuntu-latest` + JDK 17 + Gradle → `app-debug.apk` / `app-release.apk`
-- 推送 `v*` tag、`release/<tag>` 分支（正式版）或 `prerelease/<tag>` 分支（測試版）時自動建立 GitHub Release 並附上雙端成品
+- 推送 `v*` tag、`release/<tag>` 分支（正式版）或 `prerelease/<tag>` 分支（測試版）時自動建立 GitHub Release 並附上雙端成品；每個成品附 `.sha256` 完整性檔，Release 說明取自 `CHANGELOG.md` 對應版本段落。
 
 ## 技術參考
 

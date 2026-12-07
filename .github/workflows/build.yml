@@ -26,6 +26,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller -r desktop-win/requirements.txt
 
+      - name: Run logic tests
+        run: python desktop-win/tests/test_logic.py
+
       - name: Build single-file exe
         run: pyinstaller desktop-win/build.spec --workpath build/pyi --distpath dist --clean -y
 
@@ -87,6 +90,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout (CHANGELOG)
+        uses: actions/checkout@v4
+
       - name: Resolve tag name
         id: tag
         shell: bash
@@ -130,12 +136,38 @@ jobs:
         with:
           path: artifacts
 
+      - name: Extract release notes from CHANGELOG
+        shell: bash
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          awk -v tag="## ${TAG}" '
+            $0 ~ /^## / && seen { exit }
+            $0 ~ /^## / && index($0, tag) == 1 { seen = 1; next }
+            seen { print }
+          ' CHANGELOG.md > release_body.md
+          if [ ! -s release_body.md ]; then
+            echo "幻影 PhantomShade ${TAG}" > release_body.md
+          fi
+          echo "---- release notes ----"
+          cat release_body.md
+
+      - name: Compute .sha256 checksums
+        shell: bash
+        run: |
+          cd artifacts
+          find . -type f \( -name "*.exe" -o -name "*.apk" \) | while read -r f; do
+            sha256sum "$f" > "$f.sha256"
+            cat "$f.sha256"
+          done
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           prerelease: ${{ steps.tag.outputs.prerelease }}
-          generate_release_notes: true
+          body_path: release_body.md
+          generate_release_notes: false
           files: |
             artifacts/**/*.exe
             artifacts/**/*.apk
+            artifacts/**/*.sha256
