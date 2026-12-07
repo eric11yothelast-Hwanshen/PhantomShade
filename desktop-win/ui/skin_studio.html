@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pet Skin Studio — PhantomShade</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-alt: #273449;
+      --text: #f1f5f9;
+      --text-sec: #cbd5e1;
+      --muted: #94a3b8;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --success: #15803d;
+      --danger: #b91c1c;
+      --border: rgba(148, 163, 184, 0.25);
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 18px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 18px; font-weight: 700; }
+    header p { color: var(--muted); font-size: 12px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn.outline { background: transparent; border-color: var(--border); color: var(--text-sec); }
+    .btn.outline:hover { border-color: #60a5fa; color: #fff; }
+    .btn.danger { background: var(--danger); }
+    .btn.success { background: var(--success); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status-banner {
+      padding: 8px 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 12px;
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .status-banner.show { display: block; }
+    .status-banner.error { border-color: #f87171; color: #fecaca; }
+    .status-banner.ok { border-color: #34d399; color: #a7f3d0; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 720px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .card h2 {
+      font-size: 14px;
+      margin-bottom: 10px;
+      color: #93c5fd;
+    }
+    .skin-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 10px;
+    }
+    .skin-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .skin-card.active { border-color: #60a5fa; box-shadow: 0 0 0 1px #60a5fa; }
+    .skin-preview {
+      height: 76px;
+      border-radius: 8px;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 40px;
+      overflow: hidden;
+    }
+    .skin-preview img { max-width: 68px; max-height: 68px; object-fit: contain; }
+    .skin-name { font-weight: 700; font-size: 13px; color: var(--text); }
+    .skin-meta { font-size: 11px; color: var(--muted); }
+    .skin-btns { display: flex; gap: 6px; margin-top: auto; }
+    .skin-btns .btn { flex: 1; padding: 5px 8px; font-size: 11px; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.16);
+    }
+    .row:last-child { border-bottom: none; }
+    .row label { color: var(--text); font-size: 12px; }
+    .ctrl { display: flex; align-items: center; gap: 8px; }
+    input[type="range"] { width: 120px; accent-color: var(--accent); }
+    input[type="number"] {
+      width: 64px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 6px;
+    }
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .val { color: var(--muted); font-size: 11px; min-width: 38px; text-align: right; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>🎨 Pet Skin Studio</h1>
+      <p>Import custom skin packs (.zip or folder), fine-tune appearance, behaviors, Pomodoro &amp; sound packs.</p>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btn-import-zip">📦 Import .zip</button>
+      <button class="btn outline" id="btn-import-folder">📁 Import Folder</button>
+      <button class="btn outline" id="btn-refresh">🔄 Refresh</button>
+    </div>
+  </header>
+
+  <div id="banner" class="status-banner"></div>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <h2>Installed Skin Packs</h2>
+        <div id="skin-grid" class="skin-grid">
+          <div class="skin-meta">Loading skin packs...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🔊 Sound Pack</h2>
+        <div class="row">
+          <label for="sound-muted">Mute all pet sounds</label>
+          <input type="checkbox" id="sound-muted" />
+        </div>
+        <div class="row">
+          <label for="sound-vol">Volume</label>
+          <div class="ctrl">
+            <input type="range" id="sound-vol" min="0" max="100" step="5" value="70" />
+            <span class="val" id="sound-vol-val">70%</span>
+          </div>
+        </div>
+        <div class="row">
+          <label>Sync skin name to Android</label>
+          <input type="checkbox" id="sync-phone" checked />
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>✨ Appearance &amp; Click-through</h2>
+        <div class="row">
+          <label for="scale">Pet scale (50%–250%)</label>
+          <div class="ctrl">
+            <input type="range" id="scale" min="0.5" max="2.5" step="0.05" value="1" />
+            <span class="val" id="scale-val">100%</span>
+          </div>
+        </div>
+        <div class="row">
+          <label for="flip-h">Flip horizontal</label>
+          <input type="checkbox" id="flip-h" />
+        </div>
+        <div class="row">
+          <label for="idle-op">Idle opacity</label>
+          <div class="ctrl">
+            <input type="range" id="idle-op" min="20" max="100" step="5" value="100" />
+            <span class="val" id="idle-op-val">100%</span>
+          </div>
+        </div>
+        <div class="row">
+          <label for="hover-op">Hover opacity</label>
+          <div class="ctrl">
+            <input type="range" id="hover-op" min="20" max="100" step="5" value="100" />
+            <span class="val" id="hover-op-val">100%</span>
+          </div>
+        </div>
+        <div class="row">
+          <label for="glow-color">Glow color</label>
+          <div class="ctrl">
+            <input type="color" id="glow-color" value="#60a5fa" />
+            <button class="btn outline" id="btn-glow-auto" style="padding:3px 8px">Auto</button>
+          </div>
+        </div>
+        <div class="row">
+          <label for="click-through">Click-through mode</label>
+          <input type="checkbox" id="click-through" />
+        </div>
+        <div class="row">
+          <label for="ct-mod">Unlock modifier key</label>
+          <select id="ct-mod">
+            <option value="Alt">Alt</option>
+            <option value="Ctrl">Ctrl</option>
+            <option value="Shift">Shift</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🐾 Behaviors &amp; Physics</h2>
+        <div class="row">
+          <label for="walk-enabled">Autonomous taskbar patrol</label>
+          <input type="checkbox" id="walk-enabled" />
+        </div>
+        <div class="row">
+          <label for="sit-enabled">Sit on foreground window</label>
+          <input type="checkbox" id="sit-enabled" />
+        </div>
+        <div class="row">
+          <label for="drop-mode">After drag release</label>
+          <select id="drop-mode">
+            <option value="stay">Stay in place</option>
+            <option value="edge">Snap to nearest edge</option>
+            <option value="gravity">Gravity fall + bounce</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="sleep-min">Idle sleep (min, 0=off)</label>
+          <input type="number" id="sleep-min" min="0" max="120" value="10" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🍅 Pomodoro Companion</h2>
+        <div class="row">
+          <label for="pomo-enabled">Enable Pomodoro reminders</label>
+          <input type="checkbox" id="pomo-enabled" />
+        </div>
+        <div class="row">
+          <label for="focus-min">Focus minutes</label>
+          <input type="number" id="focus-min" min="1" max="180" value="25" />
+        </div>
+        <div class="row">
+          <label for="break-min">Break minutes</label>
+          <input type="number" id="break-min" min="1" max="60" value="5" />
+        </div>
+        <div class="row">
+          <span id="pomo-status" class="skin-meta">Status: idle</span>
+          <div class="ctrl">
+            <button class="btn success" id="pomo-start" style="padding:4px 8px">Start</button>
+            <button class="btn outline" id="pomo-skip" style="padding:4px 8px">Skip</button>
+            <button class="btn outline" id="pomo-reset" style="padding:4px 8px">Reset</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+    const api = () => (window.pywebview ? window.pywebview.api : null);
+    const banner = document.getElementById("banner");
+
+    function showBanner(msg, type) {
+      banner.textContent = msg;
+      banner.className = "status-banner show " + (type || "");
+    }
+
+    async function patchAppearance(patch) {
+      const a = api();
+      if (!a || typeof a.set_appearance !== "function") return;
+      try {
+        await a.set_appearance(JSON.stringify(patch));
+      } catch (e) {
+        showBanner("Failed to save setting: " + e, "error");
+      }
+    }
+
+    async function loadSkins() {
+      const grid = document.getElementById("skin-grid");
+      const a = api();
+      if (!a || typeof a.list_skins !== "function") {
+        grid.innerHTML = "<div class='skin-meta'>Skin engine bridge unavailable.</div>";
+        return;
+      }
+      try {
+        const list = JSON.parse(await a.list_skins()) || [];
+        if (!list.length) {
+          grid.innerHTML = "<div class='skin-meta'>No skin packs found.</div>";
+          return;
+        }
+        grid.innerHTML = "";
+        list.forEach(function (skin) {
+          const card = document.createElement("div");
+          card.className = "skin-card" + (skin.active ? " active" : "");
+
+          const preview = document.createElement("div");
+          preview.className = "skin-preview";
+          if (skin.previewUrl) {
+            const img = document.createElement("img");
+            img.src = skin.previewUrl;
+            img.alt = skin.name;
+            preview.appendChild(img);
+          } else {
+            preview.textContent = skin.preview || "👻";
+          }
+
+          const nameEl = document.createElement("div");
+          nameEl.className = "skin-name";
+          nameEl.textContent = skin.name + (skin.active ? " ✓" : "");
+
+          const metaEl = document.createElement("div");
+          metaEl.className = "skin-meta";
+          metaEl.textContent =
+            "by " + skin.author + " · v" + skin.version + " · " + skin.stateCount + " states" +
+            (skin.hasLive2d ? " · Live2D" : "");
+
+          const btns = document.createElement("div");
+          btns.className = "skin-btns";
+
+          const useBtn = document.createElement("button");
+          useBtn.className = "btn" + (skin.active ? " success" : "");
+          useBtn.textContent = skin.active ? "Active" : "Apply";
+          useBtn.disabled = !!skin.active;
+          useBtn.addEventListener("click", async function () {
+            await a.set_active_skin(skin.id);
+            showBanner("Switched to skin: " + skin.name, "ok");
+            await loadSkins();
+          });
+          btns.appendChild(useBtn);
+
+          if (!skin.builtin) {
+            const delBtn = document.createElement("button");
+            delBtn.className = "btn danger";
+            delBtn.textContent = "Delete";
+            delBtn.addEventListener("click", async function () {
+              const res = JSON.parse(await a.delete_skin(skin.id));
+              if (res.ok) {
+                showBanner("Deleted skin: " + skin.name, "ok");
+                await loadSkins();
+              } else {
+                showBanner(res.error || "Delete failed", "error");
+              }
+            });
+            btns.appendChild(delBtn);
+          }
+
+          card.appendChild(preview);
+          card.appendChild(nameEl);
+          card.appendChild(metaEl);
+          card.appendChild(btns);
+          grid.appendChild(card);
+        });
+      } catch (e) {
+        grid.innerHTML = "<div class='skin-meta'>Error loading skins: " + e + "</div>";
+      }
+    }
+
+    async function loadAppearance() {
+      const a = api();
+      if (!a || typeof a.get_appearance !== "function") return;
+      try {
+        const app = JSON.parse(await a.get_appearance());
+        document.getElementById("scale").value = app.scale;
+        document.getElementById("scale-val").textContent = Math.round(app.scale * 100) + "%";
+        document.getElementById("flip-h").checked = !!app.flipH;
+        document.getElementById("idle-op").value = Math.round(app.idleOpacity * 100);
+        document.getElementById("idle-op-val").textContent = Math.round(app.idleOpacity * 100) + "%";
+        document.getElementById("hover-op").value = Math.round(app.hoverOpacity * 100);
+        document.getElementById("hover-op-val").textContent = Math.round(app.hoverOpacity * 100) + "%";
+        if (app.glowColor) document.getElementById("glow-color").value = app.glowColor;
+        document.getElementById("click-through").checked = !!app.clickThrough;
+        document.getElementById("ct-mod").value = app.clickThroughModifier || "Alt";
+        document.getElementById("walk-enabled").checked = !!app.walkEnabled;
+        document.getElementById("sit-enabled").checked = !!app.sitEnabled;
+        document.getElementById("drop-mode").value = app.dropMode || "stay";
+        document.getElementById("sleep-min").value = app.idleSleepMin != null ? app.idleSleepMin : 10;
+        document.getElementById("pomo-enabled").checked = !!app.pomodoroEnabled;
+        document.getElementById("focus-min").value = app.focusMin || 25;
+        document.getElementById("break-min").value = app.breakMin || 5;
+        document.getElementById("sound-muted").checked = !!app.soundMuted;
+        document.getElementById("sound-vol").value = Math.round((app.soundVolume != null ? app.soundVolume : 0.7) * 100);
+        document.getElementById("sound-vol-val").textContent = document.getElementById("sound-vol").value + "%";
+        document.getElementById("sync-phone").checked = app.syncToPhone !== false;
+      } catch (e) { /* ignore */ }
+    }
+
+    async function refreshPomodoro() {
+      const a = api();
+      if (!a || typeof a.get_pomodoro_state !== "function") return;
+      try {
+        const st = JSON.parse(await a.get_pomodoro_state());
+        const mins = Math.floor((st.remainingSec || 0) / 60);
+        const secs = String((st.remainingSec || 0) % 60).padStart(2, "0");
+        document.getElementById("pomo-status").textContent =
+          "Status: " + st.phase + (st.phase !== "idle" ? " (" + mins + ":" + secs + ")" : "");
+      } catch (e) { /* ignore */ }
+    }
+
+    // Import handlers
+    document.getElementById("btn-import-zip").addEventListener("click", async function () {
+      const a = api();
+      if (!a || typeof a.import_skin_dialog !== "function") return;
+      const res = JSON.parse(await a.import_skin_dialog("zip"));
+      if (res.cancelled) return;
+      if (res.ok) {
+        showBanner("Imported skin pack: " + res.skin.name, "ok");
+        await loadSkins();
+      } else {
+        showBanner("Import failed: " + (res.error || "Unknown error"), "error");
+      }
+    });
+
+    document.getElementById("btn-import-folder").addEventListener("click", async function () {
+      const a = api();
+      if (!a || typeof a.import_skin_dialog !== "function") return;
+      const res = JSON.parse(await a.import_skin_dialog("folder"));
+      if (res.cancelled) return;
+      if (res.ok) {
+        showBanner("Imported skin pack: " + res.skin.name, "ok");
+        await loadSkins();
+      } else {
+        showBanner("Import failed: " + (res.error || "Unknown error"), "error");
+      }
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", function () {
+      loadSkins();
+      loadAppearance();
+      refreshPomodoro();
+    });
+
+    // Control bindings
+    document.getElementById("scale").addEventListener("input", function (e) {
+      const v = Number(e.target.value);
+      document.getElementById("scale-val").textContent = Math.round(v * 100) + "%";
+      patchAppearance({ scale: v });
+    });
+    document.getElementById("flip-h").addEventListener("change", function (e) {
+      patchAppearance({ flipH: e.target.checked });
+    });
+    document.getElementById("idle-op").addEventListener("input", function (e) {
+      document.getElementById("idle-op-val").textContent = e.target.value + "%";
+      patchAppearance({ idleOpacity: Number(e.target.value) / 100 });
+    });
+    document.getElementById("hover-op").addEventListener("input", function (e) {
+      document.getElementById("hover-op-val").textContent = e.target.value + "%";
+      patchAppearance({ hoverOpacity: Number(e.target.value) / 100 });
+    });
+    document.getElementById("glow-color").addEventListener("change", function (e) {
+      patchAppearance({ glowColor: e.target.value });
+    });
+    document.getElementById("btn-glow-auto").addEventListener("click", function () {
+      patchAppearance({ glowColor: "" });
+    });
+    document.getElementById("click-through").addEventListener("change", function (e) {
+      patchAppearance({ clickThrough: e.target.checked });
+    });
+    document.getElementById("ct-mod").addEventListener("change", function (e) {
+      patchAppearance({ clickThroughModifier: e.target.value });
+    });
+    document.getElementById("walk-enabled").addEventListener("change", function (e) {
+      patchAppearance({ walkEnabled: e.target.checked });
+    });
+    document.getElementById("sit-enabled").addEventListener("change", function (e) {
+      patchAppearance({ sitEnabled: e.target.checked });
+    });
+    document.getElementById("drop-mode").addEventListener("change", function (e) {
+      patchAppearance({ dropMode: e.target.value });
+    });
+    document.getElementById("sleep-min").addEventListener("change", function (e) {
+      patchAppearance({ idleSleepMin: parseInt(e.target.value, 10) || 0 });
+    });
+    document.getElementById("pomo-enabled").addEventListener("change", function (e) {
+      patchAppearance({ pomodoroEnabled: e.target.checked });
+    });
+    document.getElementById("focus-min").addEventListener("change", function (e) {
+      patchAppearance({ focusMin: parseInt(e.target.value, 10) || 25 });
+    });
+    document.getElementById("break-min").addEventListener("change", function (e) {
+      patchAppearance({ breakMin: parseInt(e.target.value, 10) || 5 });
+    });
+    document.getElementById("sound-muted").addEventListener("change", function (e) {
+      patchAppearance({ soundMuted: e.target.checked });
+    });
+    document.getElementById("sound-vol").addEventListener("input", function (e) {
+      document.getElementById("sound-vol-val").textContent = e.target.value + "%";
+      patchAppearance({ soundVolume: Number(e.target.value) / 100 });
+    });
+    document.getElementById("sync-phone").addEventListener("change", function (e) {
+      patchAppearance({ syncToPhone: e.target.checked });
+    });
+
+    ["start", "skip", "reset"].forEach(function (act) {
+      document.getElementById("pomo-" + act).addEventListener("click", async function () {
+        const a = api();
+        if (!a || typeof a.pomodoro_action !== "function") return;
+        await a.pomodoro_action(act);
+        await refreshPomodoro();
+        await loadAppearance();
+      });
+    });
+
+    window.addEventListener("pywebviewready", function () {
+      loadSkins();
+      loadAppearance();
+      refreshPomodoro();
+    });
+    setTimeout(function () {
+      loadSkins();
+      loadAppearance();
+      refreshPomodoro();
+    }, 250);
+  </script>
+</body>
+</html>

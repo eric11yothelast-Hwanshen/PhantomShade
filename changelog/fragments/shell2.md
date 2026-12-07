@@ -1,0 +1,12 @@
+### Shell 2 — 桌寵高度自訂引擎 / Pet Customization Engine (#14–#28, #66, #71, #79, #80, #82, #92)
+
+- **皮膚包引擎與外觀工坊 (#14, #15, #16, #17, #25)**：新增 `phantomshade/skin_engine.py`、`phantomshade/appearance.py`、`phantomshade/ext/pet_engine_ext.py` 與 `ui/skin_studio.html`，支援標準 `skin.json` 驗證與熱切換、`.zip`/資料夾一鍵匯入（驗證失敗不落地）、多格式圖像（PNG/WebP/SVG/GIF/APNG）與 `<canvas>` Sprite Sheet 分幀動畫、Live2D 介面佔位、11 狀態素材映射與 `idle` 回退，以及自訂音效包（獨立音量/靜音、缺檔靜默跳過）。
+  Added `skin_engine.py`, `appearance.py`, `ext/pet_engine_ext.py`, and `ui/skin_studio.html` for validated hot-swappable skin packs, safe `.zip`/folder import, multi-format image & `<canvas>` sprite sheet animation, Live2D hook placeholder, 11-state mapping with `idle` fallback, and custom sound packs.
+- **無段縮放、視覺微調與邊界避讓 (#18, #19, #20, #82)**：支援 50%–250% 無段縮放滑桿（並於 `pet_engine_ext` 夾限 `petScale` 至 `0.5–2.5`）、水平翻轉、待機/懸停透明度、外發光色、滑鼠穿透模式（`WS_EX_TRANSPARENT` 冪等切換 + `Alt`/`Ctrl`/`Shift` 暫時解鎖與徽章）、氣泡/選單貼邊智慧方向展開，以及動態 `Tools` 子選單（`api.list_ext_windows()`）。
+  Added continuous 50%–250% scale slider with `[0.5, 2.5]` clamping (#82), flipH, idle/hover opacity, glow color, click-through mode with modifier-key temporary unlock, smart screen-edge popup avoidance, and dynamic `Tools` submenu.
+- **自主行為、物理互動與專注陪伴 (#21, #22, #23, #24)**：新增 `phantomshade/pet_behavior.py` 實作工作列自主漫步（全螢幕/隱藏/滑鼠靠近 <80px 自動暫停）、前景視窗頂部停靠（最小化/全螢幕回落工作列）、拖曳釋放物理模式（停留/貼邊/重力落回與彈跳）、滑鼠撫摸彩蛋、久置打瞌睡（`GetLastInputInfo`）與尊重 DND 的番茄鐘提醒。
+  Added `pet_behavior.py` for autonomous taskbar patrol, foreground window sitting, stay/edge/gravity drop physics, petting easter-egg reactions, idle sleep monitoring, and DND-respecting Pomodoro reminders.
+- **Android 懸浮精靈升級與缺陷修復 (#26, #27, #28, #79, #80, #92)**：重構 `FloatingPetService.kt` 與 `PetScreen.kt`，支援相簿 PNG/GIF 頭像匯入至 `filesDir` 與圓形/圓角/原比例透明裁切（無圖回退 👽）、50%–200% 無段大小與貼邊半透明/露出比例即時套用（#92）、單擊展開環形快捷選單取代 Toast 轟炸（#79）、`START_STICKY` 服務自動恢復（#80），以及透過既有 `state.sync` 同步桌面狀態徽章與皮膚名稱（#28）。
+  Upgraded `FloatingPetService.kt` and `PetScreen.kt` with custom PNG/GIF avatars + shape clipping, live-applied scale/opacity/edge-peek settings (#92), single-tap radial quick menu replacing Toast spam (#79), `START_STICKY` recovery (#80), and synced desktop state badge / skin name (#28).
+- **測試與文件 (#66, #71)**：新增 `desktop-win/tests/test_shell2_skins.py`（涵蓋皮膚包驗證、匯入完整性、物理/行為純邏輯、`pet.js` Node 單元測試與 `pet.css` WCAG AA ≥ 4.5:1 對比度斷言）與 `docs/SKIN_PACK_GUIDE.md`。
+  Added `test_shell2_skins.py` (including skin integrity, Node-executed JS checks, and `pet.css` WCAG AA >= 4.5:1 contrast assertions) and `docs/SKIN_PACK_GUIDE.md`.

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shell 2: Floating Pet Customization (#26, #27, #28, #79, #92) -->
+    <string name="pet_scale_label">Pet size (%1$d%%)</string>
+    <string name="pet_scale_live_hint">Updates the floating pet immediately while running.</string>
+    <string name="pet_idle_alpha_label">Idle opacity (%1$d%%)</string>
+    <string name="pet_edge_peek_label">Edge peek visibility</string>
+    <string name="pet_edge_peek_40">40%%</string>
+    <string name="pet_edge_peek_60">60%%</string>
+    <string name="pet_edge_peek_80">80%%</string>
+
+    <string name="pet_avatar_section_title">Custom avatar &amp; GIF</string>
+    <string name="pet_avatar_pick_btn">Choose image / GIF</string>
+    <string name="pet_avatar_reset_btn">Reset to emoji</string>
+    <string name="pet_avatar_shape_label">Display frame</string>
+    <string name="pet_avatar_shape_circle">Circle</string>
+    <string name="pet_avatar_shape_rounded">Rounded</string>
+    <string name="pet_avatar_shape_original">Original</string>
+    <string name="pet_avatar_saved">Custom pet avatar applied</string>
+    <string name="pet_avatar_failed">Could not load selected image</string>
+    <string name="pet_avatar_reset_done">Restored default emoji avatar</string>
+
+    <string name="pet_tip_single_tap">Single-tap the pet to open the radial quick menu</string>
+    <string name="pet_sync_desktop_badge">PC: %1$s</string>
+    <string name="pet_sync_skin_badge">Skin: %1$s</string>
+
+    <!-- Radial quick menu items -->
+    <string name="pet_radial_voice">Voice</string>
+    <string name="pet_radial_input">Input</string>
+    <string name="pet_radial_find_pc">Link</string>
+    <string name="pet_radial_clipboard">Clip</string>
+    <string name="pet_radial_hide">Hide</string>
+</resources>

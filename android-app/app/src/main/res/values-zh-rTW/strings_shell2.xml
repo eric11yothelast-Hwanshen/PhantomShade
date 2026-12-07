@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shell 2: 懸浮精靈自訂 (#26, #27, #28, #79, #92) -->
+    <string name="pet_scale_label">精靈大小（%1$d%%）</string>
+    <string name="pet_scale_live_hint">調整後會立即套用到顯示中的懸浮精靈。</string>
+    <string name="pet_idle_alpha_label">貼邊半透明度（%1$d%%）</string>
+    <string name="pet_edge_peek_label">貼邊自動收合露出比例</string>
+    <string name="pet_edge_peek_40">40%%</string>
+    <string name="pet_edge_peek_60">60%%</string>
+    <string name="pet_edge_peek_80">80%%</string>
+
+    <string name="pet_avatar_section_title">自訂頭像與動圖</string>
+    <string name="pet_avatar_pick_btn">選擇圖片 / GIF</string>
+    <string name="pet_avatar_reset_btn">恢復預設 Emoji</string>
+    <string name="pet_avatar_shape_label">顯示裁切模式</string>
+    <string name="pet_avatar_shape_circle">圓形</string>
+    <string name="pet_avatar_shape_rounded">圓角</string>
+    <string name="pet_avatar_shape_original">原比例透明</string>
+    <string name="pet_avatar_saved">已套用自訂懸浮頭像</string>
+    <string name="pet_avatar_failed">無法讀取所選圖片</string>
+    <string name="pet_avatar_reset_done">已恢復預設 Emoji 頭像</string>
+
+    <string name="pet_tip_single_tap">單擊精靈展開環形快捷選單</string>
+    <string name="pet_sync_desktop_badge">電腦：%1$s</string>
+    <string name="pet_sync_skin_badge">皮膚：%1$s</string>
+
+    <!-- 環形快捷選單項目 -->
+    <string name="pet_radial_voice">語音</string>
+    <string name="pet_radial_input">輸入</string>
+    <string name="pet_radial_find_pc">找電腦</string>
+    <string name="pet_radial_clipboard">剪貼簿</string>
+    <string name="pet_radial_hide">暫時隱藏</string>
+</resources>

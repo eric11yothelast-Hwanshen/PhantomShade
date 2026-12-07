@@ -6,11 +6,16 @@
   <title>PhantomShade</title>
   <link rel="stylesheet" href="pet.css" />
 </head>
-<body data-state="idle" data-hidden="false">
+<body data-state="idle" data-hidden="false" data-clickthrough="false">
   <div id="stage">
-    <div id="pet" title="Single-click: menu · Double-click: command · Drag: move">
-      <span id="pet-sprite">👻</span>
+    <div id="pet" title="Single-click: menu · Double-click: command · Drag: move · Rub: pet">
+      <div id="pet-renderer" data-mode="emoji">
+        <span id="pet-emoji" class="pet-layer">👻</span>
+        <img id="pet-img" class="pet-layer hidden" alt="Pet skin" draggable="false" />
+        <canvas id="pet-canvas" class="pet-layer hidden" width="96" height="96"></canvas>
+      </div>
       <span id="badge"></span>
+      <span id="ct-badge" class="hidden" title="Click-through active (hold modifier key to interact)">CT</span>
     </div>
 
     <div id="bubble" class="hidden">
@@ -21,10 +26,12 @@
       </div>
     </div>
 
-    <!-- Quick menu shown on single-click (v0.2.0: beginner-friendly core) -->
+    <!-- Quick menu shown on single-click -->
     <div id="menu" class="hidden">
       <button class="menu-btn" data-act="command">⌨️ Command</button>
       <button class="menu-btn" data-act="settings">⚙️ Settings</button>
+      <button class="menu-btn" data-act="tools">🧰 Tools</button>
+      <button class="menu-btn" data-act="clickthrough">🖱️ Pass-thru</button>
       <button class="menu-btn" data-act="about">ℹ️ About &amp; Updates</button>
       <button class="menu-btn" data-act="history">📜 History</button>
       <button class="menu-btn" data-act="dnd">🔕 Do Not Disturb</button>
@@ -32,6 +39,15 @@
       <button class="menu-btn" data-act="hide">🙈 Hide</button>
       <button class="menu-btn" data-act="help">❓ Help</button>
       <button class="menu-btn danger" data-act="quit">✖ Quit</button>
+    </div>
+
+    <!-- Tools submenu (dynamically populated via api.list_ext_windows) -->
+    <div id="tools-menu" class="hidden">
+      <div class="submenu-header">
+        <span>🧰 Tools</span>
+        <button id="tools-back" class="submenu-back">← Back</button>
+      </div>
+      <div id="tools-list"></div>
     </div>
 
     <!-- Generic panel (settings / about / history) -->

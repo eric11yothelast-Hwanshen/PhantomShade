@@ -487,3 +487,158 @@ def is_position_visible(x: int, y: int, margin: int = 40) -> bool:
         return (vx - margin) <= x <= (vx + vw - margin) and (vy - margin) <= y <= (vy + vh - margin)
     except Exception:
         return True
+
+
+# ── Shell 2: click-through, modifier keys, cursor, work area, foreground window, idle (#19-#24) ──
+
+VK_SHIFT = 0x10
+VK_CONTROL = 0x11
+VK_MENU = 0x12  # Alt
+SPI_GETWORKAREA = 0x0030
+
+
+class POINT(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_long),
+        ("y", ctypes.c_long),
+    ]
+
+
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint),
+        ("dwTime", ctypes.c_uint),
+    ]
+
+
+def compute_exstyle_click_through(exstyle: int, enabled: bool) -> int:
+    """Idempotently set or clear WS_EX_TRANSPARENT without disturbing other flags (#19)."""
+    if enabled:
+        return exstyle | WS_EX_TRANSPARENT
+    return exstyle & ~WS_EX_TRANSPARENT
+
+
+def set_click_through(hwnd: int, enabled: bool) -> bool:
+    """Toggle WS_EX_TRANSPARENT idempotently, coexisting with apply_pet_transparency (#19)."""
+    if not IS_WINDOWS or not hwnd:
+        return False
+    try:
+        ex = _user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_EXSTYLE)
+        new_ex = compute_exstyle_click_through(ex, bool(enabled))
+        if new_ex != ex:
+            _user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_EXSTYLE, new_ex)
+            _user32.SetWindowPos(
+                wintypes.HWND(hwnd),
+                0,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            )
+        return True
+    except Exception:
+        log.exception("set_click_through failed")
+        return False
+
+
+def is_modifier_pressed(modifier: str = "Alt") -> bool:
+    """Check whether Alt / Ctrl / Shift is currently held via GetAsyncKeyState (#19)."""
+    if not IS_WINDOWS:
+        return False
+    vk = {
+        "Alt": VK_MENU,
+        "Ctrl": VK_CONTROL,
+        "Shift": VK_SHIFT,
+    }.get(modifier, VK_MENU)
+    try:
+        return bool(_user32.GetAsyncKeyState(vk) & 0x8000)
+    except Exception:
+        return False
+
+
+def get_cursor_pos() -> tuple[int, int] | None:
+    """Return current screen cursor (x, y), or None on non-Windows (#21)."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        pt = POINT()
+        if _user32.GetCursorPos(ctypes.byref(pt)):
+            return int(pt.x), int(pt.y)
+    except Exception:
+        log.debug("GetCursorPos failed", exc_info=True)
+    return None
+
+
+def get_work_area() -> tuple[int, int, int, int]:
+    """Return primary monitor work area (left, top, right, bottom) excluding taskbar (#21-#23)."""
+    if not IS_WINDOWS:
+        return (0, 0, 1920, 1040)
+    try:
+        rc = RECT()
+        if _user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rc), 0):
+            if rc.right > rc.left and rc.bottom > rc.top:
+                return int(rc.left), int(rc.top), int(rc.right), int(rc.bottom)
+    except Exception:
+        log.debug("SPI_GETWORKAREA failed", exc_info=True)
+    sw, sh = screen_size()
+    return (0, 0, sw, max(100, sh - 40))
+
+
+def get_foreground_window_rect(self_hwnd: int = 0) -> dict | None:
+    """Return foreground window geometry excluding self_hwnd (#22).
+
+    Returns None on non-Windows or when foreground is self/invalid.
+    Includes 'minimized' and 'fullscreen' booleans so SitBehavior can fall back cleanly.
+    """
+    if not IS_WINDOWS:
+        return None
+    try:
+        fg = int(_user32.GetForegroundWindow())
+        if not fg or (self_hwnd and fg == self_hwnd):
+            return None
+        minimized = bool(_user32.IsIconic(wintypes.HWND(fg)))
+        rc = RECT()
+        if not _user32.GetWindowRect(wintypes.HWND(fg), ctypes.byref(rc)):
+            return None
+        w = int(rc.right - rc.left)
+        h = int(rc.bottom - rc.top)
+        if w <= 0 or h <= 0:
+            return None
+        sw, sh = screen_size()
+        fullscreen = rc.left <= 0 and rc.top <= 0 and rc.right >= sw and rc.bottom >= sh
+        return {
+            "hwnd": fg,
+            "left": int(rc.left),
+            "top": int(rc.top),
+            "right": int(rc.right),
+            "bottom": int(rc.bottom),
+            "width": w,
+            "height": h,
+            "minimized": minimized,
+            "fullscreen": fullscreen,
+        }
+    except Exception:
+        log.debug("get_foreground_window_rect failed", exc_info=True)
+        return None
+
+
+def get_idle_seconds() -> float | None:
+    """Seconds since the last mouse/keyboard input via GetLastInputInfo (#24).
+
+    Returns None on non-Windows (never crashes).
+    """
+    if not IS_WINDOWS:
+        return None
+    try:
+        lii = LASTINPUTINFO()
+        lii.cbSize = ctypes.sizeof(LASTINPUTINFO)
+        if not _user32.GetLastInputInfo(ctypes.byref(lii)):
+            return None
+        now_ms = int(_kernel32.GetTickCount()) & 0xFFFFFFFF
+        elapsed_ms = (now_ms - (int(lii.dwTime) & 0xFFFFFFFF)) & 0xFFFFFFFF
+        return elapsed_ms / 1000.0
+    except Exception:
+        log.debug("GetLastInputInfo failed", exc_info=True)
+        return None
+

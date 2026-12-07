@@ -1,5 +1,8 @@
 package com.hwanshen.phantomshade.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,17 +33,27 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.overlay.PetOverlayPrefs
+import com.hwanshen.phantomshade.overlay.PetSyncBus
 import com.hwanshen.phantomshade.ui.AppStateHolder
 import com.hwanshen.phantomshade.ui.components.GlassCard
 import com.hwanshen.phantomshade.ui.components.GlassTier
@@ -48,9 +61,12 @@ import com.hwanshen.phantomshade.ui.components.SectionHeader
 import com.hwanshen.phantomshade.ui.components.SegmentedSelector
 import com.hwanshen.phantomshade.ui.components.StatusPill
 import com.hwanshen.phantomshade.ui.components.StatusTone
+import kotlin.math.roundToInt
 
 /**
- * Tab 1: Floating Pet control, overlay permission helper, size selector, and gesture tips.
+ * Tab 1: Floating Pet control, custom PNG/GIF avatar & frame mode (#26),
+ * continuous size/opacity/edge-peek controls (#27, #92), desktop state sync pill (#28),
+ * and quick gesture tips (#79).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -59,13 +75,64 @@ fun PetScreen(
     onRequestAudioPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val sizeScales = listOf(0.8f, 1.0f, 1.2f)
-    val sizeLabels = listOf(
-        stringResource(R.string.pet_size_small),
-        stringResource(R.string.pet_size_medium),
-        stringResource(R.string.pet_size_large),
+    val context = LocalContext.current
+
+    var scaleSlider by remember { mutableFloatStateOf(PetOverlayPrefs.getScale(context)) }
+    var idleAlphaSlider by remember { mutableFloatStateOf(PetOverlayPrefs.getIdleAlpha(context)) }
+    var edgePeekRatio by remember { mutableFloatStateOf(PetOverlayPrefs.getEdgePeekRatio(context)) }
+    var avatarShape by remember { mutableStateOf(PetOverlayPrefs.getAvatarShape(context)) }
+    var hasCustomAvatar by remember { mutableStateOf(PetOverlayPrefs.getAvatarPath(context) != null) }
+
+    var desktopState by remember { mutableStateOf(PetSyncBus.desktopState) }
+    var desktopSkin by remember { mutableStateOf(PetSyncBus.desktopSkinName) }
+
+    DisposableEffect(Unit) {
+        val listener: (String, String) -> Unit = { st, skin ->
+            desktopState = st
+            desktopSkin = skin
+        }
+        PetSyncBus.addStateListener(listener)
+        onDispose { PetSyncBus.removeStateListener(listener) }
+    }
+
+    val avatarSavedMsg = stringResource(R.string.pet_avatar_saved)
+    val avatarFailedMsg = stringResource(R.string.pet_avatar_failed)
+    val avatarResetMsg = stringResource(R.string.pet_avatar_reset_done)
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val saved = PetOverlayPrefs.copyUriToInternalAvatar(context, uri)
+            if (saved != null) {
+                hasCustomAvatar = true
+                Toast.makeText(context, avatarSavedMsg, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, avatarFailedMsg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val peekValues = listOf(0.4f, 0.6f, 0.8f)
+    val peekLabels = listOf(
+        stringResource(R.string.pet_edge_peek_40),
+        stringResource(R.string.pet_edge_peek_60),
+        stringResource(R.string.pet_edge_peek_80),
     )
-    val selectedSizeIndex = sizeScales.indexOfFirst { it == state.petScale }.let { if (it >= 0) it else 1 }
+    val selectedPeekIndex = peekValues.indexOfFirst { kotlin.math.abs(it - edgePeekRatio) < 0.05f }
+        .let { if (it >= 0) it else 2 }
+
+    val shapeValues = listOf(
+        PetOverlayPrefs.SHAPE_CIRCLE,
+        PetOverlayPrefs.SHAPE_ROUNDED,
+        PetOverlayPrefs.SHAPE_ORIGINAL,
+    )
+    val shapeLabels = listOf(
+        stringResource(R.string.pet_avatar_shape_circle),
+        stringResource(R.string.pet_avatar_shape_rounded),
+        stringResource(R.string.pet_avatar_shape_original),
+    )
+    val selectedShapeIndex = shapeValues.indexOf(avatarShape).let { if (it >= 0) it else 0 }
 
     Column(
         modifier = modifier
@@ -123,6 +190,18 @@ fun PetScreen(
                             ),
                             tone = if (state.overlayGranted) StatusTone.OK else StatusTone.ERROR,
                         )
+                        if (state.connected) {
+                            StatusPill(
+                                text = stringResource(R.string.pet_sync_desktop_badge, desktopState),
+                                tone = StatusTone.OK,
+                            )
+                        }
+                        if (desktopSkin.isNotBlank()) {
+                            StatusPill(
+                                text = stringResource(R.string.pet_sync_skin_badge, desktopSkin),
+                                tone = StatusTone.IDLE,
+                            )
+                        }
                     }
                 }
 
@@ -204,24 +283,118 @@ fun PetScreen(
             }
         }
 
-        // ── Appearance: Pet Size ────────────────────────────
+        // ── Custom Avatar & GIF (#26) ────────────────────────
         GlassCard {
-            SectionHeader(title = stringResource(R.string.pet_appearance_title))
-            SegmentedSelector(
-                options = sizeLabels,
-                selectedIndex = selectedSizeIndex,
-                onSelect = { idx -> state.updatePetScale(sizeScales[idx]) },
-            )
+            SectionHeader(title = stringResource(R.string.pet_avatar_section_title))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { imagePicker.launch(arrayOf("image/*")) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.pet_avatar_pick_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        PetOverlayPrefs.clearCustomAvatar(context)
+                        hasCustomAvatar = false
+                        Toast.makeText(context, avatarResetMsg, Toast.LENGTH_SHORT).show()
+                    },
+                    enabled = hasCustomAvatar,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.pet_avatar_reset_btn),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Text(
-                text = stringResource(R.string.pet_size_hint),
+                text = stringResource(R.string.pet_avatar_shape_label),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            )
+            SegmentedSelector(
+                options = shapeLabels,
+                selectedIndex = selectedShapeIndex,
+                onSelect = { idx ->
+                    val chosen = shapeValues[idx]
+                    avatarShape = chosen
+                    PetOverlayPrefs.setAvatarShape(context, chosen)
+                },
             )
         }
 
-        // ── Quick Gestures Card ─────────────────────────────
+        // ── Appearance: Continuous Scale, Idle Alpha & Edge Peek (#27, #92) ─
+        GlassCard {
+            SectionHeader(title = stringResource(R.string.pet_appearance_title))
+
+            Text(
+                text = stringResource(R.string.pet_scale_label, (scaleSlider * 100f).roundToInt()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Slider(
+                value = scaleSlider,
+                onValueChange = { v ->
+                    val snapped = (v * 20f).roundToInt() / 20f
+                    scaleSlider = snapped
+                    state.updatePetScale(snapped)
+                    PetOverlayPrefs.setScale(context, snapped)
+                },
+                valueRange = PetOverlayPrefs.SCALE_MIN..PetOverlayPrefs.SCALE_MAX,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(R.string.pet_scale_live_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text(
+                text = stringResource(R.string.pet_idle_alpha_label, (idleAlphaSlider * 100f).roundToInt()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Slider(
+                value = idleAlphaSlider,
+                onValueChange = { v ->
+                    val snapped = (v * 20f).roundToInt() / 20f
+                    idleAlphaSlider = snapped
+                    PetOverlayPrefs.setIdleAlpha(context, snapped)
+                },
+                valueRange = PetOverlayPrefs.ALPHA_MIN..PetOverlayPrefs.ALPHA_MAX,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Text(
+                text = stringResource(R.string.pet_edge_peek_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            SegmentedSelector(
+                options = peekLabels,
+                selectedIndex = selectedPeekIndex,
+                onSelect = { idx ->
+                    val chosen = peekValues[idx]
+                    edgePeekRatio = chosen
+                    PetOverlayPrefs.setEdgePeekRatio(context, chosen)
+                },
+            )
+        }
+
+        // ── Quick Gestures Card (#79) ───────────────────────
         GlassCard {
             SectionHeader(title = stringResource(R.string.pet_tips_title))
             PetGestureRow(
@@ -231,6 +404,10 @@ fun PetScreen(
             PetGestureRow(
                 icon = Icons.Rounded.Info,
                 text = stringResource(R.string.pet_tip_edge),
+            )
+            PetGestureRow(
+                icon = Icons.Rounded.Check,
+                text = stringResource(R.string.pet_tip_single_tap),
             )
             PetGestureRow(
                 icon = Icons.Rounded.Check,
