@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "phantomshade://message-v1.json",
+  "title": "PhantomShade envelope v1",
+  "type": "object",
+  "required": ["v", "type", "ts", "src"],
+  "properties": {
+    "v": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "description": "message uuid" },
+    "replyTo": { "type": "string", "description": "id of the message this replies to" },
+    "type": {
+      "type": "string",
+      "enum": [
+        "hello", "hello.ack",
+        "state.sync", "bubble.notify", "voice.command", "pet.state",
+        "approval.request", "approval.response",
+        "ping", "pong"
+      ]
+    },
+    "ts": { "type": "integer", "description": "unix epoch milliseconds" },
+    "src": { "type": "string", "enum": ["desktop-win", "android-app", "agent-hook", "mcp"] },
+    "dst": { "type": "string", "enum": ["desktop-win", "android-app", "broadcast"] },
+    "data": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "state.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "sessionId": { "type": "string" },
+              "state": { "type": "string", "enum": ["idle", "thinking", "coding", "building", "error", "done"] },
+              "toolPhase": { "type": "string", "enum": ["thinking", "start", "end", "finishing", "error"] },
+              "message": { "type": "string" },
+              "title": { "type": "string" },
+              "isBackground": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "bubble.notify" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "level": { "type": "string", "enum": ["info", "success", "warn", "error"] },
+              "ttlMs": { "type": "integer" },
+              "intent": { "type": "string", "description": "reserved: deep link such as phantomcheck://notify" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "voice.command" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "source": { "type": "string", "enum": ["kws", "asr", "manual"] },
+              "confidence": { "type": "number" },
+              "target": { "type": "string", "description": "reserved: phantomcontrol" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "approval.response" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["requestId", "decision"],
+            "properties": {
+              "requestId": { "type": "string" },
+              "decision": { "type": "string", "enum": ["allow", "deny", "ask"] }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

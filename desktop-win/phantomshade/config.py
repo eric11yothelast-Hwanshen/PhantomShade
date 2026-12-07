@@ -1,0 +1,77 @@
+"""組態讀寫：位置記憶、語音喚醒設定、HTTP token。"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import uuid
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+APP_DIR_NAME = "PhantomShade"
+
+
+def data_dir() -> Path:
+    """%LOCALAPPDATA%/PhantomShade（fallback: ~/.phantomshade）"""
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    d = Path(base) / APP_DIR_NAME
+    if not base or str(Path.home()) == base:
+        d = Path.home() / f".{APP_DIR_NAME.lower()}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+CONFIG_PATH = data_dir() / "config.json"
+
+DEFAULTS: dict = {
+    "x": 120,
+    "y": 120,
+    "petScale": 1.0,
+    # 語音喚醒（需 pip install sherpa-onnx sounddevice，模型見
+    # https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html）
+    "voice": {
+        "enabled": False,
+        "tokens": "",
+        "encoder": "",
+        "decoder": "",
+        "joiner": "",
+        "keywordsFile": "",
+        "keywordsThreshold": 0.25,
+        "keywordsScore": 1.0,
+        "numTrailingBlanks": 1,
+    },
+    # 若設定，/state、/say、/approval 需帶 X-Phantom-Token
+    "token": "",
+}
+
+
+def load_config() -> dict:
+    cfg = json.loads(json.dumps(DEFAULTS))  # deep copy
+    try:
+        if CONFIG_PATH.is_file():
+            stored = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            _deep_merge(cfg, stored)
+    except Exception:
+        log.exception("config load failed, using defaults")
+    if not cfg.get("token"):
+        cfg["token"] = uuid.uuid4().hex
+        save_config(cfg)
+    return cfg
+
+
+def save_config(cfg: dict) -> None:
+    try:
+        CONFIG_PATH.write_text(
+            json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except Exception:
+        log.exception("config save failed")
+
+
+def _deep_merge(base: dict, patch: dict) -> None:
+    for k, v in patch.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _deep_merge(base[k], v)
+        else:
+            base[k] = v
