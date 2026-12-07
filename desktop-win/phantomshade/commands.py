@@ -120,7 +120,10 @@ class CommandHandler:
 
         # 打開下載頁（GitHub Releases）
         if re.search(r"下載頁|下载页|打開下載|打开下载|releases?|下載程式|下载程序", low):
-            webbrowser.open(RELEASES_URL)
+            try:
+                webbrowser.open(RELEASES_URL)
+            except Exception:
+                log.exception("open releases page failed")
             return f"已開啟下載頁 📦（{RELEASES_URL}）"
 
         # ── 跨端功能包（幻訊 v5.0.0 同款：找手機/快速筆記/開網址/剪貼簿）──
@@ -195,18 +198,27 @@ class CommandHandler:
 
         if re.search(r"記事本|notepad", low):
             if sys.platform == "win32":
-                os.startfile("notepad")  # noqa: S606
+                try:
+                    os.startfile("notepad")  # noqa: S606
+                except Exception:
+                    log.exception("start notepad failed")
                 return "已開啟記事本 📝"
             return "此指令僅支援 Windows"
 
         if re.search(r"計算機|計算器|小算盤|calculator", low):
             if sys.platform == "win32":
-                os.startfile("calc")  # noqa: S606
+                try:
+                    os.startfile("calc")  # noqa: S606
+                except Exception:
+                    log.exception("start calc failed")
                 return "已開啟小算盤 🧮"
             return "此指令僅支援 Windows"
 
         if re.search(r"瀏覽器|浏览器|browser|上網|上网", low):
-            webbrowser.open("https://www.google.com")
+            try:
+                webbrowser.open("https://www.google.com")
+            except Exception:
+                log.exception("open browser failed")
             return "已開啟瀏覽器 🌐"
 
         # TODO: 喚醒後 ASR 離線轉文字（sherpa-onnx zipformer）→ 更完整意圖匹配

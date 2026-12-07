@@ -17,6 +17,18 @@ from phantomshade.version import APP_VERSION, RELEASES_URL, REPO_URL  # noqa: E4
 from phantomshade.commands import CommandHandler  # noqa: E402
 from phantomshade.state_server import StateServer  # noqa: E402
 
+import os  # noqa: E402
+import webbrowser  # noqa: E402
+import phantomshade.commands as commands_mod  # noqa: E402
+
+# 測試環境 stub：CI（Windows runner）沒有瀏覽器 / 桌面階層，
+# webbrowser.open 與 os.startfile 會真的執行並可能拋例外；
+# check_update 會打真實網路。全部換成 no-op，保持測試純邏輯。
+webbrowser.open = lambda *a, **k: True  # type: ignore[assignment]
+if hasattr(os, "startfile"):
+    os.startfile = lambda *a, **k: None  # type: ignore[assignment]
+commands_mod.check_update = lambda channel: None  # type: ignore[assignment]
+
 PASS = 0
 FAIL = 0
 
