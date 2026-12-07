@@ -119,22 +119,36 @@ jobs:
         with:
           script: |
             const tag = '${{ steps.tag.outputs.name }}';
-            const { data: branch } = await github.rest.repos.getBranch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              branch: 'main',
-            });
+            // v0.5.0: tag the commit that was actually pushed (context.sha), not
+            // whatever main points at. The two differ whenever the release branch
+            // is pushed before main is updated, and the tag would then point at a
+            // build that was never the one we just compiled.
+            const sha = context.sha;
             try {
               await github.rest.git.createRef({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 ref: `refs/tags/${tag}`,
-                sha: branch.commit.sha,
+                sha: sha,
               });
-              core.info(`Created tag ${tag} at main head ${branch.commit.sha.slice(0, 7)}`);
+              core.info(`Created tag ${tag} at ${sha.slice(0, 7)}`);
             } catch (e) {
               core.info(`Tag ${tag} exists or cannot be created: ${e.message}`);
             }
+
+      - name: Verify the version matches the tag
+        shell: bash
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          TAG="${TAG#v}"
+          APP_VER=$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' desktop-win/phantomshade/version.py)
+          ANDROID_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android-app/app/build.gradle | head -n1)
+          echo "tag=$TAG desktop=$APP_VER android=$ANDROID_VER"
+          if [ "$TAG" != "$APP_VER" ] || [ "$TAG" != "$ANDROID_VER" ]; then
+            echo "::error::Version mismatch (tag=$TAG desktop=$APP_VER android=$ANDROID_VER). Bump all five places first."
+            exit 1
+          fi
+          grep -q "## v${TAG}" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## v${TAG}' section"; exit 1; }
 
       - name: Download artifacts
         uses: actions/download-artifact@v4

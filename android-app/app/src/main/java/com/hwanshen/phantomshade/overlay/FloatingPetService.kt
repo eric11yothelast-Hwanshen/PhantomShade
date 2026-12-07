@@ -110,8 +110,11 @@ class FloatingPetService : Service() {
         // v0.4.0: persisted pet size (S/M/L from the console) + last position
         val prefs = getSharedPreferences("phantomshade", Context.MODE_PRIVATE)
         val petScale = prefs.getFloat("petScale", 1.0f)
-        val savedX = prefs.getInt("petX", 40)
-        val savedY = prefs.getInt("petY", 240)
+        val (screenW, screenH) = screenBounds()
+        // v0.5.0: a position saved on another orientation / resolution could put
+        // the pet completely off-screen; clamp it back into view.
+        val savedX = prefs.getInt("petX", 40).coerceIn(0, maxOf(0, screenW - 96))
+        val savedY = prefs.getInt("petY", 240).coerceIn(0, maxOf(0, screenH - 160))
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(6, 6, 6, 6)
@@ -156,8 +159,13 @@ class FloatingPetService : Service() {
                     val dy = event.rawY - downRawY
                     if (!dragging && dx * dx + dy * dy > 81) dragging = true
                     if (dragging) {
-                        params.x = startPx + dx.toInt()
-                        params.y = startPy + dy.toInt()
+                        // v0.5.0: clamp inside the screen so the pet cannot be
+                        // dragged into a corner where it becomes unreachable.
+                        val (sw, sh) = screenBounds()
+                        val maxX = maxOf(0, sw - container.width)
+                        val maxY = maxOf(0, sh - container.height)
+                        params.x = (startPx + dx.toInt()).coerceIn(0, maxX)
+                        params.y = (startPy + dy.toInt()).coerceIn(0, maxY)
                         windowManager.updateViewLayout(container, params)
                     }
                     true
@@ -174,6 +182,31 @@ class FloatingPetService : Service() {
         windowManager.addView(container, params)
     }
 
+    /** Current screen size in pixels (WindowMetrics on API 30+, displayMetrics before). */
+    private fun screenBounds(): Pair<Int, Int> {
+        return try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val wm = getSystemService(WindowManager::class.java)
+                val bounds = wm.maximumWindowMetrics.bounds
+                if (bounds.width() > 0 && bounds.height() > 0) {
+                    bounds.width() to bounds.height()
+                } else {
+                    fallbackScreenBounds()
+                }
+            } else {
+                fallbackScreenBounds()
+            }
+        } catch (t: Throwable) {
+            fallbackScreenBounds()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun fallbackScreenBounds(): Pair<Int, Int> {
+        val dm = resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
+    }
+
     private fun handleTap() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastTapAt < 320) {
@@ -186,8 +219,9 @@ class FloatingPetService : Service() {
 
     /** After release: snap to the nearer left/right edge, dim, and remember the position (v0.4.0). */
     private fun stickToEdge(view: LinearLayout, params: WindowManager.LayoutParams) {
-        val screenW = resources.displayMetrics.widthPixels
-        val target = if (params.x + view.width / 2 < screenW / 2) 0 else screenW - view.width
+        val (screenW, screenH) = screenBounds()
+        val target = if (params.x + view.width / 2 < screenW / 2) 0 else maxOf(0, screenW - view.width)
+        params.y = params.y.coerceIn(0, maxOf(0, screenH - view.height))
         val anim = ValueAnimator.ofInt(params.x, target)
         anim.addUpdateListener { animator ->
             params.x = animator.animatedValue as Int

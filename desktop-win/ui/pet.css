@@ -59,7 +59,7 @@ body[data-hidden="true"] { opacity: 0; pointer-events: none; }
   height: 12px;
   border-radius: 50%;
   background: #5eead4;
-  box-shadow: 0 0 8px currentColor;
+  box-shadow: 0 0 8px #5eead4;  /* v0.5.0: currentColor was inherited black */
 }
 
 /* state coloring */
@@ -93,8 +93,9 @@ body[data-state="processing"] #badge { background: #f472b6; }
   top: 8px;
   left: 8px;
   right: 8px;
-  max-height: 200px;          /* v0.4.0: long release notes scroll instead of overflowing */
+  max-height: min(200px, 58vh);   /* v0.4.0: long notes scroll; v0.5.0: also fits short windows */
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgba(17, 24, 39, 0.88);
   border: 1px solid rgba(148, 163, 184, 0.35);
   border-radius: 12px;
@@ -104,7 +105,9 @@ body[data-state="processing"] #badge { background: #f472b6; }
   line-height: 1.5;
   backdrop-filter: blur(6px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  word-break: break-all;
+  /* v0.5.0: break-all split English words mid-character ("downlo/ading");
+     anywhere only breaks when the word really does not fit. */
+  overflow-wrap: anywhere;
   z-index: 5;
 }
 #bubble::-webkit-scrollbar { width: 4px; }
@@ -140,7 +143,9 @@ body[data-state="processing"] #badge { background: #f472b6; }
   left: 8px;
   right: 8px;
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;   /* v0.4.0: 3x3 grid */
+  /* v0.5.0: auto-fit instead of a hard 3x3 so 125/150 % DPI (a narrower CSS
+     viewport) wraps to 2 columns instead of squashing 9 buttons into 50 px. */
+  grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
   gap: 6px;
   background: rgba(17, 24, 39, 0.92);
   border: 1px solid rgba(148, 163, 184, 0.35);
@@ -149,6 +154,8 @@ body[data-state="processing"] #badge { background: #f472b6; }
   backdrop-filter: blur(6px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   z-index: 10;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
 }
 #menu.hidden { display: none; }
 
@@ -162,7 +169,12 @@ body[data-state="processing"] #badge { background: #f472b6; }
   padding: 8px 2px;
   cursor: pointer;
   text-align: center;
-  line-height: 1.4;
+  line-height: 1.35;
+  min-height: 40px;      /* v0.5.0: equal-height grid cells, no ragged rows */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-wrap: anywhere;
 }
 .menu-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: #60a5fa; }
 .menu-btn.danger { color: #fca5a5; border-color: rgba(248, 113, 113, 0.4); }
@@ -221,10 +233,12 @@ body[data-state="processing"] #badge { background: #f472b6; }
 #panel-body {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
   font-size: 12px;
   color: #cbd5e1;
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 #panel-body::-webkit-scrollbar { width: 4px; }
 #panel-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 2px; }
@@ -236,9 +250,13 @@ body[data-state="processing"] #badge { background: #f472b6; }
   gap: 6px;
   padding: 6px 0;
   border-bottom: 1px dashed rgba(148, 163, 184, 0.15);
+  /* v0.5.0: a long label + control wraps to a second line instead of pushing
+     the control out of the 260 px panel at 125/150 % scaling. */
+  flex-wrap: wrap;
 }
-.set-label { flex: none; }
-.set-ctrl { display: flex; gap: 4px; }
+.set-label { flex: 1 1 auto; min-width: 0; }
+.set-ctrl { display: flex; gap: 4px; align-items: center; flex: 0 1 auto; flex-wrap: wrap; }
+.set-ctrl input[type="range"] { width: 100%; max-width: 96px; accent-color: #2563eb; }
 
 .chip {
   border: 1px solid rgba(148, 163, 184, 0.35);
@@ -372,3 +390,20 @@ body[data-state="processing"] #badge { background: #f472b6; }
   cursor: pointer;
 }
 #command-send:hover { background: #1d4ed8; }
+
+/* ── v0.5.0: narrow-viewport fallback (125 %/150 % scaling, small monitors) ── */
+@media (max-width: 230px) {
+  #bubble { font-size: 12px; padding: 8px 10px; border-radius: 10px; }
+  #menu { padding: 8px; gap: 5px; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); }
+  .menu-btn { font-size: 10px; min-height: 36px; padding: 6px 1px; }
+  #panel-body { font-size: 11.5px; padding: 8px; }
+  .set-label { font-size: 11.5px; }
+  .chip { padding: 3px 6px; font-size: 10.5px; }
+  .section-title { font-size: 11.5px; }
+  #commander { bottom: 104px; }
+  #command-input { padding: 6px 8px; font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #pet-sprite, body[data-state] #pet-sprite { animation: none !important; }
+}

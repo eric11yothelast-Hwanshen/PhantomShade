@@ -1,5 +1,82 @@
 # Changelog
 
+## v0.5.0 (2026-12-07)
+
+Review-and-harden round. The brief's "known weak spots" were audited end to end: the in-app updater could make the app vanish, the console's whole self-update card was invisible, the Android updater crashed on Android 14 and installed the *debug* build, and the settings file could be corrupted by concurrent writes. Everything below is a concrete fix plus a small set of convenience features. No policy was relaxed: prerelease-first releases, bilingual commands, token-less silent update checks, side-effect-free tests and the five-place version bump all still hold.
+
+### A. Critical correctness & stability
+
+1. **Self-update no longer kills the app**: the relaunched exe is started with `--updated` and `main.py` retries the single-instance mutex for ~20 s. Before, the fresh build hit the mutex still held by the dying process and exited immediately (symptom: "PhantomShade disappears after updating").
+2. **The single-instance mutex is released before relaunch** (`win32_utils.release_single_instance`), and a failed acquire no longer leaks a handle (which had made every later retry return "already running").
+3. **`CreateMutexW`/`CloseHandle` now declare `HANDLE` restype/argtypes**: the previous ctypes defaults truncated 64-bit handles, so the mutex could never be closed reliably.
+4. **Update swap rolls back**: if the staged file cannot be moved into place after the running exe was renamed, the original is renamed back instead of leaving the installation with no exe at all.
+5. **`apply_update` refuses to run in a source checkout** (it would have renamed `main.py`) and refuses a zero-byte staged file.
+6. **Staged file cannot escape the update directory**: version tags are sanitised (`sanitize_tag`) before being used in a filename.
+7. **Cancel during checksum verification is handled**: a cancelled verify no longer reports "checksum verification failed" and no longer leaves a half-staged build.
+8. **Config writes are atomic and serialised** (`config.save_config`: temp file + `os.replace` under an `RLock`). Concurrent saves from the JS bridge, HTTP server, WS thread, tray and updater used to truncate `config.json`, silently resetting position/token/settings on the next launch.
+9. **`evaluate_js` calls are serialised** (per-server lock): concurrent pushes from the HTTP, WS, tray and update threads can no longer interleave two partial scripts inside WebView2.
+10. **Multi-monitor position guard**: `is_position_visible`, `clamp_peek` and `center_position` now use the whole virtual desktop (`SM_*VIRTUALSCREEN`) instead of the primary monitor, so a pet on a second monitor (negative x) is no longer teleported to the primary centre at every launch.
+11. **Console self-update card is visible again**: `.hidden` is `display:none !important`, so `el.style.display = ""` never restored the progress bar, Cancel button or Restart row. Everything now toggles the class (the entire v0.4.0 console update UI was invisible).
+12. **Download button can no longer freeze the window**: `api.download_update` performs the GitHub check on a worker thread and returns `started`/`checking` immediately.
+13. **Android 14/15 crash fixed**: the DownloadManager completion receiver is registered through `ContextCompat.registerReceiver(..., RECEIVER_EXPORTED)`; the bare `registerReceiver` throws `SecurityException` on targetSdk 34+.
+14. **Android in-app update installs the release APK**: CI publishes `app-debug.apk` *and* `app-release.apk`, and the old picker kept the first (debug) one. A non-debug APK now always wins.
+15. **Android download cannot get stuck**: the real DownloadManager status is polled; a failed download shows the reason and re-enables the button instead of displaying "Downloading... -1%" forever.
+
+### B. Windows desktop: layout, DPI and performance
+
+16. **High-DPI auto-fit**: after the window is shown the real WebView viewport is measured (`window.innerWidth/Height`) and the window is grown by the same ratio, so the CSS box is always 260×340. At 125 %/150 % scaling the viewport used to shrink to 208/173 px, which is why panels overflowed.
+17. **Fluid panel layout**: settings rows wrap instead of pushing the control out of the panel, labels can shrink, and the range slider is width-capped.
+18. **Menu grid is `auto-fit`** (min 62 px cells) with equal-height buttons: 9 buttons no longer squeeze into 3 columns at high DPI or wrap into ragged rows.
+19. **Narrow-viewport media query** (`max-width: 230px`) scales type, padding and the menu for small/high-DPI viewports.
+20. **Bubble text no longer breaks words mid-character**: `word-break: break-all` → `overflow-wrap: anywhere`; the bubble height is also clamped to the viewport (`min(200px, 58vh)`).
+21. **State badge glow fixed** (`currentColor` was inherited black).
+22. **Dragging is throttled to one animation frame**: pointer deltas are accumulated and flushed via `requestAnimationFrame` instead of one awaited pywebview round-trip per `pointermove` (dragging no longer lags behind the cursor).
+23. **Approval bubbles are pinned**: an agent `state` push or another bubble can no longer wipe the Allow/Deny buttons while the hook is still waiting. Ordinary bubbles are deferred and shown after the decision; the approval auto-expires after 45 s.
+24. **Console history keeps its scroll position**: the list re-renders only when the data actually changed (previously the 2 s poll scrolled back to the top while you were reading).
+25. **The bubble-duration slider is no longer reset mid-drag** by the 2 s status poll.
+26. **Console update progress has a visible track** (the fill used to float on the card background).
+27. **Console gains `Ctrl+R` (refresh) and `Ctrl+K` (focus the command box)**.
+28. **Console layout collapses to one column under 760 px** and tightens padding, for small windows/high DPI.
+29. **`prefers-reduced-motion` support** for the pet animations.
+
+### C. Windows desktop: behaviour & settings
+
+30. **The console no longer opens on every boot**: `console.showOnStart` now defaults to `false` and the console opens automatically only on the first launch (`console.introShown`). There is a new "Open this console on start" toggle in the console and a matching toggle in the pet's Settings.
+31. **The firewall hint shows once** (`hints.firewallShown`) instead of on every launch; the pet's welcome hint likewise shows once per install (`hints.welcomeShown`).
+32. **"My IP" pairing helper**: `get_about` returns the LAN address and a ready-to-type pairing line; the pet Settings and the console show it with a one-tap **Copy**.
+33. **Copy diagnostics**: `get_diagnostics`/`copy_diagnostics` produce a local-only support bundle (version, frozen flag, Python/runtime, config+log paths, ports, LAN IP, DND, tray, autostart, update phase, history count) for bug reports. No telemetry, clipboard only.
+34. **DND now also silences the phone**: `bubble.notify` used to be forwarded even when the PC was muted; it is suppressed now (critical update notices still bypass).
+35. **Update-available bubbles bypass DND** everywhere (startup check, manual "check update", "update now"), per the policy that only critical notices may.
+36. **Duplicate consecutive bubbles are merged** (same text within 5 s updates the existing history entry instead of flushing the 20-slot history during an agent error loop).
+37. **`set_config` deep-merges** so a partial JSON patch cannot wipe nested defaults.
+38. **`state_server.stop()` closes the socket and joins the thread** (clean restart/shutdown).
+
+### D. Commands (additive; every historical phrase kept)
+
+39. **"unmute" is its own intent**: it used to match the `mute` pattern and toggle mute *on*.
+40. **New window intents**: "open console", "hide pet", "show pet" — voice can now do everything the quick menu can (`CommandHandler` callbacks wired in `main.py`).
+41. **New "my ip" / "pairing" intent** (also 我的 IP / 配對): replies with the LAN address + WS port so the phone can be linked without `ipconfig`.
+42. **New "cancel update" intent** (取消更新 / 停止更新).
+43. **"update now" and "check update" are pinned against shadowing** by tests: the generic `updates?` pattern can no longer swallow the self-update intent, and `download page` never triggers a model download.
+44. **Help text refreshed** to list the new commands and mention cross-monitor dragging.
+
+### E. Android
+
+45. **Release notes on the phone**: the About card shows the same scrollable release notes as the desktop when a newer version exists.
+46. **Cancel button for the APK download** (policy: every background download can be cancelled).
+47. **Compose state is written on the main thread** after the update check (was mutated from a `Thread {}`).
+48. **Floating pet cannot be lost off-screen**: drag and the saved position are clamped to the current screen (WindowMetrics on API 30+), including after a rotation or resolution change.
+49. **`getExternalFilesDir(null)` null-safe** and downloads use `setDestinationInExternalFilesDir` (a `file://` destination is rejected on some Android 10+ builds and needed a storage permission on older ones).
+50. **Quiet receiver unregistration** so a configuration change or shutdown cannot crash the activity.
+
+### F. Tests, CI and docs
+
+51. **Test suite grown from 59 to 116 checks**: multi-monitor guards, duplicate-bubble merge, DND/phone forwarding, updater cache, asset picking, self-update guards (non-frozen refusal, tag sanitising), atomic/concurrent config saves, legacy config migration, pairing text, hook event mapping, bilingual and shadowing intent tests.
+52. **Version-sync test**: `version.py`, `__init__.py`, `Version.kt`, `app/build.gradle` (versionName + numeric versionCode) and the matching CHANGELOG section must agree, enforced by the test suite instead of review discipline.
+53. **`netinfo.py`** extracts the LAN-IP helper from `mdns.py` so commands/API can use it without importing zeroconf.
+54. **ARCHITECTURE.md / README.md updated** for the new update flow, the console-on-start policy, the pairing helper and the diagnostics bundle.
+55. **versionCode 6 / versionName 0.5.0.**
+
 ## v0.4.0 (2026-12-07)
 
 Convenience + UX overhaul round (60 numbered changes). The headline: **in-app self-update on both platforms** - checking for an update no longer means opening a browser; the desktop downloads, verifies and swaps its own exe, and the Android app downloads the APK and overwrite-installs it. Plus a large desktop UX/layout pack, new hardware command intents, and Android reliability improvements.

@@ -27,18 +27,33 @@ object UpdateChecker {
         val apkUrl: String?,
     )
 
-    /** Pick the release APK asset URL (prefers the PhantomShade-*.apk name). */
+    /**
+     * Pick the release APK asset URL.
+     *
+     * v0.5.0: CI publishes both app-debug.apk and app-release.apk. The old
+     * implementation kept the *first* APK it saw, so the in-app updater
+     * installed the debug build. Now a non-debug APK always wins, and a name
+     * containing "phantomshade" is preferred over anything else.
+     */
     private fun pickApkUrl(release: JSONObject): String? {
         val assets = release.optJSONArray("assets") ?: return null
-        var apk: String? = null
+        var best: String? = null
+        var bestScore = -1
         for (i in 0 until assets.length()) {
             val a = assets.optJSONObject(i) ?: continue
             val name = a.optString("name", "").lowercase()
             val url = a.optString("browser_download_url", "")
             if (url.isEmpty() || !name.endsWith(".apk")) continue
-            if (apk == null || name.contains("phantomshade")) apk = url
+            var score = 0
+            if (name.contains("phantomshade")) score += 2
+            if (name.contains("release")) score += 4
+            if (name.contains("debug")) score -= 8  // debuggable build: never auto-install it
+            if (score > bestScore) {
+                bestScore = score
+                best = url
+            }
         }
-        return apk
+        return best
     }
 
     private val client = OkHttpClient.Builder()

@@ -1,12 +1,24 @@
-/* PhantomShade Console - full-screen control center logic (plain JS)
+/* PhantomShade Console - control center logic (plain JS)
  *
- * Polls get_about() / get_history() / get_update_state() every 2s and renders
- * every control. Closing this window only closes the console; the pet and tray
- * keep running. The Quit button closes every window (guaranteed exit).
+ * Polls get_about() / get_update_state() every 2 s and renders every control.
+ * Closing this window only closes the console; the pet and tray keep running.
+ * The Quit button closes every window (guaranteed exit).
  *
  * v0.4.0: manual Refresh, polling pauses while the window is hidden, history
  * full timestamps + level filter, command history (up/down), test bubble,
  * in-app self-update (progress / cancel / restart-to-update), update badge.
+ *
+ * v0.5.0 fixes:
+ * - The whole self-update card was invisible: `class="hidden"` is
+ *   `display:none !important`, so `el.style.display = ""` never brought the
+ *   progress bar / Cancel button / Restart row back. Everything now toggles the
+ *   class instead.
+ * - The history list re-rendered on every 2 s poll, which threw the scroll
+ *   position to the top; it now re-renders only when the data changed and keeps
+ *   the scroll offset.
+ * - The bubble-duration slider was overwritten by the poll while dragging.
+ * - New: pairing address + copy, copy diagnostics, console-on-start toggle,
+ *   Ctrl+R refresh, Ctrl+K command focus, command suggestions.
  */
 "use strict";
 
@@ -18,6 +30,13 @@ let histFilter = "all";
 let cmdHistory = [];
 let cmdHistoryIndex = -1;
 let updateState = { phase: "idle" };
+let lastHistoryKey = "";
+let ttlDragging = false;
+
+function show(el, visible) {
+  if (!el) return;
+  el.classList.toggle("hidden", !visible);
+}
 
 /* ── refresh ───────────────────────────────── */
 async function refresh() {
@@ -26,8 +45,8 @@ async function refresh() {
   try {
     about = JSON.parse(await a.get_about());
     renderStatus();
-    renderHistory();
-    try { updateState = JSON.parse(await a.get_update_state()); } catch (e) {}
+    await renderHistory();
+    try { updateState = JSON.parse(await a.get_update_state()); } catch (e) { /* keep previous */ }
     renderUpdateState();
   } catch (e) { /* pywebview bridge not ready yet */ }
 }
@@ -41,11 +60,15 @@ function renderStatus() {
   voice.textContent = "Voice: " + (about.voiceRunning ? "running" : "off");
   voice.className = "chip-status " + (about.voiceRunning ? "on" : "off");
   $("voice-status").textContent = about.voiceRunning ? "running ✅" : "not started";
+  $("voice-note").textContent = about.voiceRunning
+    ? "Wake word listening. Change the phrase in models/keywords.txt."
+    : "Needs the sherpa-onnx model (~38 MB). Download it with the button above.";
 
   const link = $("st-link");
   link.textContent = "Link: " + (about.wsEnabled ? "port " + about.wsPort : "disabled");
   link.className = "chip-status " + (about.wsEnabled ? "on" : "off");
   $("ws-port").textContent = about.wsEnabled ? about.wsPort : "disabled";
+  $("pair-ip").textContent = about.lanIp ? about.lanIp + ":" + about.wsPort : "-";
 
   const tray = $("st-tray");
   tray.textContent = "Tray: " + (about.hasTray ? "available" : "unavailable");
@@ -58,11 +81,15 @@ function renderStatus() {
   setOpt("dnd-on", about.dnd); setOpt("dnd-off", !about.dnd);
   setOpt("clip-on", about.clipboardSync); setOpt("clip-off", !about.clipboardSync);
   setOpt("as-on", about.autostart); setOpt("as-off", !about.autostart);
+  setOpt("cs-on", about.consoleOnStart); setOpt("cs-off", !about.consoleOnStart);
   setOpt("pet-s", about.petScale === 0.8); setOpt("pet-m", about.petScale === 1); setOpt("pet-l", about.petScale === 1.2);
   setOpt("hf-all", histFilter === "all"); setOpt("hf-success", histFilter === "success");
   setOpt("hf-warn", histFilter === "warn"); setOpt("hf-error", histFilter === "error");
-  $("ttl").value = about.bubbleTtl;
-  $("ttl-val").textContent = about.bubbleTtl + "s";
+  // v0.5.0: never fight the user's slider drag
+  if (!ttlDragging && document.activeElement !== $("ttl")) {
+    if ($("ttl").value !== String(about.bubbleTtl)) $("ttl").value = about.bubbleTtl;
+    $("ttl-val").textContent = about.bubbleTtl + "s";
+  }
 }
 
 /* ── v0.4.0: self-update card ──────────────── */
@@ -76,39 +103,39 @@ function renderUpdateState() {
   const applyRow = $("upd-apply-row");
   const dlBtn = $("upd-dl");
 
-  const showBadge = st.phase === "downloading" || st.phase === "ready";
-  badge.style.display = showBadge ? "" : "none";
+  const showBadge = st.phase === "downloading" || st.phase === "ready" || st.phase === "applying";
+  show(badge, showBadge);
   badge.textContent = st.phase === "ready" ? "🔔 Update ready!" : "🔔 Updating...";
 
-  if (st.phase === "downloading") {
-    prog.style.display = "";
+  if (st.phase === "downloading" || st.phase === "applying") {
+    show(prog, true);
     fill.style.width = (st.progress || 0) + "%";
     const mb = st.downloadedBytes ? (st.downloadedBytes / 1048576).toFixed(1) : "0";
     const total = st.totalBytes ? (st.totalBytes / 1048576).toFixed(1) : "?";
     label.textContent = "⬇ Downloading " + (st.version || "") + " ... " +
       (st.progress || 0) + "% (" + mb + " / " + total + " MB)";
-    cancelBtn.style.display = "";
+    show(cancelBtn, st.phase === "downloading");
     dlBtn.disabled = true;
-    applyRow.style.display = "none";
+    show(applyRow, false);
   } else if (st.phase === "ready") {
-    prog.style.display = "none";
-    cancelBtn.style.display = "none";
+    show(prog, false);
+    show(cancelBtn, false);
     dlBtn.disabled = true;
-    applyRow.style.display = "";
+    show(applyRow, true);
     $("upd-apply").textContent = "🔁 Restart to Update" + (st.version ? " (" + st.version + ")" : "");
   } else if (st.phase === "error") {
-    prog.style.display = "none";
-    cancelBtn.style.display = "none";
+    show(prog, false);
+    show(cancelBtn, false);
     dlBtn.disabled = false;
-    applyRow.style.display = "none";
+    show(applyRow, false);
     const box = $("upd-result");
     box.className = "result bad";
     box.textContent = "⚠ " + (st.error || "Update failed.");
   } else {
-    prog.style.display = "none";
-    cancelBtn.style.display = "none";
+    show(prog, false);
+    show(cancelBtn, false);
     dlBtn.disabled = false;
-    applyRow.style.display = "none";
+    show(applyRow, false);
   }
 }
 
@@ -126,6 +153,12 @@ async function renderHistory() {
   const filtered = histFilter === "all" ? items : items.filter(function (it) {
     return (it.level || "info") === histFilter;
   });
+  // v0.5.0: skip the DOM rebuild when nothing changed, and keep the scroll offset
+  // (the old version scrolled back to the top every 2 s while reading).
+  const key = histFilter + "|" + filtered.length + "|" + (filtered.length ? filtered[filtered.length - 1].ts + ":" + filtered[filtered.length - 1].text : "");
+  if (key === lastHistoryKey) return;
+  lastHistoryKey = key;
+  const scroll = box.scrollTop;
   if (!filtered.length) {
     box.innerHTML = "<div class='empty'>No notifications" + (histFilter === "all" ? " yet" : " at this level") + "</div>";
     return;
@@ -144,6 +177,7 @@ async function renderHistory() {
       "<span class='lv'>" + (it.level || "info") + "</span> " + text + "</div>";
   });
   box.innerHTML = html;
+  box.scrollTop = scroll;
 }
 
 /* ── helpers ───────────────────────────────── */
@@ -169,13 +203,15 @@ bind("pet-reset", function () { const a = api(); if (a) a.reset_position(); });
 bind("pet-s", function () { set("petScale", 0.8); });
 bind("pet-m", function () { set("petScale", 1.0); });
 bind("pet-l", function () { set("petScale", 1.2); });
+bind("cs-on", function () { set("consoleOnStart", true); });
+bind("cs-off", function () { set("consoleOnStart", false); });
 
 bind("dnd-on", function () { set("dnd", true); });
 bind("dnd-off", function () { set("dnd", false); });
-bind("hf-all", function () { histFilter = "all"; refresh(); });
-bind("hf-success", function () { histFilter = "success"; refresh(); });
-bind("hf-warn", function () { histFilter = "warn"; refresh(); });
-bind("hf-error", function () { histFilter = "error"; refresh(); });
+bind("hf-all", function () { histFilter = "all"; lastHistoryKey = ""; refresh(); });
+bind("hf-success", function () { histFilter = "success"; lastHistoryKey = ""; refresh(); });
+bind("hf-warn", function () { histFilter = "warn"; lastHistoryKey = ""; refresh(); });
+bind("hf-error", function () { histFilter = "error"; lastHistoryKey = ""; refresh(); });
 bind("hist-test", function () {  // v0.4.0: send a test bubble
   const a = api();
   if (a) a.run_command("test bubble");
@@ -184,6 +220,7 @@ bind("hist-clear", async function () {
   const a = api();
   if (!a) return;
   await a.clear_history();
+  lastHistoryKey = "";
   await refresh();
 });
 
@@ -199,11 +236,30 @@ bind("clip-off", function () { set("clipboardSync", false); });
 bind("as-on", function () { set("autostart", true); });
 bind("as-off", function () { set("autostart", false); });
 
+bind("pair-copy", async function () {
+  const a = api();
+  if (!a || !about) return;
+  const addr = (about.lanIp || "") + ":" + about.wsPort;
+  const ok = await a.copy_text(addr);
+  $("pair-note").textContent = ok
+    ? "📋 Copied " + addr + " — paste it into the Android app."
+    : "⚠ Could not copy; type " + addr + " manually.";
+});
+
+bind("diag-copy", async function () {
+  const a = api();
+  if (!a) return;
+  const ok = await a.copy_diagnostics();
+  $("diag-note").textContent = ok
+    ? "📋 Diagnostics copied to the clipboard (local only)."
+    : "⚠ Could not copy diagnostics.";
+});
+
 bind("voice-start", async function () {
   const a = api();
   if (!a) return;
   const r = await a.start_voice();
-  if (r && r !== "ok") alert("Voice wake could not start:\n" + r);
+  $("voice-note").textContent = (r && r !== "ok") ? ("⚠ " + r) : "Wake word listening.";
   await refresh();
 });
 bind("voice-stop", async function () {
@@ -215,14 +271,21 @@ bind("voice-dl", async function () {
   const a = api();
   if (!a) return;
   const r = await a.download_models("zh-en");
-  if (r === "busy") alert("A download is already running.");
+  $("voice-note").textContent = r === "busy"
+    ? "⚠ A model download is already running."
+    : "⬇ Downloading the wake model... you can keep using the app.";
 });
 
-$("ttl").addEventListener("input", function () {
-  $("ttl-val").textContent = $("ttl").value + "s";
+const ttlEl = $("ttl");
+ttlEl.addEventListener("pointerdown", function () { ttlDragging = true; });
+ttlEl.addEventListener("pointerup", function () { ttlDragging = false; });
+ttlEl.addEventListener("blur", function () { ttlDragging = false; });
+ttlEl.addEventListener("input", function () {
+  $("ttl-val").textContent = ttlEl.value + "s";
 });
-$("ttl").addEventListener("change", function () {
-  set("bubbleTtl", parseInt($("ttl").value, 10));
+ttlEl.addEventListener("change", function () {
+  ttlDragging = false;
+  set("bubbleTtl", parseInt(ttlEl.value, 10));
 });
 
 bind("upd-check", async function () {
@@ -232,7 +295,7 @@ bind("upd-check", async function () {
   box.className = "result";
   box.textContent = "Checking... ⏳";
   let r = null;
-  try { r = JSON.parse(await a.check_update_sync()); } catch (e) {}
+  try { r = JSON.parse(await a.check_update_sync()); } catch (e) { /* failed */ }
   if (!r || r.failed) {
     box.className = "result bad";
     box.textContent = "⚠ Update check failed (offline or GitHub rate limit), try again later.";
@@ -253,9 +316,10 @@ bind("upd-dl", async function () {  // v0.4.0: in-app download + install
   if (!a) return;
   const box = $("upd-result");
   const r = await a.download_update();
-  if (r === "started" || r === "downloading") {
+  if (r === "started" || r === "downloading" || r === "checking") {
     box.className = "result";
     box.textContent = "⬇ Downloading in the background... (progress above)";
+    refresh();
   } else if (r === "up-to-date") {
     box.className = "result ok";
     box.textContent = "✅ Already up to date.";
@@ -266,7 +330,6 @@ bind("upd-dl", async function () {  // v0.4.0: in-app download + install
     box.className = "result bad";
     box.textContent = "⚠ Update check failed, try again later.";
   }
-  refresh();
 });
 
 bind("upd-cancel", async function () {
@@ -319,6 +382,19 @@ bind("about-releases", function () {
   if (a) a.run_command("download page");
 });
 
+/* v0.5.0: keyboard shortcuts (Ctrl+R refresh, Ctrl+K command box) */
+document.addEventListener("keydown", function (e) {
+  const mod = e.ctrlKey || e.metaKey;
+  if (!mod) return;
+  const key = (e.key || "").toLowerCase();
+  if (key === "r") { e.preventDefault(); refresh(); }
+  else if (key === "k") {
+    e.preventDefault();
+    const input = $("cmd-input");
+    if (input) { input.focus(); input.select(); }
+  }
+});
+
 /* ── startup + polling ─────────────────────── */
 document.addEventListener("visibilitychange", function () {
   if (!document.hidden) refresh();  // v0.4.0: refresh right after un-hide
@@ -327,7 +403,7 @@ document.addEventListener("visibilitychange", function () {
 (async function init() {
   const a = api();
   if (a) {
-    try { cmdHistory = JSON.parse(await a.get_command_history()) || []; } catch (e) {}
+    try { cmdHistory = JSON.parse(await a.get_command_history()) || []; } catch (e) { /* none yet */ }
   }
   refresh();
   setInterval(refresh, 2000);

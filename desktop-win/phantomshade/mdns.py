@@ -12,6 +12,8 @@ import socket
 
 from zeroconf import ServiceInfo, Zeroconf
 
+from .netinfo import lan_ip
+
 log = logging.getLogger(__name__)
 
 MDNS_SERVICE = "_phantomshade._tcp.local."
@@ -26,18 +28,7 @@ class MdnsBroadcaster:
 
     @staticmethod
     def _lan_ip() -> str:
-        """Get the outbound LAN IP via the UDP connect trick (no packet is actually sent)."""
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            s.connect(("10.255.255.255", 1))
-            return str(s.getsockname()[0])
-        except Exception:
-            try:
-                return socket.gethostbyname(socket.gethostname())
-            except Exception:
-                return "127.0.0.1"
-        finally:
-            s.close()
+        return lan_ip()
 
     def start(self) -> str:
         ip = self._lan_ip()

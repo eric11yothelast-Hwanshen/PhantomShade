@@ -15,6 +15,7 @@
 package com.hwanshen.phantomshade
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -242,27 +244,64 @@ class MainActivity : ComponentActivity() {
         }
 
         // v0.4.0: system DownloadManager completion -> launch the installer
-        // (keyed on the live download id so it always observes the right one)
+        // v0.5.0: uses the safe unregister helper, verifies the real download
+        // status (a failed download no longer leaves "Downloading... -1%" on
+        // screen forever) and tolerates Android 14's receiver rules.
         val currentDownloadId = apkDownloadId
         DisposableEffect(currentDownloadId) {
             if (currentDownloadId < 0) return@DisposableEffect onDispose { }
-            val receiver = UpdateInstaller.registerDownloadComplete(context, currentDownloadId) {
-                apkDownloading = false
-                apkProgress = 100
-                if (UpdateInstaller.installDownloadedApk(context, currentDownloadId)) {
-                    updateResult = "📦 Update downloaded: the installer is open, tap Install (it overwrites the old version)"
-                } else {
-                    updateResult = "⚠ Allow \"Install unknown apps\" for PhantomShade first (opening settings...)"
-                    UpdateInstaller.requestInstallPermission(context)
+            var receiver: BroadcastReceiver? = null
+            try {
+                receiver = UpdateInstaller.registerDownloadComplete(context, currentDownloadId) {
+                    apkDownloading = false
+                    val prog = UpdateInstaller.progress(context, currentDownloadId)
+                    apkProgress = if (prog.percent >= 0) prog.percent else 100
+                    when (prog.status) {
+                        UpdateInstaller.Status.FAILED -> {
+                            updateResult = "⚠ Download failed (reason ${prog.reason}). Check the connection and tap Download again."
+                        }
+                        UpdateInstaller.Status.RUNNING, UpdateInstaller.Status.PAUSED -> {
+                            // completion broadcast arrived early; the poller keeps going
+                        }
+                        else -> {
+                            if (UpdateInstaller.installDownloadedApk(context, currentDownloadId)) {
+                                updateResult = "📦 Update downloaded: the installer is open, tap Install (it overwrites the old version)"
+                            } else {
+                                updateResult = "⚠ Allow \"Install unknown apps\" for PhantomShade first (opening settings...)"
+                                UpdateInstaller.requestInstallPermission(context)
+                            }
+                        }
+                    }
                 }
+            } catch (t: Throwable) {
+                updateResult = "⚠ Could not listen for the download: ${t.message ?: "-"}"
+                apkDownloading = false
             }
-            onDispose { context.unregisterReceiver(receiver) }
+            onDispose { UpdateInstaller.unregisterQuietly(context, receiver) }
         }
         // v0.4.0: poll APK download progress once a second while downloading
-        LaunchedEffect(apkDownloading) {
+        LaunchedEffect(apkDownloading, apkDownloadId) {
+            var unknownTries = 0
             while (apkDownloading) {
-                apkProgress = UpdateInstaller.downloadProgress(context, apkDownloadId)
-                if (apkProgress < 0) break
+                val prog = UpdateInstaller.progress(context, apkDownloadId)
+                if (prog.percent >= 0) apkProgress = prog.percent
+                when (prog.status) {
+                    UpdateInstaller.Status.RUNNING, UpdateInstaller.Status.PAUSED -> unknownTries = 0
+                    UpdateInstaller.Status.SUCCESSFUL -> { /* the receiver opens the installer */ }
+                    UpdateInstaller.Status.FAILED -> {
+                        apkDownloading = false
+                        updateResult = "⚠ Download failed (reason ${prog.reason}). Check the connection and tap Download again."
+                    }
+                    UpdateInstaller.Status.IDLE, UpdateInstaller.Status.UNKNOWN -> {
+                        // DownloadManager may need a moment to register the row.
+                        unknownTries++
+                        if (unknownTries > 15) {
+                            apkDownloading = false
+                            updateResult = "⚠ The download did not start. Check the connection and tap Download again."
+                        }
+                    }
+                }
+                if (!apkDownloading) break
                 kotlinx.coroutines.delay(1000)
             }
         }
@@ -541,13 +580,17 @@ class MainActivity : ComponentActivity() {
                         val channel = updateChannel
                         Thread {
                             val info = UpdateChecker.check(channel)
-                            updateInfo = info
-                            updateResult = when {
-                                info == null -> "⚠ Update check failed (offline or GitHub rate limit)"
-                                info.isNewer -> "🎉 New version ${info.latest} available"
-                                else -> "✅ Up to date (v${Version.APP_VERSION})"
+                            // v0.5.0: Compose state is written on the main thread
+                            // (the old code mutated it from a worker thread).
+                            mainHandler.post {
+                                updateInfo = info
+                                updateResult = when {
+                                    info == null -> "⚠ Update check failed (offline or GitHub rate limit)"
+                                    info.isNewer -> "🎉 New version ${info.latest} available"
+                                    else -> "✅ Up to date (v${Version.APP_VERSION})"
+                                }
+                                checkingUpdate = false
                             }
-                            checkingUpdate = false
                         }.start()
                     }) { Text(if (checkingUpdate) "Checking..." else "Check for Updates") }
                     OutlinedButton(onClick = {
@@ -558,17 +601,32 @@ class MainActivity : ComponentActivity() {
                 // increasing versionCode -> the system installer replaces the app)
                 val info = updateInfo
                 if (info != null && info.isNewer && info.apkUrl != null) {
-                    Button(enabled = !apkDownloading, onClick = {
-                        if (!UpdateInstaller.canInstall(context)) {
-                            updateResult = "⚠ Allow \"Install unknown apps\" for PhantomShade first (opening settings...)"
-                            UpdateInstaller.requestInstallPermission(context)
-                            return@Button
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !apkDownloading, onClick = {
+                            if (!UpdateInstaller.canInstall(context)) {
+                                updateResult = "⚠ Allow \"Install unknown apps\" for PhantomShade first (opening settings...)"
+                                UpdateInstaller.requestInstallPermission(context)
+                                return@Button
+                            }
+                            try {
+                                apkDownloadId = UpdateInstaller.downloadApk(context, info.apkUrl, info.latest)
+                                apkDownloading = true
+                                apkProgress = 0
+                                updateResult = "⬇ Downloading ${info.latest}... (progress below; installs over the current version)"
+                            } catch (t: Throwable) {
+                                updateResult = "⚠ Could not start the download: ${t.message ?: "-"}"
+                            }
+                        }) { Text(if (apkDownloading) "⬇ Downloading... $apkProgress%" else "⬇ Download & Install ${info.latest}") }
+                        if (apkDownloading) {
+                            OutlinedButton(onClick = {
+                                // v0.5.0: every background download must be cancellable
+                                UpdateInstaller.cancelDownload(context, apkDownloadId)
+                                apkDownloading = false
+                                apkProgress = -1
+                                updateResult = "🛑 Update download cancelled"
+                            }) { Text("Cancel") }
                         }
-                        apkDownloadId = UpdateInstaller.downloadApk(context, info.apkUrl, info.latest)
-                        apkDownloading = true
-                        apkProgress = 0
-                        updateResult = "⬇ Downloading ${info.latest}... (progress below; installs over the current version)"
-                    }) { Text(if (apkDownloading) "⬇ Downloading... $apkProgress%" else "⬇ Download & Install ${info.latest}") }
+                    }
                     if (apkDownloading) {
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { (apkProgress.coerceAtLeast(0)) / 100f },
@@ -577,6 +635,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 updateResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                // v0.5.0: the release notes the desktop shows are available here too
+                if (info != null && info.isNewer && info.notes.isNotBlank()) {
+                    Text("Release notes", style = MaterialTheme.typography.labelLarge)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(info.notes, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))

@@ -18,6 +18,16 @@ v0.4.0 (self-update + UX pack):
   clear_command_history, capped at 20) for up/down-arrow recall
 - set_setting adds autoDownload (background-download new versions)
 - cancel_model_download aborts the wake-model download
+
+v0.5.0:
+- download_update no longer blocks the pywebview bridge: the GitHub check runs
+  on a worker thread (the old version froze the window for up to 10 s).
+- get_about returns the LAN IP / pairing hint, the welcome flag, the console
+  auto-open setting and the log path.
+- get_diagnostics / copy_diagnostics: one-tap support bundle (version, ports,
+  paths, last update state) for bug reports - no telemetry, clipboard only.
+- set_setting adds consoleOnStart; mark_hint_shown remembers one-time bubbles.
+- set_config deep-merges so a partial patch cannot wipe nested defaults.
 """
 from __future__ import annotations
 
@@ -29,7 +39,8 @@ import time
 from typing import Any
 
 from . import self_update
-from .config import save_config
+from .config import log_path, save_config
+from .netinfo import lan_ip, pairing_text
 from .state_server import StateServer
 from .updater import check_update
 from .version import APP_VERSION, RELEASES_URL, REPO_URL
@@ -62,6 +73,7 @@ class PetApi:
         self.on_open_console = None  # callback injected by main.py
         self.on_quit = None  # callback injected by main.py (closes everything)
         self._download_thread: threading.Thread | None = None
+        self._update_thread: threading.Thread | None = None
         self._last_progress = 0.0
 
     def attach(self, window) -> None:
@@ -72,7 +84,11 @@ class PetApi:
         hwnd = hwnd_of(self.window)
         if not hwnd:
             return [0, 0]
-        x, y = move_window_by(hwnd, int(dx), int(dy))
+        try:
+            x, y = move_window_by(hwnd, int(dx), int(dy))
+        except Exception:
+            log.debug("drag_move failed", exc_info=True)
+            return [0, 0]
         return [x, y]
 
     def drag_end(self) -> None:
@@ -141,6 +157,8 @@ class PetApi:
                 voice_running = bool(self.voice.status().get("running"))
             except Exception:
                 pass
+        ws_port = int(self.cfg.get("ws", {}).get("port", 47826))
+        hints = self.cfg.get("hints", {}) or {}
         info = {
             "version": APP_VERSION,
             "repoUrl": REPO_URL,
@@ -156,7 +174,13 @@ class PetApi:
             "hasTray": self.has_tray,
             "voiceRunning": voice_running,
             "wsEnabled": bool(self.cfg.get("ws", {}).get("enabled", True)),
-            "wsPort": int(self.cfg.get("ws", {}).get("port", 47826)),
+            "wsPort": ws_port,
+            # v0.5.0
+            "lanIp": lan_ip(),
+            "pairing": pairing_text(lan_ip(), ws_port),
+            "welcome": not bool(hints.get("welcomeShown", False)),
+            "consoleOnStart": bool(self.cfg.get("console", {}).get("showOnStart", False)),
+            "selfUpdateSupported": self_update.can_self_update(),
         }
         return json.dumps(info, ensure_ascii=False)
 
@@ -174,7 +198,9 @@ class PetApi:
                 if result is None:
                     self.server.push_bubble("⚠ Update check failed (offline or GitHub rate limit)", "warn", 8000)
                 elif result["isNewer"]:
-                    self.server.push_bubble(f"🎉 New version {result['latest']} available!", "success", 15000)
+                    self.server.push_bubble(
+                        f"🎉 New version {result['latest']} available!", "success", 15000, bypass_dnd=True
+                    )
                 else:
                     self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)
 
@@ -182,7 +208,11 @@ class PetApi:
         return "checking"
 
     def check_update_sync(self) -> str:
-        """Synchronous update check for the console (returns the result JSON directly)."""
+        """Synchronous update check for the console (returns the result JSON directly).
+
+        The console shows a "Checking..." state before awaiting this call; the
+        updater itself times out after 8 s and caches results for 60 s.
+        """
         channel = self.cfg.get("update", {}).get("channel", "stable")
         result = check_update(channel)
         return json.dumps(result or {"failed": True}, ensure_ascii=False)
@@ -191,21 +221,44 @@ class PetApi:
     def download_update(self) -> str:
         """Start the background self-update download using the current channel.
 
-        Returns "started" | "downloading" | "no-asset" | "up-to-date" | "failed".
+        Returns "started" | "checking" | "downloading" | "no-asset" | "up-to-date" | "failed".
+
+        v0.5.0: the GitHub check runs on a worker thread. It used to run inline,
+        which froze the pet/console window for up to 10 s on a slow network.
         """
         channel = self.cfg.get("update", {}).get("channel", "stable")
         st = self_update.get_state()
-        if st["phase"] == "downloading":
+        if st["phase"] in ("downloading", "applying"):
             return "downloading"
-        result = check_update(channel)
-        if result is None:
-            return "failed"
-        if not result["isNewer"]:
-            return "up-to-date"
-        if not result.get("exeUrl"):
-            return "no-asset"
-        ok = self_update.download_update(result)
-        return "started" if ok else "failed"
+
+        def worker() -> None:
+            result = check_update(channel)
+            if result is None:
+                self.server.push_bubble(
+                    "⚠ Update check failed (offline or GitHub rate limit)", "warn", 8000
+                )
+                return
+            if not result.get("isNewer"):
+                self.server.push_bubble(f"✅ Up to date (v{APP_VERSION})", "success", 6000)
+                return
+            if not result.get("exeUrl"):
+                self.server.push_bubble(
+                    f"⚠ {result['latest']} has no in-app installer; use the downloads page",
+                    "warn", 10000,
+                )
+                return
+            self.server.push_bubble(
+                f"⬇ Downloading {result['latest']} in the background...", "info", 6000, bypass_dnd=True
+            )
+            self_update.download_update(result)
+
+        if self._update_thread and self._update_thread.is_alive():
+            return "checking"
+        self._update_thread = threading.Thread(
+            target=worker, daemon=True, name="phantom-self-update-api"
+        )
+        self._update_thread.start()
+        return "started"
 
     def get_update_state(self) -> str:
         """Self-update progress/state for the UI (polled)."""
@@ -239,6 +292,65 @@ class PetApi:
             log.exception("clear_history failed")
             return False
 
+    # ── diagnostics (v0.5.0: one-tap support bundle, local only) ──
+    def get_diagnostics(self) -> str:
+        """Plain-text support bundle: version, ports, paths, update state."""
+        from .win32_utils import is_autostart_enabled as _autostart
+
+        try:
+            from .netinfo import lan_ip as _lan_ip
+
+            ip = _lan_ip()
+        except Exception:
+            ip = "unknown"
+        try:
+            from .config import config_path as _config_path
+
+            cfg_path = str(_config_path())
+        except Exception:
+            cfg_path = "unknown"
+        upd = self_update.get_state()
+        lines = [
+            f"PhantomShade v{APP_VERSION}",
+            f"Frozen build: {bool(getattr(sys, 'frozen', False))}",
+            f"Python: {sys.version.split()[0]} on {sys.platform}",
+            f"Config: {cfg_path}",
+            f"Log: {log_path()}",
+            f"Update channel: {self.cfg.get('update', {}).get('channel', 'stable')}",
+            f"Update phase: {upd.get('phase')} {upd.get('version') or ''}".rstrip(),
+            f"Update error: {upd.get('error') or '-'}",
+            f"WS: {'on' if self.cfg.get('ws', {}).get('enabled', True) else 'off'} port {self.cfg.get('ws', {}).get('port', 47826)}",
+            f"LAN IP: {ip}",
+            f"mDNS: {'on' if self.cfg.get('mdns', {}).get('enabled', True) else 'off'}",
+            f"DND: {bool(self.cfg.get('dnd'))}",
+            f"Tray: {self.has_tray}",
+            f"Autostart: {_autostart()}",
+            f"Voice enabled: {bool(self.cfg.get('voice', {}).get('enabled', True))}",
+            f"Token set: {bool(self.cfg.get('token'))}",
+            f"History entries: {len(self.server.get_history(limit=20))}",
+        ]
+        return "\n".join(lines)
+
+    def copy_diagnostics(self) -> bool:
+        """Copy the diagnostics bundle to the clipboard (no telemetry, no upload)."""
+        try:
+            from .win32_utils import set_clipboard_text
+
+            return bool(set_clipboard_text(self.get_diagnostics()))
+        except Exception:
+            log.exception("copy_diagnostics failed")
+            return False
+
+    def copy_text(self, text: str) -> bool:
+        """Copy arbitrary UI text (pairing info, release notes) to the clipboard."""
+        try:
+            from .win32_utils import set_clipboard_text
+
+            return bool(set_clipboard_text(str(text or "")[:4000]))
+        except Exception:
+            log.exception("copy_text failed")
+            return False
+
     # ── settings panel single entry point ─────────────────────
     def set_setting(self, key: str, value) -> bool:
         """Change a setting: update cfg -> save -> apply immediately (True means the UI should refresh)."""
@@ -264,6 +376,8 @@ class PetApi:
                     return False
             elif key == "clipboardSync":
                 self.cfg["clipboardSync"] = bool(value)
+            elif key == "consoleOnStart":
+                self.cfg.setdefault("console", {})["showOnStart"] = bool(value)
             elif key == "autostart":
                 ok = set_autostart(
                     bool(value),
@@ -281,6 +395,19 @@ class PetApi:
             return True
         except Exception:
             log.exception("set_setting failed: %s", key)
+            return False
+
+    def mark_hint_shown(self, name: str) -> bool:
+        """Remember a one-time bubble (welcome / firewall) so it never nags again."""
+        key = str(name or "").strip()
+        if not key:
+            return False
+        try:
+            self.cfg.setdefault("hints", {})[key + "Shown"] = True
+            save_config(self.cfg)
+            return True
+        except Exception:
+            log.exception("mark_hint_shown failed")
             return False
 
     # ── window control ───────────────────────────────────────
@@ -417,11 +544,16 @@ class PetApi:
         return json.dumps(self.cfg, ensure_ascii=False)
 
     def set_config(self, cfg_json: str) -> bool:
+        """Deep-merge a partial config patch (a flat update would wipe nested keys)."""
         try:
             patch: dict[str, Any] = json.loads(cfg_json)
+            if not isinstance(patch, dict):
+                return False
         except Exception:
             return False
-        self.cfg.update(patch)
+        from .config import _deep_merge
+
+        _deep_merge(self.cfg, patch)
         save_config(self.cfg)
         return True
 

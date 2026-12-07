@@ -1,16 +1,24 @@
-// PhantomShade - in-app APK self-update (v0.4.0)
+// PhantomShade - in-app APK self-update (v0.4.0, hardened in v0.5.0)
 //
 // Mirrors the PhantomCheck Android updater:
-// 1. DownloadManager streams the release APK to
-//    getExternalFilesDir()/updates/ (no storage permission needed)
+// 1. DownloadManager streams the release APK to the app-specific external dir
+//    (no storage permission needed)
 // 2. A FileProvider content URI is handed to ACTION_VIEW (INSTALL_PACKAGES
 //    intent); the system installer then overwrites the existing app because
 //    the applicationId is identical and versionCode only increases.
 // 3. REQUEST_INSTALL_PACKAGES must be granted (Settings toggle) on Android 8+;
 //    canInstall() checks it, requestInstallPermission() opens the settings page.
 //
-// The download runs through the system DownloadManager, so it survives the app
-// process being killed; the completion callback fires via the returned ID.
+// v0.5.0 fixes:
+// - registerReceiver now goes through ContextCompat with RECEIVER_EXPORTED.
+//   Plain registerReceiver() throws SecurityException on Android 14+ (targetSdk
+//   34/35), which crashed the app right after "Download & Install".
+// - setDestinationInExternalFilesDir replaces setDestinationUri(file://...):
+//   DownloadManager rejects file:// destinations on some Android 10+ builds and
+//   the old path needed WRITE_EXTERNAL_STORAGE on older ones.
+// - The download can be cancelled (DownloadManager.remove) and its real status
+//   (running / successful / failed / paused) is reported, so the UI can stop
+//   showing "Downloading... -1%" forever when a download fails.
 package com.hwanshen.phantomshade.update
 
 import android.app.DownloadManager
@@ -21,10 +29,15 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 
 object UpdateInstaller {
+
+    enum class Status { IDLE, RUNNING, PAUSED, SUCCESSFUL, FAILED, UNKNOWN }
+
+    data class Progress(val status: Status, val percent: Int, val reason: Int)
 
     /** Whether the user has allowed "Install unknown apps" for this app (Android 8+). */
     fun canInstall(context: Context): Boolean {
@@ -38,12 +51,23 @@ object UpdateInstaller {
     /** Open the system "Install unknown apps" page for this app (Android 8+). */
     fun requestInstallPermission(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val intent = Intent(
-                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            )
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            try {
+                val intent = Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                )
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            } catch (t: Throwable) {
+                // Some OEM ROMs do not expose this screen; the installer will prompt instead.
+            }
+        }
+    }
+
+    fun updatesDir(context: Context): File? {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(base, "updates").apply {
+            if (!exists() && !mkdirs()) return null
         }
     }
 
@@ -52,55 +76,80 @@ object UpdateInstaller {
      * Returns the download ID (use it with any DownloadManager query for progress).
      */
     fun downloadApk(context: Context, url: String, versionTag: String): Long {
-        val dir = File(context.getExternalFilesDir(null), "updates").apply {
-            if (!exists()) mkdirs()
-        }
+        val dir = updatesDir(context) ?: context.cacheDir
         // Clean older staged APKs so the folder never grows
         dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "PhantomShade-$versionTag.apk")
+        val safeTag = versionTag.replace(Regex("[^0-9A-Za-z._-]"), "_")
+        val fileName = "PhantomShade-$safeTag.apk"
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle("PhantomShade $versionTag")
             .setDescription("Downloading update...")
-            .setDestinationUri(Uri.fromFile(file))
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
+            .setDestinationInExternalFilesDir(context, null, "updates/$fileName")
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         return dm.enqueue(request)
     }
 
-    /** Download progress in percent, or -1 when the download is not running. */
-    fun downloadProgress(context: Context, downloadId: Long): Int {
+    /** Real status + percent of a download (percent is -1 when unknown). */
+    fun progress(context: Context, downloadId: Long): Progress {
+        if (downloadId < 0) return Progress(Status.IDLE, -1, 0)
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val query = DownloadManager.Query().setFilterById(downloadId)
         dm.query(query).use { cursor ->
-            if (!cursor.moveToFirst()) return -1
+            if (!cursor.moveToFirst()) return Progress(Status.UNKNOWN, -1, 0)
             val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            if (status != DownloadManager.STATUS_RUNNING &&
-                status != DownloadManager.STATUS_PAUSED
-            ) return -1
+            val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
             val bytesSoFar =
                 cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
             val total =
                 cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            return if (total > 0) bytesSoFar * 100 / total else 0
+            val pct = if (total > 0) (bytesSoFar * 100 / total).coerceIn(0, 100) else -1
+            val mapped = when (status) {
+                DownloadManager.STATUS_RUNNING -> Status.RUNNING
+                DownloadManager.STATUS_PAUSED -> Status.PAUSED
+                DownloadManager.STATUS_SUCCESSFUL -> Status.SUCCESSFUL
+                DownloadManager.STATUS_FAILED -> Status.FAILED
+                else -> Status.UNKNOWN
+            }
+            return Progress(mapped, pct, reason)
+        }
+    }
+
+    /** Abort an in-flight download (best effort). */
+    fun cancelDownload(context: Context, downloadId: Long): Boolean {
+        if (downloadId < 0) return false
+        return try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.remove(downloadId) > 0
+        } catch (t: Throwable) {
+            false
         }
     }
 
     /** Launch the system installer for a finished download (ACTION_VIEW + FileProvider). */
     fun installDownloadedApk(context: Context, downloadId: Long): Boolean {
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val uri = dm.getUriForDownloadedFile(downloadId) ?: return false
+        val uri = try {
+            dm.getUriForDownloadedFile(downloadId)
+        } catch (t: Throwable) {
+            null
+        } ?: return false
         return installApkUri(context, uri)
     }
 
     /** Install an APK file directly (e.g. after our own download). */
     fun installApkFile(context: Context, file: File): Boolean {
         if (!file.isFile()) return false
-        val uri = FileProvider.getUriForFile(
-            context, "${context.packageName}.fileprovider", file
-        )
-        return installApkUri(context, uri)
+        return try {
+            val uri = FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", file
+            )
+            installApkUri(context, uri)
+        } catch (t: Throwable) {
+            false
+        }
     }
 
     private fun installApkUri(context: Context, uri: Uri): Boolean {
@@ -118,7 +167,10 @@ object UpdateInstaller {
         }
     }
 
-    /** Convenience: register a completion receiver; returns it for unregistering. */
+    /**
+     * Register a completion receiver; returns it for unregistering.
+     * Uses ContextCompat so Android 14+ (targetSdk 34/35) does not throw.
+     */
     fun registerDownloadComplete(context: Context, downloadId: Long, onReady: () -> Unit): BroadcastReceiver {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
@@ -127,11 +179,23 @@ object UpdateInstaller {
                 if (id == downloadId) onReady()
             }
         }
-        context.registerReceiver(
+        ContextCompat.registerReceiver(
+            context,
             receiver,
-            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+            IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            ContextCompat.RECEIVER_EXPORTED,  // the broadcast comes from the system
         )
         return receiver
+    }
+
+    /** Unregister without crashing when the activity is already gone. */
+    fun unregisterQuietly(context: Context, receiver: BroadcastReceiver?) {
+        if (receiver == null) return
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (t: Throwable) {
+            // already unregistered / process shutting down
+        }
     }
 
     /** Unused but kept for parity: package-installed listener hook point. */
