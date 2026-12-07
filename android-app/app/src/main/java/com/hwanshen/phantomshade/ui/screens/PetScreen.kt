@@ -210,7 +210,7 @@ fun PetScreen(
             SegmentedSelector(
                 options = sizeLabels,
                 selectedIndex = selectedSizeIndex,
-                onSelect = { idx -> state.setPetScale(sizeScales[idx]) },
+                onSelect = { idx -> state.updatePetScale(sizeScales[idx]) },
             )
             Text(
                 text = stringResource(R.string.pet_size_hint),

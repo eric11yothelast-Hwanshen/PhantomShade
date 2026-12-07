@@ -226,7 +226,7 @@ class AppStateHolder(
         serviceRunning = false
     }
 
-    fun setPetScale(scale: Float) {
+    fun updatePetScale(scale: Float) {
         petScale = scale
         prefs.edit().putFloat(KEY_PET_SCALE, scale).apply()
     }
