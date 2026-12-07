@@ -306,7 +306,6 @@ fun SettingsScreen(
                 )
             }
         }
-        VoiceModelsEntry(state) // [S3]
 
         // ── About ───────────────────────────────────────────
         GlassCard(verticalSpacing = 8.dp) {
