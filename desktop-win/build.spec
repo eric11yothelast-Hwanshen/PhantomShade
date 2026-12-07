@@ -45,6 +45,7 @@ a = Analysis(
         "sherpa_onnx",
         "sounddevice",
         "websockets",
+        "cryptography",
         "zeroconf",
         "pystray",
         "pystray._win32",
