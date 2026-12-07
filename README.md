@@ -96,8 +96,21 @@ Hook 腳本用法（stdin JSON → 自動映射狀態）見 [`desktop-win/hooks/
 ### 跨端連線（Windows ↔ Android）
 
 - Windows 端自動啟動 **WebSocket 服務端**（`0.0.0.0:47826`，訊息格式見 `shared-protocol/PROTOCOL.md`）與 **mDNS 廣播**（`_phantomshade._tcp.`）。
-- Android 端以 mDNS 自動發現，或手動輸入電腦 IP + Port `47826` 連線。
+- Android 端主控台點「掃描」即可 mDNS 自動發現電腦並自動連線，或手動輸入 IP + Port `47826`。
 - 連線後：桌面 Agent 狀態與氣泡通知即時同步到手機懸浮精靈；手機上的指令輸入框可跨端下指令到桌面端執行。
+- **連不上時檢查**：
+  1. 電腦端已啟動且彈出 Windows 防火牆時有點「允許存取」（首次啟動會氣泡提醒）；
+  2. 手機與電腦在同一 Wi-Fi／區域網路；
+  3. 手機端輸入的 IP 是電腦的區網 IP（`ipconfig` 查看IPv4 位址），Port `47826`。
+- 手機端已開放明文流量（`usesCleartextTraffic`）以允許區網 `ws://` 連線；僅限區域網路使用，不建議對外網開放埠。
+
+### 更新與版本制度
+
+沿用幻訊 PhantomCheck 的更新制度：
+
+- 雙端內建「檢查更新」：stable 通道只看正式 Release（`releases/latest`），beta 通道含測試版取 semver 最高者；無 token、離線或限流時靜默失敗。
+- Windows 端每次啟動自動背景檢查（`config.json` 的 `update.autoCheck` 可關閉），有新版本才氣泡通知；雙擊桌寵輸入「關於」可看版本與通道、「檢查更新」手動檢查、「下載頁」直達 Releases。
+- **prerelease-first 發佈**：新版本先推 `prerelease/v*` 分支發測試版（Release 標記 Pre-release），實測通過後到該 Release 頁面取消 Pre-release 勾選即升格正式版（tag 不變，stable 通道使用者隨即看得到）。
 
 ### Android 端
 
@@ -115,7 +128,7 @@ gradle assembleRelease    # Release APK（以 debug key 簽署，便於安裝測
 
 - **build-windows**：`windows-latest` + Python 3.12 + PyInstaller → 單檔 `PhantomShade.exe`
 - **build-android**：`ubuntu-latest` + JDK 17 + Gradle → `app-debug.apk` / `app-release.apk`
-- 推送 `v*` tag 時自動建立 GitHub Release 並附上雙端成品
+- 推送 `v*` tag、`release/<tag>` 分支（正式版）或 `prerelease/<tag>` 分支（測試版）時自動建立 GitHub Release 並附上雙端成品
 
 ## 技術參考
 
