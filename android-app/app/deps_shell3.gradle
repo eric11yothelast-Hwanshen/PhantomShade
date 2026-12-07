@@ -1,0 +1,55 @@
+// Shell 3 dependencies (#32 sherpa-onnx AAR + #64 JUnit unit tests).
+// Loaded by app/build.gradle's deps_*.gradle loop (provided by Shell 5).
+//
+// Note (#32): k2-fsa/sherpa-onnx does not publish com.k2-fsa:sherpa-onnx-android on Maven Central.
+// Official prebuilt AARs (containing libsherpa-onnx-jni.so for arm64-v8a / armeabi-v7a / x86_64 / x86)
+// are distributed via GitHub Releases:
+//   https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar
+//   SHA-256: 4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50
+//
+// CI note: cache android-app/app/libs/sherpa-onnx-2.0.3.aar in GitHub Actions to avoid
+// re-downloading the 50 MB AAR on every build.
+
+import java.security.MessageDigest
+
+def sherpaVersion = '2.0.3'
+def sherpaAarName = "sherpa-onnx-${sherpaVersion}.aar"
+def sherpaAarUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/${sherpaAarName}"
+def sherpaAarSha256 = '4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50'
+def sherpaLibsDir = new File(projectDir, 'libs')
+def sherpaAarFile = new File(sherpaLibsDir, sherpaAarName)
+
+tasks.register('downloadSherpaOnnxAar') {
+    description = "Download and verify official ${sherpaAarName} from k2-fsa/sherpa-onnx GitHub Releases"
+    outputs.file(sherpaAarFile)
+    onlyIf { !sherpaAarFile.exists() }
+    doLast {
+        sherpaLibsDir.mkdirs()
+        def tmpFile = new File(sherpaLibsDir, "${sherpaAarName}.part")
+        new URL(sherpaAarUrl).withInputStream { input ->
+            tmpFile.withOutputStream { output -> output << input }
+        }
+        def md = MessageDigest.getInstance('SHA-256')
+        tmpFile.withInputStream { input ->
+            byte[] buf = new byte[65536]
+            int read
+            while ((read = input.read(buf)) != -1) {
+                md.update(buf, 0, read)
+            }
+        }
+        def actual = md.digest().collect { String.format('%02x', it) }.join('')
+        if (!actual.equalsIgnoreCase(sherpaAarSha256)) {
+            tmpFile.delete()
+            throw new GradleException("SHA-256 mismatch for ${sherpaAarName}: got ${actual}, expected ${sherpaAarSha256}")
+        }
+        tmpFile.renameTo(sherpaAarFile)
+    }
+}
+
+dependencies {
+    if (sherpaAarFile.exists()) {
+        implementation files(sherpaAarFile)
+    }
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

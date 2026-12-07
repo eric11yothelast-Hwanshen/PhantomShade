@@ -1,6 +1,7 @@
 package com.hwanshen.phantomshade.ui
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -14,31 +15,150 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.core.content.ContextCompat
 import com.hwanshen.phantomshade.R
 import com.hwanshen.phantomshade.UpdateChecker
 import com.hwanshen.phantomshade.Version
 import com.hwanshen.phantomshade.link.LinkClient
 import com.hwanshen.phantomshade.link.MdnsDiscovery
+import com.hwanshen.phantomshade.link.SyncedMacro
 import com.hwanshen.phantomshade.overlay.CommandBus
 import com.hwanshen.phantomshade.overlay.FloatingPetService
+import com.hwanshen.phantomshade.tts.TtsSpeaker
 import com.hwanshen.phantomshade.ui.components.StatusTone
 import com.hwanshen.phantomshade.update.UpdateInstaller
+import com.hwanshen.phantomshade.voice.AsrMode
+import com.hwanshen.phantomshade.voice.DownloadCancelledException
+import com.hwanshen.phantomshade.voice.InstalledModelRecord
+import com.hwanshen.phantomshade.voice.ModelDownloader
+import com.hwanshen.phantomshade.voice.ModelSpec
 import com.hwanshen.phantomshade.voice.VoiceWakeManager
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Pure-JVM helpers for #38/#89/#90/#93 state invariants (covered by JUnit). */
+object AppStateLogic {
+    const val MAX_LINK_EVENTS = 200
+
+    /** Prepend an event and trim the tail so the list never exceeds [cap] (#89). */
+    fun prependCapped(list: MutableList<String>, event: String, cap: Int = MAX_LINK_EVENTS) {
+        list.add(0, event)
+        while (list.size > cap) {
+            list.removeAt(list.lastIndex)
+        }
+    }
+
+    /** Check whether [targetClassName] appears among running service class names (#38). */
+    fun isServiceRunning(runningServiceClassNames: Collection<String>, targetClassName: String): Boolean {
+        return runningServiceClassNames.any { it == targetClassName }
+    }
+}
+
+/**
+ * Process-wide singleton holding long-lived cross-device & voice runtime objects (#90, #93).
+ * Survives Activity configuration changes (screen rotation) and backgrounding so LinkClient
+ * is never recreated and CommandBus.handler remains active for FloatingPetService.
+ */
+internal class AppSessionRuntime private constructor(
+    val appContext: Context,
+) {
+    val mainHandler = Handler(Looper.getMainLooper())
+    val linkEvents: SnapshotStateList<String> = mutableStateListOf()
+    val syncedMacros: SnapshotStateList<SyncedMacro> = mutableStateListOf()
+    var connected by mutableStateOf(false)
+    var connecting by mutableStateOf(false)
+    val ttsSpeaker: TtsSpeaker = TtsSpeaker(appContext)
+    val modelDownloader: ModelDownloader = ModelDownloader(VoiceWakeManager.modelsDir(appContext))
+
+    val linkClient: LinkClient = LinkClient(
+        context = appContext,
+        onEvent = { e ->
+            runOnMain {
+                AppStateLogic.prependCapped(linkEvents, e)
+            }
+        },
+        onStateChange = { ok ->
+            runOnMain {
+                connected = ok
+                if (ok) connecting = false
+            }
+        },
+        onMacrosSync = { macros ->
+            runOnMain {
+                syncedMacros.clear()
+                syncedMacros.addAll(macros)
+            }
+        },
+    )
+
+    init {
+        registerAppScopedCommandBus()
+    }
+
+    fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
+    fun appendEvent(event: String) {
+        runOnMain {
+            AppStateLogic.prependCapped(linkEvents, event)
+        }
+    }
+
+    /** #93: CommandBus.handler stays bound at app-scope and is never nulled by Activity dispose(). */
+    fun registerAppScopedCommandBus() {
+        CommandBus.handler = { cmd ->
+            runOnMain {
+                if (linkClient.connected) {
+                    linkClient.sendVoiceCommand(cmd)
+                    AppStateLogic.prependCapped(
+                        linkEvents,
+                        appContext.getString(R.string.event_command_sent, cmd),
+                    )
+                } else {
+                    AppStateLogic.prependCapped(
+                        linkEvents,
+                        appContext.getString(R.string.event_command_not_connected, cmd),
+                    )
+                }
+            }
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var instance: AppSessionRuntime? = null
+
+        fun get(context: Context): AppSessionRuntime {
+            val appCtx = context.applicationContext
+            return instance ?: synchronized(this) {
+                instance ?: AppSessionRuntime(appCtx).also { instance = it }
+            }
+        }
+    }
+}
 
 /**
  * Shared UI state container hoisted above all three tabs.
- * Preserves all SharedPreferences keys/defaults and business logic unchanged.
+ * Delegates LinkClient, CommandBus, syncedMacros, and linkEvents to [AppSessionRuntime]
+ * so rotation does not tear down the WebSocket connection or floating pet command bus (#90, #93).
  */
 class AppStateHolder(
     private val context: Context,
 ) {
+    private val appContext: Context = context.applicationContext
+    private val session: AppSessionRuntime = AppSessionRuntime.get(appContext)
     private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val mainHandler = Handler(Looper.getMainLooper())
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val mainHandler: Handler = session.mainHandler
 
     // ── Onboarding ──────────────────────────────────────────
     var showOnboarding by mutableStateOf(!prefs.getBoolean(KEY_ONBOARDED, false))
@@ -46,32 +166,56 @@ class AppStateHolder(
     var onboardingStep by mutableIntStateOf(0)
         private set
 
-    // ── Floating Pet ────────────────────────────────────────
-    var overlayGranted by mutableStateOf(Settings.canDrawOverlays(context))
+    // ── Floating Pet (#38 / #78) ────────────────────────────
+    var overlayGranted by mutableStateOf(Settings.canDrawOverlays(appContext))
         private set
-    var serviceRunning by mutableStateOf(false)
+    var serviceRunning by mutableStateOf(queryFloatingPetRunning())
         private set
     var petScale by mutableFloatStateOf(prefs.getFloat(KEY_PET_SCALE, 1.0f))
         private set
 
-    // ── Offline Voice Wake ──────────────────────────────────
+    // ── Offline Voice Wake, ASR & TTS (#32, #33, #34) ───────
     val voiceNativeAvailable: Boolean
         get() = VoiceWakeManager.nativeAvailable
     var voiceRunning by mutableStateOf(false)
         private set
+    var asrMode by mutableStateOf(
+        if (prefs.getString(KEY_ASR_MODE, AsrMode.FORWARD_DESKTOP.name) == AsrMode.LOCAL.name) {
+            AsrMode.LOCAL
+        } else {
+            AsrMode.FORWARD_DESKTOP
+        },
+    )
+        private set
+    var ttsEnabled by mutableStateOf(prefs.getBoolean(KEY_TTS_ENABLED, false))
+        private set
+    var ttsDnd by mutableStateOf(prefs.getBoolean(KEY_TTS_DND, false))
+        private set
 
-    // ── Cross-Device Link ───────────────────────────────────
+    val installedModels = mutableStateMapOf<String, InstalledModelRecord>()
+    var downloadingModelId by mutableStateOf<String?>(null)
+        private set
+    var modelDownloadProgress by mutableIntStateOf(-1)
+        private set
+    var modelStatusMessage by mutableStateOf<String?>(null)
+        private set
+    private var modelCancelFlag: AtomicBoolean? = null
+
+    // ── Cross-Device Link (backed by app-scope session #90) ─
     var host by mutableStateOf(prefs.getString(KEY_HOST, "") ?: "")
     var port by mutableStateOf(prefs.getString(KEY_PORT, DEFAULT_PORT) ?: DEFAULT_PORT)
     var autoConnect by mutableStateOf(prefs.getBoolean(KEY_AUTO_CONNECT, true))
         private set
-    var connected by mutableStateOf(false)
-        private set
-    var connecting by mutableStateOf(false)
-        private set
+    val connected: Boolean
+        get() = session.connected
+    val connecting: Boolean
+        get() = session.connecting
     var scanning by mutableStateOf(false)
         private set
-    val linkEvents = mutableStateListOf<String>()
+    val linkEvents: SnapshotStateList<String>
+        get() = session.linkEvents
+    val syncedMacros: SnapshotStateList<SyncedMacro>
+        get() = session.syncedMacros
 
     // ── Settings ────────────────────────────────────────────
     var autostartEnabled by mutableStateOf(prefs.getBoolean(KEY_AUTOSTART, false))
@@ -97,54 +241,45 @@ class AppStateHolder(
     var apkProgress by mutableIntStateOf(-1)
         private set
 
-    private val linkClient: LinkClient = LinkClient(
-        context = context,
-        onEvent = { e -> runOnMain { linkEvents.add(0, e) } },
-        onStateChange = { ok ->
-            runOnMain {
-                connected = ok
-                if (ok) connecting = false
-            }
-        },
-    ).apply { clipboardSyncEnabled = clipboardSync }
+    internal val linkClient: LinkClient
+        get() = session.linkClient
+
+    init {
+        session.linkClient.clipboardSyncEnabled = clipboardSync
+        session.ttsSpeaker.enabled = ttsEnabled
+        session.ttsSpeaker.dnd = ttsDnd
+        refreshInstalledModels()
+    }
 
     private val mdnsScanTimeout = Runnable {
         if (scanning) {
             scanning = false
-            linkEvents.add(0, context.getString(R.string.event_mdns_timeout))
+            session.appendEvent(appContext.getString(R.string.event_mdns_timeout))
         }
     }
 
     private val mdns: MdnsDiscovery = MdnsDiscovery(
-        context = context,
+        context = appContext,
         onResolved = { h, p, name ->
-            runOnMain {
+            session.runOnMain {
                 mainHandler.removeCallbacks(mdnsScanTimeout)
                 host = h
                 port = p.toString()
                 scanning = false
                 prefs.edit().putString(KEY_HOST, h).putString(KEY_PORT, p.toString()).apply()
-                linkEvents.add(0, context.getString(R.string.event_mdns_found, name, h, p))
-                linkClient.connect("ws://$h:$p")
-                connecting = true
+                session.appendEvent(appContext.getString(R.string.event_mdns_found, name, h, p))
+                session.linkClient.connect("ws://$h:$p")
+                session.connecting = true
             }
         },
         onError = { e ->
-            runOnMain {
+            session.runOnMain {
                 mainHandler.removeCallbacks(mdnsScanTimeout)
                 scanning = false
-                linkEvents.add(0, context.getString(R.string.event_mdns_error, e))
+                session.appendEvent(appContext.getString(R.string.event_mdns_error, e))
             }
         },
     )
-
-    private fun runOnMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            block()
-        } else {
-            mainHandler.post(block)
-        }
-    }
 
     // ── Onboarding Actions ──────────────────────────────────
 
@@ -165,39 +300,52 @@ class AppStateHolder(
         showOnboarding = false
     }
 
-    // ── Lifecycle Hooks ─────────────────────────────────────
+    // ── Lifecycle Hooks (#90, #93) ──────────────────────────
 
     fun attachCommandBus() {
-        CommandBus.handler = { cmd ->
-            runOnMain {
-                if (linkClient.connected) {
-                    linkClient.sendVoiceCommand(cmd)
-                    linkEvents.add(0, context.getString(R.string.event_command_sent, cmd))
-                } else {
-                    linkEvents.add(0, context.getString(R.string.event_command_not_connected, cmd))
-                }
-            }
-        }
+        session.registerAppScopedCommandBus()
     }
 
     fun autoReconnectIfNeeded() {
-        if (autoConnect && host.isNotBlank()) {
-            linkClient.connect("ws://$host:$port")
-            connecting = true
+        if (autoConnect && host.isNotBlank() && !session.connected && !session.connecting) {
+            session.linkClient.connect("ws://$host:$port")
+            session.connecting = true
         }
     }
 
+    /**
+     * Called when Activity composition disposes (e.g. rotation or backgrounding).
+     * Stops only transient mDNS discovery UI state; LinkClient and CommandBus.handler
+     * intentionally stay alive in [AppSessionRuntime] (#90, #93).
+     */
     fun dispose() {
         mainHandler.removeCallbacks(mdnsScanTimeout)
         mdns.stop()
-        linkClient.close()
-        CommandBus.handler = null
     }
 
-    // ── Floating Pet Actions ────────────────────────────────
+    // ── Floating Pet Actions (#38 / #78) ────────────────────
+
+    @Suppress("DEPRECATION")
+    private fun queryFloatingPetRunning(): Boolean {
+        return try {
+            val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return false
+            val names = am.getRunningServices(Int.MAX_VALUE)
+                ?.mapNotNull { it.service?.className }
+                ?: emptyList()
+            AppStateLogic.isServiceRunning(names, FloatingPetService::class.java.name)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun refreshServiceRunning() {
+        serviceRunning = queryFloatingPetRunning()
+    }
 
     fun recheckOverlayPermission() {
-        overlayGranted = Settings.canDrawOverlays(context)
+        overlayGranted = Settings.canDrawOverlays(appContext)
+        refreshServiceRunning()
     }
 
     fun openOverlayPermissionSettings() {
@@ -211,19 +359,26 @@ class AppStateHolder(
 
     fun startFloatingPet(requestAudioPermission: () -> Unit) {
         if (ContextCompat.checkSelfPermission(
-                context,
+                appContext,
                 Manifest.permission.RECORD_AUDIO,
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             requestAudioPermission()
         }
-        context.startService(Intent(context, FloatingPetService::class.java))
-        serviceRunning = true
+        val intent = Intent(appContext, FloatingPetService::class.java)
+        try {
+            ContextCompat.startForegroundService(appContext, intent)
+        } catch (_: Throwable) {
+            appContext.startService(intent)
+        }
+        serviceRunning = queryFloatingPetRunning() || overlayGranted
+        mainHandler.postDelayed({ refreshServiceRunning() }, 350L)
     }
 
     fun stopFloatingPet() {
-        context.stopService(Intent(context, FloatingPetService::class.java))
+        appContext.stopService(Intent(appContext, FloatingPetService::class.java))
         serviceRunning = false
+        mainHandler.postDelayed({ refreshServiceRunning() }, 250L)
     }
 
     fun updatePetScale(scale: Float) {
@@ -231,21 +386,27 @@ class AppStateHolder(
         prefs.edit().putFloat(KEY_PET_SCALE, scale).apply()
     }
 
-    // ── Voice Wake Actions (logic preserved for future AAR) ─
+    // ── Voice Wake, ASR & TTS Actions (#32, #33, #34) ───────
 
     fun setVoiceWakeEnabled(enabled: Boolean) {
         if (enabled) {
             if (!VoiceWakeManager.nativeAvailable) return
             voiceRunning = VoiceWakeManager.start(
-                context,
+                context = appContext,
                 onKeyword = { kw ->
-                    runOnMain {
-                        linkEvents.add(0, context.getString(R.string.event_wake_detected, kw))
-                    }
+                    session.appendEvent(appContext.getString(R.string.event_wake_detected, kw))
                 },
                 onError = { e ->
-                    runOnMain { linkEvents.add(0, e) }
+                    session.appendEvent(e)
                 },
+                onAsrResult = { text, mode ->
+                    session.appendEvent(appContext.getString(R.string.s3_event_asr_recognized, mode.name, text))
+                    if (mode == AsrMode.FORWARD_DESKTOP && session.linkClient.connected) {
+                        session.linkClient.sendVoiceCommand(text, source = "asr")
+                    }
+                    session.ttsSpeaker.speak(text)
+                },
+                asrModeProvider = { asrMode },
             )
         } else {
             VoiceWakeManager.stop()
@@ -253,41 +414,131 @@ class AppStateHolder(
         }
     }
 
+    fun updateAsrMode(mode: AsrMode) {
+        asrMode = mode
+        prefs.edit().putString(KEY_ASR_MODE, mode.name).apply()
+    }
+
+    fun updateTtsEnabled(enabled: Boolean) {
+        ttsEnabled = enabled
+        session.ttsSpeaker.enabled = enabled
+        if (enabled) session.ttsSpeaker.ensureInitialized()
+        prefs.edit().putBoolean(KEY_TTS_ENABLED, enabled).apply()
+    }
+
+    fun updateTtsDnd(dnd: Boolean) {
+        ttsDnd = dnd
+        session.ttsSpeaker.dnd = dnd
+        prefs.edit().putBoolean(KEY_TTS_DND, dnd).apply()
+    }
+
+    fun refreshInstalledModels() {
+        installedModels.clear()
+        for (spec in ModelDownloader.CATALOG) {
+            val rec = session.modelDownloader.getInstalled(spec.id)
+            if (rec != null) {
+                installedModels[spec.id] = rec
+            }
+        }
+    }
+
+    fun downloadVoiceModel(spec: ModelSpec) {
+        if (downloadingModelId != null) return
+        val cancel = AtomicBoolean(false)
+        modelCancelFlag = cancel
+        downloadingModelId = spec.id
+        modelDownloadProgress = 0
+        modelStatusMessage = null
+        Thread({
+            try {
+                val rec = session.modelDownloader.download(
+                    spec = spec,
+                    cancelFlag = cancel,
+                    onProgress = { done, total ->
+                        val pct = if (total > 0L) ((done * 100L) / total).toInt().coerceIn(0, 100) else 0
+                        session.runOnMain { modelDownloadProgress = pct }
+                    },
+                )
+                session.runOnMain {
+                    installedModels[spec.id] = rec
+                    downloadingModelId = null
+                    modelDownloadProgress = -1
+                    modelStatusMessage = "${spec.displayName}: installed"
+                }
+            } catch (_: DownloadCancelledException) {
+                session.runOnMain {
+                    downloadingModelId = null
+                    modelDownloadProgress = -1
+                    modelStatusMessage = "Download cancelled"
+                }
+            } catch (t: Throwable) {
+                session.runOnMain {
+                    downloadingModelId = null
+                    modelDownloadProgress = -1
+                    modelStatusMessage = "Download failed: ${t.message ?: "error"}"
+                }
+            }
+        }, "phantom-model-dl-${spec.id}").start()
+    }
+
+    fun cancelVoiceModelDownload() {
+        modelCancelFlag?.set(true)
+    }
+
+    fun deleteVoiceModel(id: String) {
+        session.modelDownloader.deleteModel(id)
+        installedModels.remove(id)
+    }
+
+    // ── Synced Macros Quick Trigger (#36) ───────────────────
+
+    fun triggerMacro(macro: SyncedMacro): Boolean {
+        if (!session.linkClient.connected) {
+            session.appendEvent(appContext.getString(R.string.event_command_not_connected, macro.trigger))
+            return false
+        }
+        val sent = session.linkClient.sendVoiceCommand(macro.trigger, source = "manual")
+        if (sent) {
+            session.appendEvent(appContext.getString(R.string.s3_event_macro_triggered, macro.label))
+        }
+        return sent
+    }
+
     // ── Link Actions ────────────────────────────────────────
 
     fun connectManual() {
         if (host.isBlank()) {
-            linkEvents.add(0, context.getString(R.string.event_enter_host_first))
+            session.appendEvent(appContext.getString(R.string.event_enter_host_first))
         } else {
             prefs.edit().putString(KEY_HOST, host).putString(KEY_PORT, port).apply()
-            linkClient.connect("ws://$host:$port")
-            connecting = true
+            session.linkClient.connect("ws://$host:$port")
+            session.connecting = true
         }
     }
 
     fun startMdnsScan() {
         scanning = true
-        linkEvents.add(0, context.getString(R.string.event_mdns_scanning))
+        session.appendEvent(appContext.getString(R.string.event_mdns_scanning))
         mdns.start()
         mainHandler.removeCallbacks(mdnsScanTimeout)
         mainHandler.postDelayed(mdnsScanTimeout, MDNS_TIMEOUT_MS)
     }
 
     fun disconnect() {
-        linkClient.close()
-        connecting = false
+        session.linkClient.close()
+        session.connecting = false
     }
 
     fun clearEvents() {
-        linkEvents.clear()
+        session.linkEvents.clear()
     }
 
     fun reportBattery() {
-        if (linkClient.connected) {
-            linkClient.sendDeviceStatus()
-            linkEvents.add(0, context.getString(R.string.event_battery_sent))
+        if (session.linkClient.connected) {
+            session.linkClient.sendDeviceStatus()
+            session.appendEvent(appContext.getString(R.string.event_battery_sent))
         } else {
-            linkEvents.add(0, context.getString(R.string.event_battery_not_connected))
+            session.appendEvent(appContext.getString(R.string.event_battery_not_connected))
         }
     }
 
@@ -300,7 +551,7 @@ class AppStateHolder(
 
     fun updateClipboardSync(enabled: Boolean) {
         clipboardSync = enabled
-        linkClient.clipboardSyncEnabled = enabled
+        session.linkClient.clipboardSyncEnabled = enabled
         prefs.edit().putBoolean(KEY_CLIPBOARD_SYNC, enabled).apply()
     }
 
@@ -327,15 +578,15 @@ class AppStateHolder(
                 updateInfo = info
                 when {
                     info == null -> {
-                        updateResult = context.getString(R.string.update_check_failed)
+                        updateResult = appContext.getString(R.string.update_check_failed)
                         updateResultTone = StatusTone.ERROR
                     }
                     info.isNewer -> {
-                        updateResult = context.getString(R.string.update_new_version, info.latest)
+                        updateResult = appContext.getString(R.string.update_new_version, info.latest)
                         updateResultTone = StatusTone.OK
                     }
                     else -> {
-                        updateResult = context.getString(R.string.update_up_to_date, Version.APP_VERSION)
+                        updateResult = appContext.getString(R.string.update_up_to_date, Version.APP_VERSION)
                         updateResultTone = StatusTone.OK
                     }
                 }
@@ -348,7 +599,7 @@ class AppStateHolder(
         val info = updateInfo ?: return
         val apkUrl = info.apkUrl ?: return
         if (!UpdateInstaller.canInstall(context)) {
-            updateResult = context.getString(R.string.update_perm_needed)
+            updateResult = appContext.getString(R.string.update_perm_needed)
             updateResultTone = StatusTone.PENDING
             UpdateInstaller.requestInstallPermission(context)
             return
@@ -357,10 +608,10 @@ class AppStateHolder(
             apkDownloadId = UpdateInstaller.downloadApk(context, apkUrl, info.latest)
             apkDownloading = true
             apkProgress = 0
-            updateResult = context.getString(R.string.update_downloading, info.latest)
+            updateResult = appContext.getString(R.string.update_downloading, info.latest)
             updateResultTone = StatusTone.PENDING
         } catch (t: Throwable) {
-            updateResult = context.getString(R.string.update_download_start_failed, t.message ?: "-")
+            updateResult = appContext.getString(R.string.update_download_start_failed, t.message ?: "-")
             updateResultTone = StatusTone.ERROR
         }
     }
@@ -369,7 +620,7 @@ class AppStateHolder(
         UpdateInstaller.cancelDownload(context, apkDownloadId)
         apkDownloading = false
         apkProgress = -1
-        updateResult = context.getString(R.string.update_download_cancelled)
+        updateResult = appContext.getString(R.string.update_download_cancelled)
         updateResultTone = StatusTone.IDLE
     }
 
@@ -379,7 +630,7 @@ class AppStateHolder(
         apkProgress = if (prog.percent >= 0) prog.percent else 100
         when (prog.status) {
             UpdateInstaller.Status.FAILED -> {
-                updateResult = context.getString(R.string.update_download_failed, prog.reason)
+                updateResult = appContext.getString(R.string.update_download_failed, prog.reason)
                 updateResultTone = StatusTone.ERROR
             }
             UpdateInstaller.Status.RUNNING, UpdateInstaller.Status.PAUSED -> {
@@ -387,10 +638,10 @@ class AppStateHolder(
             }
             else -> {
                 if (UpdateInstaller.installDownloadedApk(context, downloadId)) {
-                    updateResult = context.getString(R.string.update_download_ready)
+                    updateResult = appContext.getString(R.string.update_download_ready)
                     updateResultTone = StatusTone.OK
                 } else {
-                    updateResult = context.getString(R.string.update_perm_needed)
+                    updateResult = appContext.getString(R.string.update_perm_needed)
                     updateResultTone = StatusTone.PENDING
                     UpdateInstaller.requestInstallPermission(context)
                 }
@@ -399,7 +650,7 @@ class AppStateHolder(
     }
 
     fun onDownloadListenerError(error: Throwable) {
-        updateResult = context.getString(R.string.update_download_listener_failed, error.message ?: "-")
+        updateResult = appContext.getString(R.string.update_download_listener_failed, error.message ?: "-")
         updateResultTone = StatusTone.ERROR
         apkDownloading = false
     }
@@ -414,14 +665,14 @@ class AppStateHolder(
                 UpdateInstaller.Status.SUCCESSFUL -> { /* receiver opens the installer */ }
                 UpdateInstaller.Status.FAILED -> {
                     apkDownloading = false
-                    updateResult = context.getString(R.string.update_download_failed, prog.reason)
+                    updateResult = appContext.getString(R.string.update_download_failed, prog.reason)
                     updateResultTone = StatusTone.ERROR
                 }
                 UpdateInstaller.Status.IDLE, UpdateInstaller.Status.UNKNOWN -> {
                     unknownTries++
                     if (unknownTries > 15) {
                         apkDownloading = false
-                        updateResult = context.getString(R.string.update_download_stalled)
+                        updateResult = appContext.getString(R.string.update_download_stalled)
                         updateResultTone = StatusTone.ERROR
                     }
                 }
@@ -450,6 +701,9 @@ class AppStateHolder(
         const val KEY_AUTOSTART = "autostartEnabled"
         const val KEY_CLIPBOARD_SYNC = "clipboardSync"
         const val KEY_PET_SCALE = "petScale"
+        const val KEY_ASR_MODE = "asrMode"
+        const val KEY_TTS_ENABLED = "ttsEnabled"
+        const val KEY_TTS_DND = "ttsDnd"
 
         const val DEFAULT_PORT = "47826"
         const val CHANNEL_STABLE = "stable"
