@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: f023538b4160be90759f6026b2dd118dccbbae80)plugins {
+plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
     id 'org.jetbrains.kotlin.plugin.compose'
