@@ -25,7 +25,18 @@ object UpdateChecker {
         val notes: String,
         /** v0.4.0: the release APK asset URL for the in-app installer (null when absent). */
         val apkUrl: String?,
+        /** v0.5.0: the matching .apk.sha256 sidecar URL (null when not published). */
+        val sha256Url: String?,
     )
+
+    /**
+     * v0.5.0 (second review round): the last successful check. UpdateInstaller
+     * reads sha256Url from here so MainActivity does not have to thread it
+     * through every call. Cleared never; it is only a cache of public data.
+     */
+    @Volatile
+    var lastInfo: UpdateInfo? = null
+        private set
 
     /**
      * Pick the release APK asset URL.
@@ -54,6 +65,23 @@ object UpdateChecker {
             }
         }
         return best
+    }
+
+    /**
+     * v0.5.0: the .sha256 sidecar published next to the chosen APK
+     * (CI uploads "<apk name>.sha256" for every asset). Null when absent;
+     * the installer then skips verification with a visible warning.
+     */
+    private fun pickSha256Url(release: JSONObject, apkUrl: String?): String? {
+        if (apkUrl == null) return null
+        val wanted = apkUrl.substringAfterLast('/')
+        val assets = release.optJSONArray("assets") ?: return null
+        for (i in 0 until assets.length()) {
+            val a = assets.optJSONObject(i) ?: continue
+            val name = a.optString("name", "")
+            if (name == "$wanted.sha256") return a.optString("browser_download_url", "").ifEmpty { null }
+        }
+        return null
     }
 
     private val client = OkHttpClient.Builder()
@@ -95,13 +123,17 @@ object UpdateChecker {
             }
             val latest = best.optString("tag_name", "")
             if (latest.isEmpty()) return null
-            UpdateInfo(
+            val apkUrl = pickApkUrl(best)
+            val info = UpdateInfo(
                 latest = latest,
                 url = best.optString("html_url", Version.RELEASES_URL),
                 isNewer = semverKey(latest) > semverKey(Version.APP_VERSION),
                 notes = best.optString("body", "").take(4000),
-                apkUrl = pickApkUrl(best),
+                apkUrl = apkUrl,
+                sha256Url = pickSha256Url(best, apkUrl),
             )
+            lastInfo = info
+            return info
         } catch (t: Throwable) {
             null
         }
@@ -119,3 +151,4 @@ object UpdateChecker {
         }
     }
 }
+

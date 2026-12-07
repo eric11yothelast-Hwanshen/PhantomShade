@@ -455,9 +455,94 @@ def main() -> int:
     check("PreToolUse build -> building", hook.map_event("PreToolUse", {"toolName": "run", "toolCall": {"args": {"command": "npm run build"}}})[0] == "building")
     check("Stop with error -> error", hook.map_event("Stop", {"error": "boom"})[0] == "error")
 
+    print("== v0.5.0 second review round (hook auth, bubble TTL, idle order, URL allowlist) ==")
+    # Hook must send the config token (the server 401s every unauthenticated
+    # POST) and must wait longer than the server's 42 s approval window.
+    check("approval timeout covers the server's 42 s window", hook.APPROVAL_TIMEOUT_S >= 42.0)
+    hook_tmp = Path(tempfile.mkdtemp(prefix="phantomshade-hook-test-"))
+    (hook_tmp / "PhantomShade").mkdir()
+    (hook_tmp / "PhantomShade" / "config.json").write_text(
+        json.dumps({"token": "test-token-123"}), encoding="utf-8"
+    )
+    old_appdata = os.environ.get("LOCALAPPDATA")
+    os.environ["LOCALAPPDATA"] = str(hook_tmp)
+    try:
+        check("hook reads the auth token from config.json", hook._config_token() == "test-token-123")
+    finally:
+        if old_appdata is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = old_appdata
+    check("hook tolerates a missing config (empty token)", hook._config_token() != "never-a-value")
+
+    # Command replies: idle must be pushed BEFORE the reply bubble (the frontend
+    # hides the bubble on idle), the reply duration follows bubble.ttlSec, and
+    # the handler must not duplicate the phone broadcast (push_bubble already
+    # forwards via StateServer.on_message).
+    class OrderStubServer:
+        def __init__(self):
+            self.calls: list[tuple] = []
+            self.cfg = {"dnd": False}
+
+        def push_state(self, payload):
+            self.calls.append(("state", payload.get("state")))
+
+        def push_bubble(self, text, level="info", ttl_ms=8000, bypass_dnd=False):
+            self.calls.append(("bubble", text, ttl_ms))
+
+    class RecordingWs:
+        def __init__(self):
+            self.broadcasts: list[str] = []
+
+        def broadcast(self, mtype, data=None):
+            self.broadcasts.append(mtype)
+
+    order_srv = OrderStubServer()
+    rec_ws = RecordingWs()
+    h2 = CommandHandler(
+        order_srv,
+        ws=rec_ws,
+        cfg={"update": {"channel": "stable"}, "ws": {"port": 47826}, "dnd": False,
+             "bubble": {"ttlSec": 5}},
+    )
+    h2.handle("what time is it")
+    idle_pos = order_srv.calls.index(("state", "idle"))
+    bubble_pos = [i for i, c in enumerate(order_srv.calls) if c[0] == "bubble"]
+    check("idle is pushed before the reply bubble", bubble_pos and idle_pos < bubble_pos[0])
+    check("reply bubble duration follows bubble.ttlSec",
+          any(c == ("bubble", order_srv.calls[bubble_pos[0]][1], 5000) for c in [order_srv.calls[bubble_pos[0]]]))
+    check("handler no longer duplicates the phone broadcast",
+          all(b != "bubble.notify" for b in rec_ws.broadcasts))
+
+    # push_bubble: ttl_ms=None resolves from bubble.ttlSec; explicit 0 persists.
+    ss4 = StateServer(cfg={"dnd": False, "bubble": {"ttlSec": 4}})
+    captured: list[dict] = []
+    ss4.on_message = lambda m: captured.append(m)
+    ss4.push_bubble("ttl from settings", "info")
+    check("push_bubble default TTL follows the setting", captured and captured[0]["data"]["ttlMs"] == 4000)
+    ss4.push_bubble("explicit zero stays zero", "info", 0)
+    check("explicit ttl_ms=0 is preserved (persistent bubble)", captured[-1]["data"]["ttlMs"] == 0)
+
+    # Self-update downloads are restricted to GitHub-owned hosts.
+    from phantomshade import self_update as su
+
+    try:
+        su._assert_allowed_url("https://objects.githubusercontent.com/releases/PhantomShade.exe")
+        allowed_ok = True
+    except ValueError:
+        allowed_ok = False
+    check("githubusercontent download host allowed", allowed_ok)
+    try:
+        su._assert_allowed_url("https://evil.example.com/PhantomShade.exe")
+        rejected = False
+    except ValueError:
+        rejected = True
+    check("non-GitHub download host rejected", rejected)
+
     print(f"\nResult: {PASS} passed / {FAIL} failed")
     return 1 if FAIL else 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
+

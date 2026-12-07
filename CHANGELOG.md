@@ -77,6 +77,18 @@ Review-and-harden round. The brief's "known weak spots" were audited end to end:
 54. **ARCHITECTURE.md / README.md updated** for the new update flow, the console-on-start policy, the pairing helper and the diagnostics bundle.
 55. **versionCode 6 / versionName 0.5.0.**
 
+### G. Second review round (cross-agent findings)
+
+56. **Agent hooks authenticate**: `phantom_hook.py` reads the generated token from `config.json` and sends `X-Phantom-Token` on every POST. `config.py` auto-generates a token and the state server answers unauthenticated POSTs with 401, so *every* agent state push silently failed before.
+57. **Hook approval timeout 0.4 s → 45 s**: the server waits up to 42 s for an Allow/Deny decision; the hook used to give up before a human could even read the bubble.
+58. **Command replies stay visible**: `handle()` returns to idle *before* pushing the reply bubble. The frontend hides the bubble on an idle state push, so every reply used to flash for a single frame and vanish.
+59. **The bubble-duration setting finally applies**: `push_bubble(ttl_ms=None)` (the new default) resolves from `bubble.ttlSec` (3-20 s) instead of a hardcoded 8000 ms; command replies follow the setting too. Explicit values (0 = persistent progress bubbles, fixed notice durations) keep their exact behaviour.
+60. **No duplicate phone notifications**: `CommandHandler` no longer broadcasts `bubble.notify` itself — `push_bubble` already forwards via `StateServer.on_message`, so every command reply reached the phone twice.
+61. **`voice.command` runs off the event loop** (default executor): a blocking intent (`webbrowser.open`, clipboard, subprocesses) no longer stalls heartbeats and every other message for all connected phones.
+62. **Self-update downloads are restricted to GitHub-owned hosts** (`_assert_allowed_url`, same allowlist policy as PhantomCheck's `isAllowedGitHubDownloadUrl`).
+63. **Android APK is verified against the published `.apk.sha256` sidecar** before the installer opens; a mismatch deletes the staged download and aborts. DownloadManager progress also switched to 64-bit arithmetic (the old `Int` percent overflowed once the APK passed 21 MB).
+64. **Test suite grown from 116 to 126 checks**: hook token/timeout, idle-before-bubble ordering, bubble TTL from settings, no duplicate broadcast, persistent-bubble TTL, download host allowlist.
+
 ## v0.4.0 (2026-12-07)
 
 Convenience + UX overhaul round (60 numbered changes). The headline: **in-app self-update on both platforms** - checking for an update no longer means opening a browser; the desktop downloads, verifies and swaps its own exe, and the Android app downloads the APK and overwrite-installs it. Plus a large desktop UX/layout pack, new hardware command intents, and Android reliability improvements.

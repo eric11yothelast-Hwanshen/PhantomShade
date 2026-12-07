@@ -93,19 +93,29 @@ class CommandHandler:
                 self._timer.cancel()
         self.set_state("processing", f"Running: {text}")
         reply = self._dispatch(text)
+        # Return to idle BEFORE pushing the reply bubble. The frontend hides the
+        # bubble on an idle state push, so pushing the reply first made it flash
+        # for a single frame and vanish (second review round finding).
+        self.set_state("idle", "")
         if reply:
             try:
-                self.server.push_bubble(reply, "info", 7000)
-                if self.ws:
-                    self.ws.broadcast(
-                        "bubble.notify",
-                        {"text": reply, "level": "info", "ttlMs": 7000},
-                    )
+                # push_bubble already forwards to the phone via
+                # StateServer.on_message -> ws.broadcast_message; the explicit
+                # ws.broadcast("bubble.notify") here duplicated every reply.
+                self.server.push_bubble(reply, "info", self._reply_ttl_ms())
             except Exception:
                 log.exception("reply bubble failed")
-        self.set_state("idle", "")
         log.info("command handled (source=%s): %s -> %s", source, text, reply)
         return reply
+
+    def _reply_ttl_ms(self) -> int:
+        """Reply bubble duration follows the Settings bubble-duration slider
+        (bubble.ttlSec, 3-20 s). The setting used to have no effect at all."""
+        try:
+            sec = int(self.cfg.get("bubble", {}).get("ttlSec", 7))
+        except (TypeError, ValueError):
+            sec = 7
+        return max(3, min(20, sec)) * 1000
 
     def _pairing_text(self) -> str:
         from .netinfo import lan_ip, pairing_text
@@ -447,3 +457,4 @@ class CommandHandler:
             bypass_dnd=True,
         )
         self_update.download_update(result)
+

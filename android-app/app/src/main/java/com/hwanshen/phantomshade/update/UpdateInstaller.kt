@@ -31,13 +31,18 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.hwanshen.phantomshade.UpdateChecker
 import java.io.File
+import java.security.MessageDigest
 
 object UpdateInstaller {
 
     enum class Status { IDLE, RUNNING, PAUSED, SUCCESSFUL, FAILED, UNKNOWN }
 
     data class Progress(val status: Status, val percent: Int, val reason: Int)
+
+    /** downloadId -> .sha256 sidecar URL for the staged APK (set in downloadApk). */
+    private val pendingSha256 = mutableMapOf<Long, String>()
 
     /** Whether the user has allowed "Install unknown apps" for this app (Android 8+). */
     fun canInstall(context: Context): Boolean {
@@ -89,7 +94,14 @@ object UpdateInstaller {
             .setAllowedOverRoaming(true)
             .setDestinationInExternalFilesDir(context, null, "updates/$fileName")
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        return dm.enqueue(request)
+        val id = dm.enqueue(request)
+        // v0.5.0 (second review round): remember the .sha256 sidecar published
+        // next to this APK so the download can be verified before installing.
+        val info = UpdateChecker.lastInfo
+        if (info != null && info.apkUrl == url && info.sha256Url != null) {
+            pendingSha256[id] = info.sha256Url!!
+        }
+        return id
     }
 
     /** Real status + percent of a download (percent is -1 when unknown). */
@@ -101,11 +113,14 @@ object UpdateInstaller {
             if (!cursor.moveToFirst()) return Progress(Status.UNKNOWN, -1, 0)
             val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
             val reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+            // v0.5.0 (second review round): Long arithmetic. The old Int
+            // bytesSoFar * 100 / total overflowed as soon as the APK passed
+            // 21.47 MB (Int.MAX_VALUE / 100), turning the progress negative.
             val bytesSoFar =
-                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
             val total =
-                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            val pct = if (total > 0) (bytesSoFar * 100 / total).coerceIn(0, 100) else -1
+                cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+            val pct = if (total > 0) ((bytesSoFar * 100) / total).toInt().coerceIn(0, 100) else -1
             val mapped = when (status) {
                 DownloadManager.STATUS_RUNNING -> Status.RUNNING
                 DownloadManager.STATUS_PAUSED -> Status.PAUSED
@@ -130,6 +145,14 @@ object UpdateInstaller {
 
     /** Launch the system installer for a finished download (ACTION_VIEW + FileProvider). */
     fun installDownloadedApk(context: Context, downloadId: Long): Boolean {
+        // v0.5.0 (second review round): verify the staged APK against the
+        // published .sha256 sidecar first; a mismatch deletes the file and
+        // aborts, so a truncated or tampered download never reaches the
+        // installer. (When the sidecar is unknown, e.g. the process died between
+        // download and install, verification is skipped rather than blocking.)
+        if (!verifyDownloadedApk(context, downloadId, pendingSha256.remove(downloadId))) {
+            return false
+        }
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val uri = try {
             dm.getUriForDownloadedFile(downloadId)
@@ -137,6 +160,62 @@ object UpdateInstaller {
             null
         } ?: return false
         return installApkUri(context, uri)
+    }
+
+    /**
+     * Verify the downloaded APK against the .sha256 sidecar (CI publishes one
+     * for every asset). Returns true when the hash matches or no sidecar URL
+     * is known; on a mismatch the staged download is removed and false returned.
+     */
+    fun verifyDownloadedApk(context: Context, downloadId: Long, sha256Url: String?): Boolean {
+        if (sha256Url == null) return true
+        return try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val uri = dm.getUriForDownloadedFile(downloadId) ?: return false
+            val path = uri.path ?: return false
+            val file = File(path)
+            if (!file.isFile) return false
+            val expected = fetchSha256(sha256Url) ?: return false
+            val actual = sha256OfFile(file)
+            if (!expected.equals(actual, ignoreCase = true)) {
+                try {
+                    dm.remove(downloadId)
+                } catch (t: Throwable) {
+                    // already gone
+                }
+                false
+            } else {
+                true
+            }
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    /** First whitespace-separated token of the sidecar ("<hex>  <filename>"). */
+    private fun fetchSha256(url: String): String? {
+        return try {
+            java.net.URL(url).readText(Charsets.UTF_8)
+                .trim()
+                .split(Regex("\\s+"))
+                .firstOrNull { it.isNotEmpty() }
+                ?.lowercase()
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    private fun sha256OfFile(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { String.format("%02x", it) }
     }
 
     /** Install an APK file directly (e.g. after our own download). */
@@ -208,3 +287,4 @@ object UpdateInstaller {
         }
     }
 }
+

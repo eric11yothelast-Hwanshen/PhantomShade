@@ -155,10 +155,13 @@ class StateServer:
                     if not text:
                         self._json(400, {"error": "text required"})
                         return
+                    # No explicit ttlMs -> follow the bubble.ttlSec setting
+                    # (the hook/agents do not send one).
+                    raw_ttl = body.get("ttlMs")
                     server_ref.push_bubble(
                         text,
                         level=str(body.get("level", "info")),
-                        ttl_ms=int(body.get("ttlMs", 8000)),
+                        ttl_ms=int(raw_ttl) if raw_ttl is not None else None,
                     )
                     self._json(200, {"ok": True})
                 elif self.path == "/approval":
@@ -215,7 +218,7 @@ class StateServer:
                 pass
         self._eval(f"window.Phantom && window.Phantom.onState({json.dumps(payload, ensure_ascii=False)})")
 
-    def push_bubble(self, text: str, level: str = "info", ttl_ms: int = 8000, bypass_dnd: bool = False) -> None:
+    def push_bubble(self, text: str, level: str = "info", ttl_ms: int | None = None, bypass_dnd: bool = False) -> None:
         """Show a bubble + record history.
 
         v0.5.0:
@@ -224,7 +227,11 @@ class StateServer:
           history in a second);
         - DND now also silences the phone (v0.4.0 still forwarded to the
           Android link, so "Do Not Disturb" only muted the PC);
-        - critical update notices pass bypass_dnd=True (policy: only those).
+        - critical update notices pass bypass_dnd=True (policy: only those);
+        - ttl_ms=None (the default) now resolves from the bubble.ttlSec setting
+          (3-20 s) instead of a hardcoded 8000 ms, so the Settings slider
+          actually applies. Explicit values (0 = persistent progress bubbles,
+          fixed notice durations) keep their exact behaviour.
         """
         text = (text or "").strip()
         if text:
@@ -246,9 +253,15 @@ class StateServer:
             log.info("bubble suppressed by DND: %s", text[:60])
             return
 
+        if ttl_ms is None:
+            try:
+                ttl_ms = max(3, min(20, int(self.cfg.get("bubble", {}).get("ttlSec", 8)))) * 1000
+            except (TypeError, ValueError):
+                ttl_ms = 8000
+
         if self.on_message:
             try:
-                self.on_message({"type": "bubble.notify", "data": {"text": text, "level": level}})
+                self.on_message({"type": "bubble.notify", "data": {"text": text, "level": level, "ttlMs": ttl_ms}})
             except Exception:
                 pass
         self._eval(
@@ -261,3 +274,4 @@ class StateServer:
             "window.Phantom && window.Phantom.onApproval(%s)"
             % json.dumps(payload, ensure_ascii=False)
         )
+

@@ -13,13 +13,36 @@ Design based on Wlaeg/antigravity-pet's scripts/hook-bridge.mjs:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 HOST = "127.0.0.1"
 PORT = 47825
-TIMEOUT_S = 0.4
+TIMEOUT_S = 0.4            # /state and /health must never block the agent
+APPROVAL_TIMEOUT_S = 45.0  # /approval blocks waiting for a human Allow/Deny
+
+
+def _config_token() -> str:
+    """Read the auth token from the pet's config.json.
+
+    config.py generates a random token on first launch and the state server
+    rejects every POST without a matching X-Phantom-Token header (401), so the
+    hook must send it. Path logic mirrors phantomshade.config.data_dir:
+    %LOCALAPPDATA%/PhantomShade on Windows, ~/.phantomshade elsewhere.
+    """
+    try:
+        base = os.environ.get("LOCALAPPDATA")
+        if base:
+            cfg_path = Path(base) / "PhantomShade" / "config.json"
+        else:
+            cfg_path = Path.home() / ".phantomshade" / "config.json"
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            return str(json.load(f).get("token") or "")
+    except Exception:
+        return ""
 
 # High-risk commands -> can request bubble approval (the pet shows Allow/Deny buttons)
 HIGH_RISK = (
@@ -33,16 +56,20 @@ BUILD_RE = (
 TEST_RE = ("test", "pytest", "vitest", "jest", "ctest")
 
 
-def post(path: str, payload: dict) -> dict | None:
+def post(path: str, payload: dict, timeout: float = TIMEOUT_S) -> dict | None:
     try:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        token = _config_token()
+        if token:
+            headers["X-Phantom-Token"] = token
         req = urllib.request.Request(
             f"http://{HOST}:{PORT}{path}",
             data=body,
-            headers={"Content-Type": "application/json; charset=utf-8"},
+            headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None
@@ -118,11 +145,13 @@ def main() -> None:
         },
     )
 
-    # High-risk command -> bubble approval (blocks waiting for Allow/Deny, up to 42s)
+    # High-risk command -> bubble approval (blocks waiting for Allow/Deny;
+    # the server waits up to 42 s, so the hook must wait longer than that)
     cmd = str(payload.get("toolCall", {}).get("args", {}).get("CommandLine") or "")
     if evt == "PreToolUse" and any(h in cmd.lower() for h in HIGH_RISK):
         result = post("/approval", {"toolName": str(payload.get("toolName") or "run_command"),
-                                    "summary": cmd[:200]})
+                                    "summary": cmd[:200]},
+                      timeout=APPROVAL_TIMEOUT_S)
         if result and result.get("decision"):
             print(json.dumps({"decision": result["decision"]}))
             return
@@ -132,3 +161,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

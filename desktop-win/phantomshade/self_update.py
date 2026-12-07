@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -67,6 +68,25 @@ _state: dict = {
 _lock = threading.Lock()
 _cancel = threading.Event()
 
+# Download URLs come from the GitHub Releases API, but the same config file a
+# malicious patch could reach also feeds this downloader. Only GitHub hosts are
+# ever allowed (same policy as PhantomCheck's isAllowedGitHubDownloadUrl).
+_ALLOWED_DOWNLOAD_HOSTS = (
+    "github.com",
+    "githubusercontent.com",
+    "githubassets.com",
+    "github-releases.com",
+)
+
+
+def _assert_allowed_url(url: str) -> None:
+    """Reject any download URL whose host is not GitHub-owned."""
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if not host or not any(
+        host == h or host.endswith("." + h) for h in _ALLOWED_DOWNLOAD_HOSTS
+    ):
+        raise ValueError(f"refusing non-GitHub download host: {host or '(none)'}")
+
 
 def get_state() -> dict:
     with _lock:
@@ -93,6 +113,7 @@ def cancel_update() -> bool:
 def _download(url: str, dest: Path, progress: bool = True) -> bool:
     """Stream `url` to `dest`. Returns False on failure or cancel."""
     try:
+        _assert_allowed_url(url)
         req = urllib.request.Request(url, headers={"User-Agent": "PhantomShade-selfupdate"})
         with urllib.request.urlopen(req, timeout=30) as resp, open(dest, "wb") as f:
             total = int(resp.headers.get("Content-Length") or 0)
@@ -351,3 +372,4 @@ def cleanup_old_files() -> None:
                     pass
     except Exception:
         log.exception("update cleanup failed")
+

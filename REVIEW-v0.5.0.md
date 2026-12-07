@@ -261,3 +261,91 @@ text, hook event mapping, bilingual patterns and intent-shadowing pairs.
 `py_compile` is clean for every desktop Python file; `node --check` is clean for
 `pet.js`/`console.js`; every element id referenced by the console JS exists in
 `console.html`.
+
+---
+
+## 6. Second review round (cross-agent findings, merged into this branch)
+
+A second, independent review agent audited the same v0.4.0 codebase. Its findings that the
+first round had **not** covered were verified against this branch and fixed here; the
+overlapping items (console `.hidden` conflict, `RECEIVER_EXPORTED`, debug-APK picking,
+rollback on failed swap, atomic config saves, multi-monitor guard, approval pinning,
+DPI auto-fit, `unmute`, duplicate-bubble merge) were already addressed above.
+
+### S1 (Critical). Every agent hook POST failed with 401
+`phantom_hook.py:22-48` vs `config.py:101-103` / `state_server.py:118-130`.
+`config.py` generates a random `token` on first launch and the state server rejects every
+POST without a matching `X-Phantom-Token` header — but `phantom_hook.py` never read or sent
+the token, so **every** agent state push was silently dropped.
+**Fix:** the hook resolves the same `config.json` path as `phantomshade.config.data_dir`
+(`%LOCALAPPDATA%/PhantomShade`, else `~/.phantomshade`), reads the token and sends
+`X-Phantom-Token` on every POST.
+
+### S2 (Critical). The approval hook timed out in 0.4 s
+`phantom_hook.py:22` (`TIMEOUT_S = 0.4` shared by `/state`, `/health` **and** `/approval`).
+The server blocks up to 42 s waiting for an Allow/Deny decision; the hook gave up after
+0.4 s, so no high-risk command could ever be approved.
+**Fix:** `/state` and `/health` keep the fast 0.4 s timeout (never block the agent); the
+`/approval` call uses a dedicated `APPROVAL_TIMEOUT_S = 45.0` (> the server's 42 s window).
+
+### S3 (Critical). Command reply bubbles vanished within one frame
+`commands.py:87-97` + `pet.js:33`.
+`handle()` pushed the reply bubble and *then* `set_state("idle")`; the frontend hides the
+bubble on an idle state push, so every command reply flashed and disappeared.
+**Fix:** `handle()` returns to idle **before** pushing the reply (pinned by a test that
+asserts the call order).
+
+### S4 (Major). The bubble-duration setting had no effect
+`state_server.py:218` + `commands.py:98`.
+`push_bubble` hardcoded `ttl_ms=8000` and the command replies hardcoded `7000`; the
+Settings slider (`bubble.ttlSec`, 3-20 s) changed nothing.
+**Fix:** `ttl_ms=None` (the new default) resolves from `bubble.ttlSec`; command replies use
+the same setting. Explicit values (0 = persistent progress bubbles, fixed notice
+durations) are preserved verbatim (pinned by tests).
+
+### S5 (Major). Command replies reached the phone twice
+`commands.py:89-94`.
+`push_bubble` already forwards `bubble.notify` to the phone via
+`StateServer.on_message → ws.broadcast_message`; `handle()` broadcast the same message
+again explicitly, so the phone notified/rang on every command.
+**Fix:** the explicit `ws.broadcast` removed (pinned by a test).
+
+### S6 (Major). A blocking voice command stalled the whole WS server
+`ws_server.py:184-186`.
+`on_command` ran inline in the asyncio event loop; `webbrowser.open` / clipboard /
+subprocess intents froze heartbeats and every other message for all connected phones.
+**Fix:** dispatched via `loop.run_in_executor(None, ...)`; the ack reflects success/failure.
+
+### S7 (Major). Android APK installed without checksum verification
+`UpdateInstaller.kt` (no sha256 code) + `UpdateChecker.kt:31-42`.
+CI publishes a `.sha256` sidecar for every asset, but the Android installer never fetched
+or compared it (the desktop updater does).
+**Fix:** `UpdateChecker` exposes `sha256Url` (sidecar matching the chosen APK) and caches
+the last check; `UpdateInstaller` streams the staged APK through `MessageDigest`, compares
+against the sidecar, and deletes the download on mismatch before the installer opens.
+
+### S8 (Major). Android download progress overflowed past 21 MB
+`UpdateInstaller.kt` progress query.
+`bytesSoFar * 100 / total` used `getInt`; once the APK passed `Int.MAX_VALUE / 100`
+(21.47 MB) the percent went negative.
+**Fix:** `getLong` columns and Long arithmetic.
+
+### S9 (Minor). Self-update downloaded from any host in the release JSON
+`self_update.py` (no host check).
+The exe/sha256 URLs come from the GitHub API today, but nothing validated the host before
+streaming a binary over it and swapping it for the running exe (PhantomCheck enforces an
+allowlist for the same flow).
+**Fix:** `_assert_allowed_url` restricts downloads to GitHub-owned hosts
+(`github.com`, `githubusercontent.com`, `githubassets.com`, `github-releases.com`)
+(pinned by tests).
+
+### Verification (second round)
+
+```
+python desktop-win/tests/test_logic.py
+→ 126 passed / 0 failed     (was 116)
+```
+
+New coverage: hook token discovery + approval timeout window, idle-before-bubble ordering,
+reply TTL from settings, no duplicate phone broadcast, `ttl_ms=0` persistence, download
+host allowlist.
