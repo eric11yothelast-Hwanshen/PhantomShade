@@ -150,3 +150,6 @@ document.getElementById("command-input").addEventListener("keydown", function (e
   if (e.key === "Enter") submitCommand();
   if (e.key === "Escape") document.getElementById("commander").classList.add("hidden");
 });
+
+/* ── 啟動提示（前端載入完成即顯示；Python 端的推送要等視窗就緒）── */
+showBubble("👻 幻影已啟動：拖我移動 · 雙擊下指令", "info", 6000);

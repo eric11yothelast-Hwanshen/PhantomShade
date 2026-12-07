@@ -6,8 +6,8 @@
 - 桌寵雙擊輸入框（PetApi.send_command）→ handle(text, "manual")
 - Android 端跨端轉發（WsServer voice.command）→ handle(text, source)
 
-骨架階段採正則意圖匹配（開記事本/計算機/瀏覽器、晚安全端休眠、下載模型），
-其餘指令回聲確認；ASR（喚醒後錄音轉文字）為後續里程碑。
+骨架階段採正則意圖匹配（開記事本/計算機/瀏覽器、晚安全端休眠、下載模型、
+關於、檢查更新、打開下載頁），其餘指令回聲確認；ASR 為後續里程碑。
 """
 from __future__ import annotations
 
@@ -20,6 +20,9 @@ import time
 import webbrowser
 from typing import Callable
 
+from .updater import check_update
+from .version import APP_VERSION, RELEASES_URL, REPO_URL
+
 log = logging.getLogger(__name__)
 
 LISTEN_TIMEOUT_S = 15.0
@@ -31,10 +34,12 @@ class CommandHandler:
         server,
         ws=None,
         on_download_model: Callable[[str], object] | None = None,
+        cfg: dict | None = None,
     ) -> None:
         self.server = server  # StateServer：push_state / push_bubble
         self.ws = ws  # WsServer（可後設；廣播 bubble.notify / pet.state）
         self.on_download_model = on_download_model
+        self.cfg = cfg or {}  # 讀 update.channel / ws.port（關於卡片用）
         self._listening = False
         self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
@@ -96,6 +101,28 @@ class CommandHandler:
     def _dispatch(self, text: str) -> str:
         low = text.lower()
 
+        # 關於（版本 / 倉庫 / 更新通道 / 服務埠）
+        if re.search(r"關於|关于|版本資訊|版本信息|^關於|about", low):
+            channel = self.cfg.get("update", {}).get("channel", "stable")
+            ws_port = self.cfg.get("ws", {}).get("port", 47826)
+            return (
+                f"👻 幻影 PhantomShade v{APP_VERSION}\n"
+                f"倉庫：{REPO_URL}\n"
+                f"更新通道：{channel} · 跨端 WS 埠：{ws_port}"
+            )
+
+        # 檢查更新（背景執行，避免阻塞 WS 事件迴圈；結果直接氣泡）
+        if re.search(r"檢查更新|检查更新|檢查版本|有沒有更新|有没有更新|check.{0,8}update", low):
+            threading.Thread(
+                target=self._check_update_async, daemon=True, name="phantom-update-check"
+            ).start()
+            return "正在檢查更新… ⏳"
+
+        # 打開下載頁（GitHub Releases）
+        if re.search(r"下載頁|下载页|打開下載|打开下载|releases?|下載程式|下载程序", low):
+            webbrowser.open(RELEASES_URL)
+            return f"已開啟下載頁 📦（{RELEASES_URL}）"
+
         if re.search(r"下載(喚醒)?模型|download.{0,12}model", low):
             if self.on_download_model:
                 self.on_download_model("zh-en")
@@ -127,3 +154,21 @@ class CommandHandler:
 
         # TODO: 喚醒後 ASR 離線轉文字（sherpa-onnx zipformer）→ 更完整意圖匹配
         return f"已收到指令：{text}（ASR 意圖匹配開發中）"
+
+    def _check_update_async(self) -> None:
+        """背景檢查更新（stable→releases/latest；beta→含 prerelease 取最高版）。"""
+        channel = self.cfg.get("update", {}).get("channel", "stable")
+        result = check_update(channel)
+        if result is None:
+            self.server.push_bubble("⚠ 檢查更新失敗（離線或 GitHub 限流），稍後再試", "warn", 8000)
+        elif result["isNewer"]:
+            self.server.push_bubble(
+                f"🎉 發現新版本 {result['latest']}！\n{result['url']}", "success", 15000
+            )
+            if self.ws:
+                self.ws.broadcast(
+                    "bubble.notify",
+                    {"text": f"🎉 桌面端有新版本 {result['latest']}", "level": "success"},
+                )
+        else:
+            self.server.push_bubble(f"✅ 已是最新版本（v{APP_VERSION}）", "success", 6000)

@@ -52,6 +52,13 @@ DEFAULTS: dict = {
     "mdns": {
         "enabled": True,
     },
+    # 更新通道（沿用幻訊 PhantomCheck 制度）：
+    #   stable → 只看正式 Release（releases/latest，非 prerelease）
+    #   beta   → 含 prerelease，取 semver 最高者
+    "update": {
+        "channel": "stable",
+        "autoCheck": True,
+    },
     # 若設定，/state、/say、/approval 需帶 X-Phantom-Token
     "token": "",
 }

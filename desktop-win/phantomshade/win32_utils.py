@@ -6,6 +6,16 @@ WebView2 以 DirectComposition 渲染，但 WinForms 預設的 GDI redirection
 surface 會擋住桌面；設 WS_EX_NOREDIRECTIONBITMAP 讓 GDI surface 完全不建立，
 再以 DwmExtendFrameIntoClientArea(MARGINS(-1,-1,-1,-1)) 讓整個 client area
 成為 per-pixel alpha 的「玻璃」，alpha=0 處即透出桌面。
+
+v0.1.0 實測教訓（點擊完全穿透的根因）：
+- 只設 WS_EX_LAYERED 而從未呼叫 SetLayeredWindowAttributes / UpdateLayeredWindow
+  時，DWM 把整個視窗當成 alpha=0 的分層視窗 → 視覺上全透明、所有滑鼠點擊
+  落到下方的應用程式（連氣泡按鈕都按不到）。
+  修正：完全不用 WS_EX_LAYERED；透明交給 NOREDIRECTIONBITMAP + DWM 玻璃化
+  （per-pixel alpha，視窗本身仍正常接收輸入）。
+- WS_EX_NOACTIVATE 會讓視窗永遠無法取得鍵盤焦點（指令輸入框打不了字）。
+  pywebview 的 focus=False 也會自動加此樣式，因此建窗一律 focus=True，
+  這裡同時主動清除兩個樣式位元，確保先前版本殘留的設定被復原。
 """
 from __future__ import annotations
 
@@ -76,18 +86,14 @@ def hwnd_of(window) -> int:
 
 
 def apply_pet_transparency(hwnd: int) -> None:
-    """透明 + 置頂 + 不搶焦點 + 不顯示在工作列。"""
+    """透明 + 置頂 + 不顯示在工作列（可點擊、可取得鍵盤焦點）。"""
     if not IS_WINDOWS or not hwnd:
         return
     try:
         ex = _user32.GetWindowLongW(wintypes.HWND(hwnd), GWL_EXSTYLE)
-        ex |= (
-            WS_EX_LAYERED
-            | WS_EX_NOREDIRECTIONBITMAP
-            | WS_EX_NOACTIVATE
-            | WS_EX_TOOLWINDOW
-            | WS_EX_TOPMOST
-        )
+        # 清除 v0.1.0 造成點擊穿透 / 無法打字的兩個樣式（冪等，重複呼叫安全）
+        ex &= ~(WS_EX_LAYERED | WS_EX_NOACTIVATE)
+        ex |= WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
         _user32.SetWindowLongW(wintypes.HWND(hwnd), GWL_EXSTYLE, ex)
         _user32.SetWindowPos(
             wintypes.HWND(hwnd),

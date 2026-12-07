@@ -18,6 +18,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
+from .version import APP_VERSION
+
 log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"
@@ -100,7 +102,7 @@ class StateServer:
 
             def do_GET(self) -> None:  # noqa: N802
                 if self.path == "/health":
-                    self._json(200, {"ok": True, "version": "0.1.0"})
+                    self._json(200, {"ok": True, "version": APP_VERSION})
                 else:
                     self._json(404, {"error": "not found"})
 
