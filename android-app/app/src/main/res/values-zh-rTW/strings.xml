@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PhantomShade</string>
+
+    <!-- 共用 -->
+    <string name="common_on">已開啟</string>
+    <string name="common_off">已關閉</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_clear">清除</string>
+    <string name="common_switch_to_light">切換為淺色主題</string>
+    <string name="common_switch_to_dark">切換為深色主題</string>
+
+    <!-- 底部導覽 -->
+    <string name="nav_pet">桌寵</string>
+    <string name="nav_link">連線</string>
+    <string name="nav_settings">設定</string>
+
+    <!-- 首啟教學 -->
+    <string name="onboarding_step_indicator">步驟 %1$d / %2$d</string>
+    <string name="onboarding_step1_title">歡迎使用 PhantomShade</string>
+    <string name="onboarding_step1_body">電腦上的 AI 桌面寵物搭配手機隨身遙控中心。即時掌握 AI 代理人狀態，並隨時從手機發送指令、尋找手機或同步剪貼簿。</string>
+    <string name="onboarding_step2_title">在電腦上啟動桌面寵物</string>
+    <string name="onboarding_step2_body">從 GitHub Releases 下載 Windows 版（PhantomShade.exe）並點擊執行。請讓手機與電腦連上同一個 Wi-Fi，首次出現防火牆提示時請允許存取。</string>
+    <string name="onboarding_step3_title">一鍵連線，立即開始</string>
+    <string name="onboarding_step3_body">前往「連線」分頁點擊「掃描」，手機會自動搜尋並連線至電腦。你也可以在「桌寵」分頁開啟懸浮寵物，於任何畫面快速互動。</string>
+    <string name="onboarding_btn_next">下一步</string>
+    <string name="onboarding_btn_start">開始使用</string>
+    <string name="onboarding_btn_skip">略過</string>
+
+    <!-- 桌寵分頁 -->
+    <string name="pet_hero_title">懸浮桌寵</string>
+    <string name="pet_status_running">運行中</string>
+    <string name="pet_status_stopped">未啟動</string>
+    <string name="pet_perm_granted">權限已授予</string>
+    <string name="pet_perm_missing">尚未授權</string>
+    <string name="pet_btn_start">啟動</string>
+    <string name="pet_btn_stop">停止</string>
+    <string name="pet_perm_section_title">需要懸浮視窗權限</string>
+    <string name="pet_perm_description">請允許 PhantomShade 顯示在其他應用程式上層，懸浮桌寵才能出現在畫面上。</string>
+    <string name="pet_perm_btn_grant">前往系統設定授權</string>
+    <string name="pet_perm_btn_recheck">重新檢查</string>
+    <string name="pet_appearance_title">寵物尺寸</string>
+    <string name="pet_size_small">小</string>
+    <string name="pet_size_medium">中</string>
+    <string name="pet_size_large">大</string>
+    <string name="pet_size_hint">下次啟動懸浮寵物時套用。</string>
+    <string name="pet_tips_title">操作提示</string>
+    <string name="pet_tip_drag">按住桌寵即可自由拖曳至畫面任意位置</string>
+    <string name="pet_tip_edge">貼近螢幕邊緣自動半透明，不遮擋操作</string>
+    <string name="pet_tip_double_tap">雙擊桌寵即可快速發送指令</string>
+
+    <!-- 連線分頁 -->
+    <string name="link_status_connected">已連線</string>
+    <string name="link_status_connecting">連接中…</string>
+    <string name="link_status_disconnected">離線</string>
+    <string name="link_peer_connected">已連線至 %1$s:%2$s</string>
+    <string name="link_peer_connecting">正在連線至 %1$s:%2$s…</string>
+    <string name="link_peer_saved">上次連線：%1$s:%2$s</string>
+    <string name="link_peer_none">尚未配對電腦，請在同一個 Wi-Fi 下點擊掃描。</string>
+    <string name="link_manual_title">手動連線</string>
+    <string name="link_input_host">Windows IP</string>
+    <string name="link_input_port">連接埠</string>
+    <string name="link_btn_connect">連線</string>
+    <string name="link_btn_scan">掃描</string>
+    <string name="link_btn_scanning">掃描中…</string>
+    <string name="link_btn_disconnect">中斷</string>
+    <string name="link_troubleshoot_title">連線排查清單</string>
+    <string name="link_troubleshoot_1">確認 Windows 桌面端已啟動，且防火牆已允許連線</string>
+    <string name="link_troubleshoot_2">確認手機與電腦連上同一個 Wi-Fi 網路</string>
+    <string name="link_troubleshoot_3">核對 IP 位址與連接埠是否與桌面端顯示一致</string>
+    <string name="link_events_title">即時事件</string>
+    <string name="link_events_empty">目前尚無事件，連線或掃描後將顯示於此。</string>
+    <string name="link_battery_title">回報電量給桌面</string>
+    <string name="link_battery_subtitle">立即傳送目前電量與充電狀態至電腦</string>
+    <string name="link_battery_btn">回報</string>
+
+    <!-- 連線與語音事件 -->
+    <string name="event_mdns_timeout">未找到桌面端，請確認 Windows 端已啟動且手機位於同一個 Wi-Fi。</string>
+    <string name="event_mdns_found">已找到「%1$s」（%2$s:%3$d），正在連線…</string>
+    <string name="event_mdns_error">掃描發生錯誤：%1$s</string>
+    <string name="event_mdns_scanning">正在掃描區域網路內的 Windows 桌面端…</string>
+    <string name="event_enter_host_first">請先輸入 Windows IP，或點擊「掃描」自動尋找。</string>
+    <string name="event_command_sent">已傳送指令：%1$s</string>
+    <string name="event_command_not_connected">尚未連線，無法轉發指令：%1$s</string>
+    <string name="event_battery_sent">已將電量與充電狀態回報至桌面端。</string>
+    <string name="event_battery_not_connected">尚未連線，請先連線至 Windows 桌面端再回報電量。</string>
+    <string name="event_wake_detected">偵測到喚醒詞：%1$s</string>
+
+    <!-- 設定分頁 -->
+    <string name="settings_general_title">一般</string>
+    <string name="settings_autostart_title">開機自動啟動寵物</string>
+    <string name="settings_autostart_subtitle">重新開機後自動顯示懸浮桌寵（需授予懸浮視窗權限）</string>
+    <string name="settings_clipboard_title">接收桌面剪貼簿</string>
+    <string name="settings_clipboard_subtitle">當桌面端傳送文字時自動寫入手機剪貼簿</string>
+    <string name="settings_autoconnect_title">開啟時自動重連</string>
+    <string name="settings_autoconnect_subtitle">開啟 App 時自動重新連線至上次的 Windows 桌面端</string>
+
+    <string name="settings_updates_title">更新</string>
+    <string name="settings_channel_title">更新頻道</string>
+    <string name="settings_channel_subtitle">選擇接收穩定版或搶先測試版</string>
+    <string name="settings_channel_stable">穩定版</string>
+    <string name="settings_channel_stable_desc">建議使用的正式版本</string>
+    <string name="settings_channel_beta">測試版</string>
+    <string name="settings_channel_beta_desc">搶先體驗新功能與改進</string>
+    <string name="settings_channel_sheet_title">選擇更新頻道</string>
+    <string name="settings_btn_check_updates">檢查更新</string>
+    <string name="settings_btn_checking">檢查中…</string>
+    <string name="settings_btn_downloads_page">開啟下載頁</string>
+    <string name="settings_btn_download_install">下載並安裝 %1$s</string>
+    <string name="settings_btn_downloading">下載中 %1$d%%</string>
+    <string name="settings_release_notes_title">更新說明</string>
+    <string name="settings_release_notes_expand">展開更新說明</string>
+    <string name="settings_release_notes_collapse">收合更新說明</string>
+
+    <string name="update_check_failed">檢查更新失敗，請確認網路連線或稍後再試。</string>
+    <string name="update_new_version">有新版本 %1$s 可供更新</string>
+    <string name="update_up_to_date">已是最新版本（v%1$s）</string>
+    <string name="update_perm_needed">請先允許 PhantomShade「安裝未知應用程式」。</string>
+    <string name="update_downloading">正在下載 %1$s… 完成後將覆蓋安裝目前版本。</string>
+    <string name="update_download_start_failed">無法開始下載：%1$s</string>
+    <string name="update_download_failed">下載失敗（代碼 %1$d），請檢查網路後重試。</string>
+    <string name="update_download_stalled">下載未啟動，請檢查網路連線後重試。</string>
+    <string name="update_download_cancelled">已取消更新下載。</string>
+    <string name="update_download_ready">更新已下載完成，請於系統提示點擊「安裝」以覆蓋升級。</string>
+    <string name="update_download_listener_failed">無法監聽下載狀態：%1$s</string>
+
+    <string name="settings_experimental_title">實驗性功能（即將推出）</string>
+    <string name="settings_voice_pending_title">離線語音喚醒（準備中）</string>
+    <string name="settings_voice_pending_subtitle">喚醒詞偵測功能整合中，完成後將於此開啟</string>
+    <string name="settings_voice_coming_soon">敬請期待</string>
+    <string name="settings_voice_ready_title">離線語音喚醒</string>
+    <string name="settings_voice_ready_subtitle">於本機離線監聽自訂喚醒詞</string>
+
+    <string name="settings_about_title">關於</string>
+    <string name="settings_about_version">PhantomShade v%1$s</string>
+    <string name="settings_about_tagline">AI 代理感知桌面寵物 × 離線語音喚醒中樞</string>
+    <string name="settings_about_repo_title">GitHub 專案倉庫</string>
+    <string name="settings_about_repo_subtitle">查看原始碼、發行版本與問題回報</string>
+</resources>
