@@ -61,10 +61,54 @@ data class LinkLiveSnapshot(
     val recentSent: List<SentCommandAudit> = emptyList(),
 )
 
+data class SyncedMacro(
+    val id: String,
+    val label: String,
+    val trigger: String,
+)
+
+/**
+ * Pure-JVM parser for the shared-protocol `macros.sync` payload (#36, #64).
+ * Contract: {"macros": [{"id": "...", "label": "...", "trigger": "..."}]}
+ * Safely skips malformed entries or invalid types without throwing.
+ */
+object MacroSyncParser {
+    fun parseData(data: JSONObject?): List<SyncedMacro> {
+        if (data == null) return emptyList()
+        val arr = data.optJSONArray("macros") ?: return emptyList()
+        val out = mutableListOf<SyncedMacro>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val rawId = item.opt("id")
+            val rawTrigger = item.opt("trigger")
+            val rawLabel = item.opt("label")
+            if (rawId !is String || rawTrigger !is String) continue
+            val id = rawId.trim()
+            val trigger = rawTrigger.trim()
+            if (id.isEmpty() || trigger.isEmpty()) continue
+            val label = if (rawLabel is String && rawLabel.isNotBlank()) rawLabel.trim() else trigger
+            out.add(SyncedMacro(id = id, label = label, trigger = trigger))
+        }
+        return out
+    }
+
+    fun parseJson(jsonText: String): List<SyncedMacro> {
+        val obj = try {
+            JSONObject(jsonText)
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        // Accept either full envelope {"type":"macros.sync","data":{"macros":[...]}} or bare data {"macros":[...]}
+        val data = obj.optJSONObject("data") ?: obj
+        return parseData(data)
+    }
+}
+
 class LinkClient(
     private val context: Context,
     private val onEvent: (String) -> Unit = {},
     private val onStateChange: (Boolean) -> Unit = {},
+    private val onMacrosSync: (List<SyncedMacro>) -> Unit = {},
 ) {
 
     enum class State { DISCONNECTED, CONNECTING, CONNECTED }
@@ -290,6 +334,7 @@ class LinkClient(
                 val data = msg.optJSONObject("data") ?: return
                 val state = data.optString("state", "")
                 val message = data.optString("message", "")
+                com.hwanshen.phantomshade.overlay.PetSyncBus.updateDesktopState(state, message)
                 onEvent("Desktop state: $state${if (message.isNotEmpty()) " · $message" else ""}")
             }
             "bubble.notify" -> {
@@ -338,7 +383,15 @@ class LinkClient(
             "device.status.request" -> sendDeviceStatus()
             "pet.state" -> {
                 val data = msg.optJSONObject("data") ?: return
-                onEvent("Pet state: ${data.optString("state", "")}")
+                val st = data.optString("state", "")
+                val message = data.optString("message", "")
+                com.hwanshen.phantomshade.overlay.PetSyncBus.updateDesktopState(st, message)
+                onEvent("Pet state: $st")
+            }
+            "macros.sync" -> {
+                val macros = MacroSyncParser.parseData(msg.optJSONObject("data"))
+                onMacrosSync(macros)
+                onEvent("Synced ${macros.size} macros from desktop")
             }
             else -> onEvent("Received: ${msg.optString("type")}")
         }
