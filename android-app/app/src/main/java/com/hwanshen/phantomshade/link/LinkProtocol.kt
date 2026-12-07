@@ -27,7 +27,6 @@ enum class MsgType(val wire: String) {
     CLIPBOARD_SYNC("clipboard.sync"),
     URL_OPEN("url.open"),
     MACROS_SYNC("macros.sync"),
-    MACROS_SYNC("macros.sync"),
     DEVICE_STATUS("device.status"),
     DEVICE_STATUS_REQUEST("device.status.request");
 

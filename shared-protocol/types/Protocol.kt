@@ -12,7 +12,7 @@ enum class MsgType {
     STATE_SYNC, BUBBLE_NOTIFY, VOICE_COMMAND, COMMAND_ACK, PET_STATE,
     APPROVAL_REQUEST, APPROVAL_RESPONSE,
     PING, PONG, LINK_RTT, ERROR,
-    FINDMYPHONE_RING, NOTE_PUSH, CLIPBOARD_SYNC, URL_OPEN, MACROS_SYNC, MACROS_SYNC,
+    FINDMYPHONE_RING, NOTE_PUSH, CLIPBOARD_SYNC, URL_OPEN, MACROS_SYNC,
     DEVICE_STATUS, DEVICE_STATUS_REQUEST;
 
     val wire: String get() = when (this) {
@@ -22,7 +22,7 @@ enum class MsgType {
         APPROVAL_REQUEST -> "approval.request"; APPROVAL_RESPONSE -> "approval.response"
         PING -> "ping"; PONG -> "pong"; LINK_RTT -> "link.rtt"; ERROR -> "error"
         FINDMYPHONE_RING -> "findmyphone.ring"; NOTE_PUSH -> "note.push"
-        CLIPBOARD_SYNC -> "clipboard.sync"; URL_OPEN -> "url.open"; MACROS_SYNC -> "macros.sync"; MACROS_SYNC -> "macros.sync"
+        CLIPBOARD_SYNC -> "clipboard.sync"; URL_OPEN -> "url.open"; MACROS_SYNC -> "macros.sync"
         DEVICE_STATUS -> "device.status"; DEVICE_STATUS_REQUEST -> "device.status.request"
     }
 }
@@ -73,8 +73,6 @@ data class FindMyPhoneRing(val durationSec: Int = 30)
 data class NotePush(val text: String)
 data class ClipboardSync(val text: String)
 data class UrlOpen(val url: String)
-data class MacroEntry(val id: String, val trigger: String, val label: String = "")
-data class MacroSync(val macros: List<MacroEntry> = emptyList())
 data class MacroEntry(val id: String, val trigger: String, val label: String = "")
 data class MacroSync(val macros: List<MacroEntry> = emptyList())
 data class DeviceStatus(val device: String = "", val battery: Int = -1, val charging: Boolean = false)
