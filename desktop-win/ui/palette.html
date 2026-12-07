@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Command Palette</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+      height: 100%;
+      overflow: hidden;
+    }
+    .wrap {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.96);
+    }
+    .search-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .search-bar input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: #f8fafc;
+      font-size: 15px;
+      outline: none;
+    }
+    .badge {
+      font-size: 11px;
+      color: #94a3b8;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 5px;
+      padding: 2px 6px;
+    }
+    .list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+    }
+    .item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .item:hover, .item.active {
+      background: rgba(37, 99, 235, 0.35);
+    }
+    .item .kind {
+      font-size: 10px;
+      text-transform: uppercase;
+      color: #a78bfa;
+      border: 1px solid rgba(167, 139, 250, 0.4);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+    .empty {
+      color: #94a3b8;
+      text-align: center;
+      padding: 28px 12px;
+      font-size: 13px;
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 12px;
+      font-size: 11px;
+      color: #94a3b8;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="search-bar">
+      <span>⚡</span>
+      <input type="text" id="palette-input" placeholder="Search commands, macros, tools..." autofocus />
+      <span class="badge">ESC</span>
+    </div>
+    <div id="palette-list" class="list"></div>
+    <div class="footer">
+      <span>↑/↓ navigate · Enter execute</span>
+      <span id="palette-count">0 items</span>
+    </div>
+  </div>
+  <script src="palette.js"></script>
+</body>
+</html>

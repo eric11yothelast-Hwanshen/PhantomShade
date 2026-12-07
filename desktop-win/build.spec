@@ -14,11 +14,18 @@ from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 _ROOT = Path(SPECPATH)  # desktop-win/
 _UI_DIR = _ROOT / "ui"
+_ASSETS_DIR = _ROOT / "assets"
+_HOOKS_DIR = _ROOT / "hooks"
+_ICON_FILE = _ASSETS_DIR / "icon.ico"
 
 # Native libs and data files of sherpa_onnx (_sherpa_onnx*.pyd + onnxruntime DLL)
 # and sounddevice (PortAudio DLL)
 _extra_binaries = []
 _extra_datas = [(str(_UI_DIR), "ui")]
+if _ASSETS_DIR.is_dir():
+    _extra_datas.append((str(_ASSETS_DIR), "assets"))
+if _HOOKS_DIR.is_dir():
+    _extra_datas.append((str(_HOOKS_DIR), "hooks"))
 for _pkg in ("sherpa_onnx", "sounddevice"):
     try:
         _extra_binaries += collect_dynamic_libs(_pkg)
@@ -42,6 +49,7 @@ a = Analysis(
         "pystray",
         "pystray._win32",
         "PIL",
+        "phantomshade.ext",
     ],
     hookspath=[],
     hooksconfig={},
@@ -59,7 +67,7 @@ exe = EXE(
     a.datas,
     a.zipfiles,
     name="PhantomShade",
-    icon=None,
+    icon=str(_ICON_FILE) if _ICON_FILE.is_file() else None,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,

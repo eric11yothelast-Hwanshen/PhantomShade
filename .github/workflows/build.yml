@@ -2,14 +2,16 @@ name: Build
 
 on:
   push:
-    branches: [main, "release/*", "prerelease/*"]
-    tags: ["v*"]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  # ── Windows single-file .exe (PyInstaller) ──────────────────
+  # ── Windows tests + single-file .exe (PyInstaller) ──────────
   build-windows:
     runs-on: windows-latest
     steps:
@@ -26,14 +28,32 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller -r desktop-win/requirements.txt
 
-      - name: Run logic tests
-        run: python desktop-win/tests/test_logic.py
+      - name: Verify five-place version consistency
+        run: |
+          python scripts/check_versions.py
+
+      - name: Run desktop test suite (glob)
+        shell: pwsh
         env:
           PYTHONUTF8: "1"
           PYTHONIOENCODING: "utf-8"
+        run: |
+          $tests = Get-ChildItem -Path "desktop-win\tests\test_*.py" | Sort-Object Name
+          if (-not $tests) {
+            Write-Error "No test_*.py files found under desktop-win\tests"
+            exit 1
+          }
+          foreach ($t in $tests) {
+            Write-Host "=== Running $($t.Name) ==="
+            python $t.FullName
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
 
       - name: Build single-file exe
-        run: pyinstaller desktop-win/build.spec --workpath build/pyi --distpath dist --clean -y
+        run: |
+          pyinstaller desktop-win/build.spec --workpath build/pyi --distpath dist --clean -y
 
       - name: Show artifact
         shell: pwsh
@@ -47,7 +67,7 @@ jobs:
           path: dist/PhantomShade.exe
           if-no-files-found: error
 
-  # ── Android Debug / Release .apk (Gradle) ────────────────────
+  # ── Android unit tests + Debug / Release .apk (Gradle) ──────
   build-android:
     runs-on: ubuntu-latest
     steps:
@@ -65,9 +85,14 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Build APKs
+      - name: Run Android unit tests and build APKs
         working-directory: android-app
-        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+        run: |
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
+          else
+            gradle :app:testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
+          fi
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -77,116 +102,3 @@ jobs:
             android-app/app/build/outputs/apk/debug/*.apk
             android-app/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-
-  # ── Release ─────────────────────────────────────────────────
-  # Trigger (one of):
-  #   1. push a v* tag (manual git push --tags or gh release create)
-  #   2. push a release/<tag> branch (e.g. release/v0.1.0): official release
-  #   3. push a prerelease/<tag> branch (e.g. prerelease/v0.1.1): pre-release
-  #      (PhantomCheck prerelease-first policy: publish a pre-release first,
-  #        then promote after field testing = edit the Release page and uncheck
-  #        Pre-release; the tag is unchanged)
-  # On a branch trigger, CI first creates <tag> at the main head via the API,
-  # then publishes the Release with both platform builds attached.
-  release:
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/prerelease/')
-    needs: [build-windows, build-android]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout (CHANGELOG)
-        uses: actions/checkout@v4
-
-      - name: Resolve tag name
-        id: tag
-        shell: bash
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF" == refs/heads/prerelease/* ]]; then
-            echo "name=${GITHUB_REF_NAME#prerelease/}" >> "$GITHUB_OUTPUT"
-            echo "prerelease=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=${GITHUB_REF_NAME#release/}" >> "$GITHUB_OUTPUT"
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Create tag at main head (branch trigger)
-        if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/prerelease/')
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const tag = '${{ steps.tag.outputs.name }}';
-            // v0.5.0: tag the commit that was actually pushed (context.sha), not
-            // whatever main points at. The two differ whenever the release branch
-            // is pushed before main is updated, and the tag would then point at a
-            // build that was never the one we just compiled.
-            const sha = context.sha;
-            try {
-              await github.rest.git.createRef({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: `refs/tags/${tag}`,
-                sha: sha,
-              });
-              core.info(`Created tag ${tag} at ${sha.slice(0, 7)}`);
-            } catch (e) {
-              core.info(`Tag ${tag} exists or cannot be created: ${e.message}`);
-            }
-
-      - name: Verify the version matches the tag
-        shell: bash
-        run: |
-          TAG="${{ steps.tag.outputs.name }}"
-          TAG="${TAG#v}"
-          APP_VER=$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' desktop-win/phantomshade/version.py)
-          ANDROID_VER=$(sed -n 's/.*versionName "\(.*\)".*/\1/p' android-app/app/build.gradle | head -n1)
-          echo "tag=$TAG desktop=$APP_VER android=$ANDROID_VER"
-          if [ "$TAG" != "$APP_VER" ] || [ "$TAG" != "$ANDROID_VER" ]; then
-            echo "::error::Version mismatch (tag=$TAG desktop=$APP_VER android=$ANDROID_VER). Bump all five places first."
-            exit 1
-          fi
-          grep -q "## v${TAG}" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## v${TAG}' section"; exit 1; }
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Extract release notes from CHANGELOG
-        shell: bash
-        run: |
-          TAG="${{ steps.tag.outputs.name }}"
-          awk -v tag="## ${TAG}" '
-            $0 ~ /^## / && seen { exit }
-            $0 ~ /^## / && index($0, tag) == 1 { seen = 1; next }
-            seen { print }
-          ' CHANGELOG.md > release_body.md
-          if [ ! -s release_body.md ]; then
-            echo "PhantomShade ${TAG}" > release_body.md
-          fi
-          echo "---- release notes ----"
-          cat release_body.md
-
-      - name: Compute .sha256 checksums
-        shell: bash
-        run: |
-          cd artifacts
-          find . -type f \( -name "*.exe" -o -name "*.apk" \) | while read -r f; do
-            sha256sum "$f" > "$f.sha256"
-            cat "$f.sha256"
-          done
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.name }}
-          prerelease: ${{ steps.tag.outputs.prerelease }}
-          body_path: release_body.md
-          generate_release_notes: false
-          files: |
-            artifacts/**/*.exe
-            artifacts/**/*.apk
-            artifacts/**/*.sha256

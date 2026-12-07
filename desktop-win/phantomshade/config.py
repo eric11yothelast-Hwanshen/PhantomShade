@@ -47,6 +47,18 @@ def log_path() -> Path:
     return data_dir() / "PhantomShade.log"
 
 
+def history_db_path() -> Path:
+    """SQLite notification history database path (%LOCALAPPDATA%/PhantomShade/history.db)."""
+    return data_dir() / "history.db"
+
+
+def exports_dir() -> Path:
+    """Directory for exported history JSON and diagnostics ZIP archives."""
+    d = data_dir() / "exports"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 DEFAULTS: dict = {
     "x": 120,
     "y": 120,
@@ -111,6 +123,24 @@ DEFAULTS: dict = {
         # v0.5.0 migration marker: v0.4.0 and earlier always persisted
         # showOnStart=true even though the user never chose it.
         "migrated": False,
+    },
+    # Desktop UI preferences (#39 splash, #45 locale, #46 theme + accent)
+    "ui": {
+        "locale": "en",
+        "theme": "dark",
+        "accent": "#2563eb",
+        "splash": True,
+    },
+    # Global hotkey for Command Palette (#43)
+    "hotkey": {
+        "enabled": True,
+        "modifiers": ["alt"],
+        "vk": 0x20,
+        "label": "Alt+Space",
+    },
+    # Optional floating mini control dock (#44)
+    "miniDock": {
+        "enabled": False,
     },
     # One-time onboarding bubbles (firewall hint / welcome hint)
     "hints": {

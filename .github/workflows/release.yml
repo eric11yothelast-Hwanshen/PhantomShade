@@ -1,0 +1,280 @@
+name: Release
+
+# Two-stage prerelease-first policy (PhantomCheck convention):
+#   1. Push `prerelease/vX.Y.Z` -> tags context.sha, publishes Pre-release
+#   2. Field-test on real devices
+#   3. Push `release/vX.Y.Z` (or `vX.Y.Z` tag) -> patches same tag to official Release
+on:
+  push:
+    branches: ["release/*", "prerelease/*"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ── Resolve tag, create tag at context.sha, verify five-place version sync ──
+  resolve-release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve tag name and prerelease flag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            PRE="false"
+          elif [[ "$GITHUB_REF" == refs/heads/prerelease/* ]]; then
+            TAG="${GITHUB_REF_NAME#prerelease/}"
+            PRE="true"
+          elif [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            TAG="${GITHUB_REF_NAME#release/}"
+            PRE="false"
+          else
+            APP_VER=$(sed -n 's/^APP_VERSION = "\(.*\)"$/\1/p' desktop-win/phantomshade/version.py)
+            TAG="v${APP_VER}"
+            PRE="true"
+          fi
+          VER="${TAG#v}"
+          echo "name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRE}" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag at pushed commit SHA (branch trigger)
+        if: startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/prerelease/')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = '${{ steps.tag.outputs.name }}';
+            // v0.5.0 fix preserved: always tag context.sha (the pushed commit), not main HEAD.
+            const sha = context.sha;
+            try {
+              await github.rest.git.createRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `refs/tags/${tag}`,
+                sha: sha,
+              });
+              core.info(`Created tag ${tag} at ${sha.slice(0, 7)}`);
+            } catch (e) {
+              core.info(`Tag ${tag} exists or cannot be created: ${e.message}`);
+            }
+
+      - name: Verify five-place version consistency against tag
+        shell: bash
+        run: |
+          python scripts/check_versions.py --tag "${{ steps.tag.outputs.name }}"
+
+  # ── Windows Portable .exe + Inno Setup Installer .exe (#68) ──
+  build-windows:
+    needs: [resolve-release]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller -r desktop-win/requirements.txt
+
+      - name: Run desktop test suite (glob)
+        shell: pwsh
+        env:
+          PYTHONUTF8: "1"
+          PYTHONIOENCODING: "utf-8"
+        run: |
+          $tests = Get-ChildItem -Path "desktop-win\tests\test_*.py" | Sort-Object Name
+          foreach ($t in $tests) {
+            Write-Host "=== Running $($t.Name) ==="
+            python $t.FullName
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+
+      - name: Build single-file Portable exe
+        run: |
+          pyinstaller desktop-win/build.spec --workpath build/pyi --distpath dist --clean -y
+
+      - name: Package Portable and Inno Setup installer (#68)
+        shell: pwsh
+        env:
+          REL_TAG: ${{ needs.resolve-release.outputs.tag }}
+          REL_VER: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          $portable = "dist\PhantomShade-Portable-$($env:REL_TAG).exe"
+          Copy-Item "dist\PhantomShade.exe" $portable -Force
+          Write-Host "Created portable build: $portable"
+
+          $issPath = "desktop-win\packaging\PhantomShade.iss"
+          if (Test-Path $issPath) {
+            Write-Host "Found $issPath - installing pinned Inno Setup 6.3.3"
+            choco install innosetup --version=6.3.3 -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $iscc)) {
+              $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+            }
+            if ($iscc -and (Test-Path $iscc)) {
+              & $iscc "/DMyAppVersion=$($env:REL_VER)" "/DDistDir=..\..\dist" $issPath
+              if ($LASTEXITCODE -ne 0) {
+                exit $LASTEXITCODE
+              }
+              $builtSetup = "dist\PhantomShade-Setup-$($env:REL_VER).exe"
+              $taggedSetup = "dist\PhantomShade-Setup-$($env:REL_TAG).exe"
+              if ((Test-Path $builtSetup) -and ($builtSetup -ne $taggedSetup)) {
+                Move-Item $builtSetup $taggedSetup -Force
+              }
+              Write-Host "Created installer build: $taggedSetup"
+            } else {
+              Write-Warning "ISCC.exe not found after install; skipping Setup installer"
+            }
+          } else {
+            Write-Warning "$issPath not found; skipping Setup installer"
+          }
+          Remove-Item "dist\PhantomShade.exe" -Force -ErrorAction SilentlyContinue
+          Get-ChildItem ./dist | ForEach-Object { Write-Host "dist: $($_.Name) ($($_.Length) bytes)" }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhantomShade-windows
+          path: dist/PhantomShade-*.exe
+          if-no-files-found: error
+
+  # ── Android APKs with optional keystore signing (Contract F) ─
+  build-android:
+    needs: [resolve-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Prepare Android release signing keystore (if Secrets configured)
+        shell: bash
+        env:
+          PHANTOM_KEYSTORE_BASE64: ${{ secrets.PHANTOM_KEYSTORE_BASE64 }}
+          PHANTOM_KEYSTORE_PASSWORD: ${{ secrets.PHANTOM_KEYSTORE_PASSWORD }}
+          PHANTOM_KEY_ALIAS: ${{ secrets.PHANTOM_KEY_ALIAS }}
+          PHANTOM_KEY_PASSWORD: ${{ secrets.PHANTOM_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PHANTOM_KEYSTORE_BASE64" ] && [ -n "$PHANTOM_KEYSTORE_PASSWORD" ] && [ -n "$PHANTOM_KEY_ALIAS" ] && [ -n "$PHANTOM_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/phantomshade-release.jks"
+            printf '%s' "$PHANTOM_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+            if [ ! -s "$KEYSTORE_PATH" ]; then
+              rm -f "$KEYSTORE_PATH"
+              echo "::error::Decoded keystore is empty (0 bytes)."
+              exit 1
+            fi
+            echo "PHANTOM_KEYSTORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+            echo "PHANTOM_KEYSTORE_PASSWORD=${PHANTOM_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "PHANTOM_KEY_ALIAS=${PHANTOM_KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "PHANTOM_KEY_PASSWORD=${PHANTOM_KEY_PASSWORD}" >> "$GITHUB_ENV"
+            echo "Release signing keystore prepared."
+          else
+            echo "Signing secrets not configured; falling back to debug signing."
+          fi
+
+      - name: Run Android unit tests and build APKs
+        working-directory: android-app
+        run: |
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
+          else
+            gradle :app:testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: Upload Android release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhantomShade-android
+          path: |
+            android-app/app/build/outputs/apk/debug/*.apk
+            android-app/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  # ── Publish GitHub Release with .sha256 sidecars + SHA256SUMS.txt ──
+  publish-release:
+    needs: [resolve-release, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (CHANGELOG)
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Extract release notes from CHANGELOG
+        shell: bash
+        run: |
+          TAG="${{ needs.resolve-release.outputs.tag }}"
+          awk -v tag="## ${TAG}" '
+            $0 ~ /^## / && seen { exit }
+            $0 ~ /^## / && index($0, tag) == 1 { seen = 1; next }
+            seen { print }
+          ' CHANGELOG.md > release_body.md
+          if [ ! -s release_body.md ]; then
+            echo "PhantomShade ${TAG}" > release_body.md
+          fi
+          echo "---- release notes ----"
+          cat release_body.md
+
+      - name: Compute per-asset .sha256 sidecars and combined SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          : > SHA256SUMS.txt
+          find . -type f \( -name "*.exe" -o -name "*.apk" \) | sort | while read -r f; do
+            base=$(basename "$f")
+            dir=$(dirname "$f")
+            (cd "$dir" && sha256sum "$base") > "$f.sha256"
+            cat "$f.sha256" >> SHA256SUMS.txt
+          done
+          echo "---- SHA256SUMS.txt ----"
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.resolve-release.outputs.tag }}
+          prerelease: ${{ needs.resolve-release.outputs.prerelease }}
+          body_path: release_body.md
+          generate_release_notes: false
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.apk
+            artifacts/**/*.sha256
+            artifacts/SHA256SUMS.txt
