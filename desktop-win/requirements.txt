@@ -1,5 +1,5 @@
-# 幻影桌面端執行依賴
-pywebview>=5.4
+# 幻影桌面端執行依賴（鎖 5.x：PyInstaller hiddenimports 對應此版本的模組佈局）
+pywebview>=5.0,<6
 
 # 語音喚醒（可選，config.json voice.enabled=true 時才需要）
 # pip install sherpa-onnx sounddevice

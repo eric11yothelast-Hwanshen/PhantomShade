@@ -18,8 +18,6 @@ a = Analysis(
         "webview",
         "webview.platforms.edgechromium",
         "webview.platforms.winforms",
-        "clr_loader",
-        "clr",
     ],
     hookspath=[],
     hooksconfig={},
