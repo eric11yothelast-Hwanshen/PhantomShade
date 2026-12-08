@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <defs><linearGradient id="pg-grad" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#c4b5fd"/><stop offset="55%" stop-color="#8b5cf6"/><stop offset="100%" stop-color="#4338ca"/></linearGradient><radialGradient id="pg-core" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#67e8f9" stop-opacity="0.95"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient></defs>
+  <style>
+    @keyframes ps-breathe { 0%,100% { transform: translateY(0px) scaleY(1); } 50% { transform: translateY(-4px) scaleY(1.02); } }
+    @keyframes ps-shake { 0%,100% { transform: translateX(0px); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+    .pet-body { transform-origin: 96px 110px; animation: ps-breathe 2.8s ease-in-out infinite; }
+    .pet-body.shake { animation: ps-shake 0.35s ease-in-out infinite; }
+    .pet-pupil { transition: transform 0.08s ease-out; }
+    
+  </style>
+  <ellipse cx="96" cy="166" rx="44" ry="9" fill="#1e1b4b" opacity="0.35"><animate attributeName="rx" values="44;38;44" dur="2.8s" repeatCount="indefinite"/></ellipse>
+  <g class="pet-body">
+    <path d="M48 96 C48 52, 144 52, 144 96 L144 146 Q132 158 120 146 Q108 134 96 146 Q84 158 72 146 Q60 134 48 146 Z" fill="url(#pg-grad)" stroke="#ddd6fe" stroke-width="2.5"/>
+    <path d="M62 66 Q76 52 102 52" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.45"/>
+    <circle cx="96" cy="122" r="16" fill="url(#pg-core)"><animate attributeName="r" values="14;18;14" dur="2.2s" repeatCount="indefinite"/></circle>
+    <ellipse cx="64" cy="96" rx="7" ry="4" fill="#f472b6" opacity="0.55"/><ellipse cx="128" cy="96" rx="7" ry="4" fill="#f472b6" opacity="0.55"/>
+    <g class="pet-eye" data-gaze="eye"><ellipse cx="78" cy="84" rx="10" ry="12" fill="#0f172a"><animate attributeName="ry" values="12;12;1.5;12" keyTimes="0;0.92;0.96;1" dur="4.2s" repeatCount="indefinite"/></ellipse><ellipse cx="114" cy="84" rx="10" ry="12" fill="#0f172a"><animate attributeName="ry" values="12;12;1.5;12" keyTimes="0;0.92;0.96;1" dur="4.2s" repeatCount="indefinite"/></ellipse><g class="pet-pupil" data-gaze="pupil"><circle cx="79" cy="83" r="4.5" fill="#38bdf8"/><circle cx="77" cy="81" r="1.8" fill="#ffffff"/><circle cx="115" cy="83" r="4.5" fill="#38bdf8"/><circle cx="113" cy="81" r="1.8" fill="#ffffff"/></g></g>
+    <ellipse cx="96" cy="100" rx="5" ry="6" fill="#0f172a"/>
+  </g>
+  <g stroke="#7dd3fc" stroke-width="2.5" stroke-linecap="round" opacity="0.8"><line x1="28" y1="70" x2="18" y2="62"/><line x1="26" y1="90" x2="14" y2="90"/><line x1="164" y1="70" x2="174" y2="62"/><line x1="166" y1="90" x2="178" y2="90"/></g>
+</svg>

@@ -1,0 +1,15 @@
+{
+  "macro.act_launch_exe": "啟動程式 / 路徑",
+  "macro.act_open_url": "開啟網頁 URL",
+  "macro.act_send_hotkey": "發送鍵盤快捷鍵",
+  "macro.act_run_powershell": "執行 PowerShell（需審批）",
+  "macro.act_run_python": "執行 Python（需審批）",
+  "macro.act_webhook": "HTTP Webhook",
+  "macro.btn_edit": "編輯",
+  "macro.btn_delete": "刪除",
+  "macro.saved_synced": "已儲存巨集並非同步同步至手機",
+  "macro.value_ph_url": "https://example.com",
+  "macro.value_ph_path": "C:\\Windows\\notepad.exe",
+  "macro.value_ph_hotkey": "Ctrl+Shift+S",
+  "macro.value_ph_script": "Write-Output 'Hello'"
+}

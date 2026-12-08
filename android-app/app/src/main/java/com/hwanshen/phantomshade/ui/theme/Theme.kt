@@ -18,6 +18,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -186,6 +187,8 @@ object ShadeTokens {
     const val TabTransitionExitMs = 150
 }
 
+val LocalHighContrast = staticCompositionLocalOf { false }
+
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
@@ -196,17 +199,33 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun PhantomShadeTheme(
     darkTheme: Boolean,
     dynamicColor: Boolean = false,
+    accentPreset: AccentPreset = AccentPreset.PURPLE,
+    highContrast: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
+    val baseScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         darkTheme -> ShadeDarkColorScheme
         else -> ShadeLightColorScheme
     }
-    val semanticColors = if (darkTheme) ShadeDarkSemanticColors else ShadeLightSemanticColors
+    val colorScheme = WcagContrast.applyAccentAndContrast(
+        base = baseScheme,
+        preset = accentPreset,
+        darkTheme = darkTheme,
+        dynamicColor = dynamicColor,
+        highContrast = highContrast,
+    )
+    val baseSemantic = if (darkTheme) ShadeDarkSemanticColors else ShadeLightSemanticColors
+    val semanticColors = if (highContrast) {
+        baseSemantic.copy(
+            cardBorder = if (darkTheme) Color.White.copy(alpha = 0.55f) else Color(0xFF0F172A).copy(alpha = 0.60f),
+        )
+    } else {
+        baseSemantic
+    }
     val view = LocalView.current
 
     if (!view.isInEditMode) {
@@ -222,7 +241,10 @@ fun PhantomShadeTheme(
         }
     }
 
-    CompositionLocalProvider(LocalShadeSemanticColors provides semanticColors) {
+    CompositionLocalProvider(
+        LocalShadeSemanticColors provides semanticColors,
+        LocalHighContrast provides highContrast,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = ShadeTypography,
@@ -236,6 +258,8 @@ fun PhantomShadeTheme(
 fun PhantomShadeTheme(
     themeMode: ThemeMode,
     dynamicColor: Boolean = false,
+    accentPreset: AccentPreset = AccentPreset.PURPLE,
+    highContrast: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val effectiveDark = when (themeMode) {
@@ -246,6 +270,8 @@ fun PhantomShadeTheme(
     PhantomShadeTheme(
         darkTheme = effectiveDark,
         dynamicColor = dynamicColor,
+        accentPreset = accentPreset,
+        highContrast = highContrast,
         content = content,
     )
 }

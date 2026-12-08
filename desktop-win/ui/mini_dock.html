@@ -1,123 +1,566 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PhantomShade Mini Dock</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body {
-      background: #0f172a;
-      color: #e2e8f0;
-      font-family: "Segoe UI", system-ui, sans-serif;
+    :root {
+      --dk-bg: rgba(15, 23, 42, 0.90);
+      --dk-surface: rgba(30, 41, 59, 0.84);
+      --dk-border: rgba(167, 139, 250, 0.42);
+      --dk-text: #f1f5f9;
+      --dk-muted: #94a3b8;
+      --dk-accent: #818cf8;
+      --dk-active-bg: #2563eb;
+      --dk-active-border: #60a5fa;
+      --dk-danger: #fca5a5;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
       height: 100%;
+      background: transparent;
+      color: var(--dk-text);
+      font-family: "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
       overflow: hidden;
       user-select: none;
     }
+
+    /* Expanded horizontal dock bar */
     .dock {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 4px;
+      width: 100%;
       height: 100%;
-      padding: 6px 10px;
-      border: 1px solid rgba(167, 139, 250, 0.45);
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.94);
+      padding: 6px 8px;
+      border: 1px solid var(--dk-border);
+      border-radius: 14px;
+      background: var(--dk-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 12px 28px rgba(2, 6, 23, 0.55);
     }
+
+    .dock-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .dock-sep {
+      width: 1px;
+      height: 22px;
+      background: rgba(148, 163, 184, 0.22);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+
+    .drag-grip {
+      width: 16px;
+      height: 30px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      color: var(--dk-muted);
+      font-size: 12px;
+      cursor: ns-resize;
+      flex-shrink: 0;
+    }
+
+    .drag-grip:hover {
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--dk-text);
+    }
+
     .btn {
-      border: 1px solid rgba(148, 163, 184, 0.35);
+      min-width: 28px;
+      height: 30px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
       border-radius: 8px;
-      background: rgba(30, 41, 59, 0.9);
-      color: #e2e8f0;
-      font-size: 14px;
-      padding: 6px 9px;
+      background: var(--dk-surface);
+      color: var(--dk-text);
+      font-size: 13px;
+      padding: 0 7px;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex-shrink: 0;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease;
     }
-    .btn:hover { border-color: #a78bfa; background: rgba(51, 65, 85, 0.95); }
-    .btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
-    .btn.danger { color: #fca5a5; }
-    .hidden { display: none !important; }
+
+    .btn:hover {
+      border-color: var(--dk-accent);
+      background: rgba(51, 65, 85, 0.96);
+    }
+
+    .btn.active {
+      background: var(--dk-active-bg);
+      border-color: var(--dk-active-border);
+      color: #ffffff;
+    }
+
+    .btn.danger {
+      color: var(--dk-danger);
+    }
+
+    .btn.macro-btn {
+      max-width: 58px;
+      font-size: 11px;
+      padding: 0 6px;
+      background: rgba(99, 102, 241, 0.18);
+      border-color: rgba(129, 140, 248, 0.38);
+      color: #e0e7ff;
+    }
+
+    .macro-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .macros-row {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Collapsed 12px x 128px edge handle */
+    .collapsed-handle {
+      display: none;
+      width: 12px;
+      height: 128px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid var(--dk-border);
+      background: var(--dk-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .collapsed-handle.edge-right {
+      border-radius: 10px 0 0 10px;
+      border-right: none;
+    }
+
+    .collapsed-handle.edge-left {
+      border-radius: 0 10px 10px 0;
+      border-left: none;
+    }
+
+    .collapsed-handle:hover {
+      background: rgba(30, 41, 59, 0.96);
+      border-color: #c4b5fd;
+    }
+
+    .handle-bar {
+      width: 3px;
+      height: 44px;
+      border-radius: 999px;
+      background: rgba(167, 139, 250, 0.72);
+    }
+
+    .handle-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #94a3b8;
+    }
+
+    .handle-dot.listening {
+      background: #34d399;
+      box-shadow: 0 0 6px rgba(52, 211, 153, 0.85);
+    }
+
+    .handle-dot.dnd {
+      background: #fbbf24;
+    }
+
+    body.collapsed .dock {
+      display: none;
+    }
+
+    body.collapsed .collapsed-handle {
+      display: flex;
+    }
   </style>
 </head>
 <body>
-  <div class="dock">
-    <button class="btn" id="dk-pet" title="Show/Hide Pet">👻</button>
-    <button class="btn" id="dk-mic" title="Mute/Unmute Microphone">🎙</button>
-    <button class="btn hidden" id="dk-ct" title="Toggle Click-Through">🖱</button>
-    <button class="btn" id="dk-dnd" title="Do Not Disturb">🔕</button>
-    <button class="btn" id="dk-phone" title="Disconnect Phone">🔌</button>
-    <button class="btn" id="dk-palette" title="Command Palette">⚡</button>
-    <button class="btn" id="dk-console" title="Open Console">⚙</button>
-    <button class="btn danger" id="dk-close" title="Close Mini Dock">✖</button>
+  <div id="dock-handle" class="collapsed-handle edge-right" role="button" tabindex="0" title="Hover to expand Mini Dock" aria-label="Hover to expand Mini Dock">
+    <span id="handle-dot" class="handle-dot"></span>
+    <span class="handle-bar" aria-hidden="true"></span>
   </div>
-  <script>
-    "use strict";
-    (function () {
-      const $ = function (id) { return document.getElementById(id); };
-      const api = function () { return window.pywebview ? window.pywebview.api : null; };
-      let state = { dnd: false, voiceRunning: false, hasClickThrough: false, clickThrough: false, clientCount: 0 };
-      let petVisible = true;
 
-      async function sync() {
-        const a = api();
-        if (!a) return;
-        try {
-          state = JSON.parse(await a.get_dock_state()) || state;
-          $("dk-mic").classList.toggle("active", !!state.voiceRunning);
-          $("dk-dnd").classList.toggle("active", !!state.dnd);
-          $("dk-ct").classList.toggle("hidden", !state.hasClickThrough);
-          $("dk-ct").classList.toggle("active", !!state.clickThrough);
-        } catch (e) {}
+  <div id="dock-bar" class="dock" role="toolbar" aria-label="Mini Dock">
+    <div class="dock-group">
+      <div id="dk-drag" class="drag-grip" title="Drag vertically" aria-label="Drag vertically">⋮⋮</div>
+      <button class="btn" id="dk-pet" type="button" title="Show / Hide Pet">👻</button>
+      <button class="btn" id="dk-mic" type="button" title="Mute / Unmute Mic">🎙</button>
+      <button class="btn hidden" id="dk-ct" type="button" title="Toggle Click-Through">🖱</button>
+      <button class="btn" id="dk-dnd" type="button" title="Do Not Disturb">🔕</button>
+      <button class="btn" id="dk-console" type="button" title="Open Main Window">🏠</button>
+    </div>
+
+    <div class="dock-sep" aria-hidden="true"></div>
+    <div id="dk-macros" class="macros-row"></div>
+    <div class="dock-sep" aria-hidden="true"></div>
+
+    <div class="dock-group">
+      <button class="btn" id="dk-pin" type="button" title="Pin Open">📌</button>
+      <button class="btn" id="dk-edge" type="button" title="Switch Edge">⇄</button>
+      <button class="btn danger" id="dk-close" type="button" title="Close Mini Dock">✕</button>
+    </div>
+  </div>
+
+  <script src="shared/bridge.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var i18nBundle = {};
+      var state = {
+        dnd: false,
+        voiceRunning: false,
+        hasClickThrough: false,
+        clickThrough: false,
+        clientCount: 0,
+        petResident: true,
+        petVisible: true,
+        edge: "right",
+        autoCollapse: true,
+        pinned: false,
+        macros: [],
+      };
+
+      var collapsed = false;
+      var dragging = false;
+      var lastScreenY = 0;
+      var accumDy = 0;
+      var dragRaf = 0;
+      var expandTimer = null;
+      var collapseTimer = null;
+
+      var handleEl = document.getElementById("dock-handle");
+      var handleDotEl = document.getElementById("handle-dot");
+      var dockBarEl = document.getElementById("dock-bar");
+      var dragEl = document.getElementById("dk-drag");
+      var petBtn = document.getElementById("dk-pet");
+      var micBtn = document.getElementById("dk-mic");
+      var ctBtn = document.getElementById("dk-ct");
+      var dndBtn = document.getElementById("dk-dnd");
+      var consoleBtn = document.getElementById("dk-console");
+      var macrosEl = document.getElementById("dk-macros");
+      var pinBtn = document.getElementById("dk-pin");
+      var edgeBtn = document.getElementById("dk-edge");
+      var closeBtn = document.getElementById("dk-close");
+
+      function t(key, fallback, vars) {
+        var str = (i18nBundle && Object.prototype.hasOwnProperty.call(i18nBundle, key))
+          ? i18nBundle[key]
+          : (fallback != null ? fallback : key);
+        if (vars && typeof str === "string") {
+          Object.keys(vars).forEach(function (k) {
+            str = str.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+          });
+        }
+        return str;
       }
 
-      $("dk-pet").addEventListener("click", async function () {
-        const a = api();
-        if (!a) return;
-        if (petVisible) { await a.hide_pet(); petVisible = false; }
-        else { await a.show_pet(); petVisible = true; }
-      });
-      $("dk-mic").addEventListener("click", async function () {
-        const a = api();
-        if (!a) return;
-        if (state.voiceRunning) await a.stop_voice();
-        else await a.start_voice();
-        await sync();
-      });
-      $("dk-ct").addEventListener("click", async function () {
-        const a = api();
-        if (!a) return;
-        await a.toggle_click_through();
-        await sync();
-      });
-      $("dk-dnd").addEventListener("click", async function () {
-        const a = api();
-        if (!a) return;
-        await a.set_setting("dnd", !state.dnd);
-        await sync();
-      });
-      $("dk-phone").addEventListener("click", async function () {
-        const a = api();
-        if (!a) return;
-        await a.disconnect_phone();
-        await sync();
-      });
-      $("dk-palette").addEventListener("click", function () {
-        const a = api();
-        if (a) a.open_palette();
-      });
-      $("dk-console").addEventListener("click", function () {
-        const a = api();
-        if (a) a.open_console();
-      });
-      $("dk-close").addEventListener("click", function () {
-        const a = api();
-        if (a) a.close_mini_dock();
+      function callSilent(method, args) {
+        if (!window.PhantomBridge) return Promise.resolve(null);
+        if (typeof window.PhantomBridge.safeBridgeCallWithOptions === "function") {
+          return window.PhantomBridge.safeBridgeCallWithOptions(method, args || [], { silent: true })
+            .catch(function () { return null; });
+        }
+        return window.PhantomBridge.safeBridgeCall.apply(window.PhantomBridge, [method].concat(args || []))
+          .catch(function () { return null; });
+      }
+
+      function jsonSilent(method, args) {
+        return callSilent(method, args).then(function (raw) {
+          if (raw == null || raw === "") return null;
+          if (typeof raw === "string") {
+            try { return JSON.parse(raw); } catch (_) { return null; }
+          }
+          return raw;
+        });
+      }
+
+      function setCollapsedUI(nextCollapsed) {
+        collapsed = Boolean(nextCollapsed);
+        document.body.classList.toggle("collapsed", collapsed);
+      }
+
+      function renderMacros() {
+        macrosEl.innerHTML = "";
+        var list = Array.isArray(state.macros) ? state.macros.slice(0, 3) : [];
+        if (!list.length) {
+          var emptyBtn = document.createElement("span");
+          emptyBtn.style.fontSize = "11px";
+          emptyBtn.style.color = "var(--dk-muted)";
+          emptyBtn.style.padding = "0 4px";
+          emptyBtn.textContent = "—";
+          emptyBtn.title = t("pet.dock.no_macros", "No macros");
+          macrosEl.appendChild(emptyBtn);
+          return;
+        }
+        list.forEach(function (m) {
+          if (!m || !m.id) return;
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn macro-btn";
+          var name = String(m.name || m.trigger || m.id);
+          btn.title = t("pet.dock.run_macro", "Run Macro: {name}", { name: name });
+          btn.setAttribute("aria-label", btn.title);
+          var lbl = document.createElement("span");
+          lbl.className = "macro-label";
+          lbl.textContent = "⚡" + name;
+          btn.appendChild(lbl);
+          btn.addEventListener("click", function () {
+            callSilent("macro_run_test", [String(m.id)]);
+          });
+          macrosEl.appendChild(btn);
+        });
+      }
+
+      function render() {
+        var dockTitle = t("pet.dock.title", "Mini Dock");
+        dockBarEl.setAttribute("aria-label", dockTitle);
+
+        handleEl.title = t("pet.dock.handle_title", "Hover to expand Mini Dock");
+        handleEl.setAttribute("aria-label", handleEl.title);
+        handleEl.classList.toggle("edge-left", state.edge === "left");
+        handleEl.classList.toggle("edge-right", state.edge !== "left");
+
+        handleDotEl.classList.toggle("listening", Boolean(state.voiceRunning));
+        handleDotEl.classList.toggle("dnd", Boolean(state.dnd));
+
+        dragEl.title = t("pet.dock.drag", "Drag vertically");
+        dragEl.setAttribute("aria-label", dragEl.title);
+
+        petBtn.title = t("pet.dock.toggle_pet", "Show / Hide Pet");
+        petBtn.setAttribute("aria-label", petBtn.title);
+        petBtn.classList.toggle("active", Boolean(state.petResident && state.petVisible));
+
+        micBtn.title = t("pet.dock.toggle_mic", "Mute / Unmute Mic");
+        micBtn.setAttribute("aria-label", micBtn.title);
+        micBtn.classList.toggle("active", Boolean(state.voiceRunning));
+
+        ctBtn.title = t("pet.dock.toggle_ct", "Toggle Click-Through");
+        ctBtn.setAttribute("aria-label", ctBtn.title);
+        ctBtn.classList.toggle("hidden", !state.hasClickThrough);
+        ctBtn.classList.toggle("active", Boolean(state.clickThrough));
+
+        dndBtn.title = t("pet.dock.toggle_dnd", "Do Not Disturb");
+        dndBtn.setAttribute("aria-label", dndBtn.title);
+        dndBtn.classList.toggle("active", Boolean(state.dnd));
+
+        consoleBtn.title = t("pet.dock.open_main", "Open Main Window");
+        consoleBtn.setAttribute("aria-label", consoleBtn.title);
+
+        pinBtn.title = t("pet.dock.pin", "Pin Open");
+        pinBtn.setAttribute("aria-label", pinBtn.title);
+        pinBtn.classList.toggle("active", Boolean(state.pinned));
+
+        edgeBtn.title = t("pet.dock.edge_toggle", "Switch Edge");
+        edgeBtn.setAttribute("aria-label", edgeBtn.title);
+        edgeBtn.textContent = state.edge === "left" ? "↦" : "↤";
+
+        closeBtn.title = t("pet.dock.close", "Close Mini Dock");
+        closeBtn.setAttribute("aria-label", closeBtn.title);
+
+        renderMacros();
+      }
+
+      function sync() {
+        jsonSilent("get_dock_state_v2", []).then(function (data) {
+          if (!data || typeof data !== "object") return;
+          if (data.i18nBundle && typeof data.i18nBundle === "object") {
+            i18nBundle = data.i18nBundle;
+          }
+          state = Object.assign({}, state, data);
+          render();
+        });
+      }
+
+      function expandDock() {
+        if (collapseTimer) {
+          clearTimeout(collapseTimer);
+          collapseTimer = null;
+        }
+        if (!collapsed) return;
+        setCollapsedUI(false);
+        jsonSilent("mini_dock_set_layout", [false, state.edge || "right"]);
+      }
+
+      function collapseDock() {
+        if (expandTimer) {
+          clearTimeout(expandTimer);
+          expandTimer = null;
+        }
+        if (collapsed || state.pinned || !state.autoCollapse || dragging) return;
+        setCollapsedUI(true);
+        jsonSilent("mini_dock_set_layout", [true, state.edge || "right"]);
+      }
+
+      function applyI18n(detail) {
+        if (detail && detail.bundle && typeof detail.bundle === "object") {
+          i18nBundle = detail.bundle;
+        }
+        render();
+      }
+
+      document.documentElement.addEventListener("mouseenter", function () {
+        if (collapseTimer) {
+          clearTimeout(collapseTimer);
+          collapseTimer = null;
+        }
+        if (collapsed) {
+          expandTimer = setTimeout(expandDock, 120);
+        }
       });
 
-      window.addEventListener("pywebviewready", sync);
-      setTimeout(sync, 300);
-      setInterval(sync, 2500);
+      document.documentElement.addEventListener("mouseleave", function () {
+        if (expandTimer) {
+          clearTimeout(expandTimer);
+          expandTimer = null;
+        }
+        if (!state.pinned && state.autoCollapse && !dragging && !collapsed) {
+          collapseTimer = setTimeout(collapseDock, 350);
+        }
+      });
+
+      handleEl.addEventListener("click", expandDock);
+      handleEl.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          expandDock();
+        }
+      });
+
+      function flushDrag() {
+        dragRaf = 0;
+        if (!accumDy) return;
+        var dy = Math.round(accumDy);
+        accumDy = 0;
+        if (dy) {
+          callSilent("drag_aux_window", ["mini_dock", 0, dy]);
+        }
+      }
+
+      dragEl.addEventListener("pointerdown", function (ev) {
+        if (ev.button !== 0) return;
+        dragging = true;
+        lastScreenY = ev.screenY;
+        accumDy = 0;
+        if (dragEl.setPointerCapture) {
+          try { dragEl.setPointerCapture(ev.pointerId); } catch (_) {}
+        }
+      });
+
+      dragEl.addEventListener("pointermove", function (ev) {
+        if (!dragging) return;
+        var dy = ev.screenY - lastScreenY;
+        lastScreenY = ev.screenY;
+        accumDy += dy;
+        if (!dragRaf) {
+          dragRaf = requestAnimationFrame(flushDrag);
+        }
+      });
+
+      function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        flushDrag();
+        callSilent("drag_aux_window_end", ["mini_dock"]);
+      }
+
+      dragEl.addEventListener("pointerup", endDrag);
+      dragEl.addEventListener("pointercancel", endDrag);
+
+      petBtn.addEventListener("click", function () {
+        if (state.petResident && state.petVisible) {
+          callSilent("hide_pet", []).then(sync);
+        } else if (!state.petResident) {
+          callSilent("toggle_pet_resident", [true]).then(function () {
+            return callSilent("show_pet", []);
+          }).then(sync);
+        } else {
+          callSilent("show_pet", []).then(sync);
+        }
+      });
+
+      micBtn.addEventListener("click", function () {
+        var fn = state.voiceRunning ? "stop_voice" : "start_voice";
+        callSilent(fn, []).then(sync);
+      });
+
+      ctBtn.addEventListener("click", function () {
+        callSilent("toggle_click_through", []).then(sync);
+      });
+
+      dndBtn.addEventListener("click", function () {
+        callSilent("set_setting", ["dnd", !state.dnd]).then(sync);
+      });
+
+      consoleBtn.addEventListener("click", function () {
+        callSilent("open_console", []);
+      });
+
+      pinBtn.addEventListener("click", function () {
+        var nextPinned = !Boolean(state.pinned);
+        state.pinned = nextPinned;
+        render();
+        jsonSilent("mini_dock_set_prefs", [JSON.stringify({ pinned: nextPinned })]).then(function () {
+          if (nextPinned && collapsed) expandDock();
+        });
+      });
+
+      edgeBtn.addEventListener("click", function () {
+        var nextEdge = state.edge === "left" ? "right" : "left";
+        state.edge = nextEdge;
+        render();
+        jsonSilent("mini_dock_set_layout", [collapsed, nextEdge]);
+      });
+
+      closeBtn.addEventListener("click", function () {
+        callSilent("close_mini_dock", []);
+      });
+
+      window.addEventListener("i18n.changed", function (ev) {
+        applyI18n(ev && ev.detail);
+      });
+
+      window.PhantomI18n = {
+        apply: applyI18n,
+        t: t,
+      };
+
+      render();
+      sync();
+      setInterval(sync, 3000);
     })();
   </script>
 </body>

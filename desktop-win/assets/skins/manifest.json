@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "phantom-ghost",
+      "name": "Phantom Ghost",
+      "nameI18n": {
+        "en": "Phantom Ghost",
+        "zh-TW": "幽靈幻影"
+      },
+      "path": "phantom-ghost",
+      "category": "builtin",
+      "tags": [
+        "builtin",
+        "ghost",
+        "cute",
+        "neon"
+      ],
+      "preview": "idle.svg"
+    },
+    {
+      "id": "pixel-cat",
+      "name": "Pixel Cat",
+      "nameI18n": {
+        "en": "Pixel Cat",
+        "zh-TW": "像素小貓"
+      },
+      "path": "pixel-cat",
+      "category": "builtin",
+      "tags": [
+        "builtin",
+        "pixel",
+        "cat",
+        "retro"
+      ],
+      "preview": "idle.svg"
+    },
+    {
+      "id": "cyber-orb",
+      "name": "Cyber Orb",
+      "nameI18n": {
+        "en": "Cyber Orb",
+        "zh-TW": "賽博機甲球"
+      },
+      "path": "cyber-orb",
+      "category": "builtin",
+      "tags": [
+        "builtin",
+        "cyber",
+        "mecha",
+        "sci-fi"
+      ],
+      "preview": "idle.svg"
+    },
+    {
+      "id": "light-spirit",
+      "name": "Light Spirit",
+      "nameI18n": {
+        "en": "Light Spirit",
+        "zh-TW": "極簡光球"
+      },
+      "path": "light-spirit",
+      "category": "builtin",
+      "tags": [
+        "builtin",
+        "minimal",
+        "spirit",
+        "calm"
+      ],
+      "preview": "idle.svg"
+    }
+  ]
+}

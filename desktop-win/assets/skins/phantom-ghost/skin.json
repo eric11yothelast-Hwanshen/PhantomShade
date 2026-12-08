@@ -1,0 +1,203 @@
+{
+  "name": "Phantom Ghost",
+  "nameI18n": {
+    "en": "Phantom Ghost",
+    "zh-TW": "幽靈幻影"
+  },
+  "author": "PhantomShade",
+  "version": "1.0.0",
+  "category": "builtin",
+  "tags": [
+    "builtin",
+    "ghost",
+    "cute",
+    "neon"
+  ],
+  "preview": "idle.svg",
+  "defaults": {
+    "scale": 1.0,
+    "glowColor": "#a78bfa"
+  },
+  "states": {
+    "idle": {
+      "type": "svg",
+      "src": "idle.svg",
+      "glow": "#60a5fa",
+      "animation": "float"
+    },
+    "thinking": {
+      "type": "svg",
+      "src": "thinking.svg",
+      "glow": "#fbbf24",
+      "animation": "float-fast"
+    },
+    "coding": {
+      "type": "svg",
+      "src": "coding.svg",
+      "glow": "#34d399",
+      "animation": "float"
+    },
+    "building": {
+      "type": "svg",
+      "src": "building.svg",
+      "glow": "#fb923c",
+      "animation": "float-rapid"
+    },
+    "listening": {
+      "type": "svg",
+      "src": "listening.svg",
+      "glow": "#22d3ee",
+      "animation": "float-med"
+    },
+    "processing": {
+      "type": "svg",
+      "src": "processing.svg",
+      "glow": "#f472b6",
+      "animation": "float-fast"
+    },
+    "error": {
+      "type": "svg",
+      "src": "error.svg",
+      "glow": "#f87171",
+      "animation": "shake"
+    },
+    "done": {
+      "type": "svg",
+      "src": "done.svg",
+      "glow": "#a78bfa",
+      "animation": "bounce"
+    },
+    "sleeping": {
+      "type": "svg",
+      "src": "sleeping.svg",
+      "glow": "#818cf8",
+      "animation": "sleep"
+    },
+    "dragging": {
+      "type": "svg",
+      "src": "dragging.svg",
+      "glow": "#38bdf8",
+      "animation": "none"
+    },
+    "petting": {
+      "type": "svg",
+      "src": "petting.svg",
+      "glow": "#f472b6",
+      "animation": "bounce"
+    }
+  },
+  "reactions": {
+    "PreToolUse": {
+      "state": "coding",
+      "sound": ""
+    },
+    "Building": {
+      "state": "building",
+      "sound": ""
+    },
+    "Error": {
+      "state": "error",
+      "sound": ""
+    },
+    "Success": {
+      "state": "done",
+      "sound": ""
+    }
+  },
+  "sounds": {},
+  "persona": {
+    "quotes": {
+      "morning": {
+        "zh-TW": [
+          "早安！幽靈系統已充能完畢，今天也一起衝刺吧～",
+          "早安安！昨晚有沒有夢見乾淨俐落的 git log？",
+          "哈囉新的一天，靈能光環 100% 就緒！",
+          "早安呀，喝杯水再開啟今天的程式冒險吧！"
+        ],
+        "en": [
+          "Good morning! Spectral core at 100%—ready to ship today!",
+          "Morning! Hope you dreamed of clean git diffs.",
+          "A brand-new day! Phantom aura fully charged.",
+          "Morning! Grab some water before we dive into code."
+        ]
+      },
+      "coding": {
+        "zh-TW": [
+          "這段邏輯超順暢的，繼續保持這股氣勢！",
+          "正在默默守護你的每一次存檔與 commit～",
+          "專注模式全開，Bug 退散！",
+          "你的鍵盤節奏聽起來像魔法咒語一樣厲害！"
+        ],
+        "en": [
+          "That logic is flowing cleanly—keep that momentum!",
+          "Guarding every save and commit right beside you~",
+          "Focus aura on! Bugs stay clear of this desk.",
+          "Your typing cadence sounds like pure wizardry!"
+        ]
+      },
+      "error": {
+        "zh-TW": [
+          "哎呀卡關了嗎？深呼吸，我們一行一行看 stack trace～",
+          "沒關係，每個大神都是從修好紅字開始的！",
+          "別灰心，小幽靈陪你一起抓出那隻調皮的 Bug。",
+          "先喝口水休息 30 秒，換個角度馬上就通了！"
+        ],
+        "en": [
+          "Oops, hit a snag? Deep breath—let's trace it line by line.",
+          "No worries, every legend starts by taming red errors!",
+          "Don't sweat it, I'm right here to hunt that bug with you.",
+          "Take a 30-second breather; the fix will click right away!"
+        ]
+      },
+      "idle": {
+        "zh-TW": [
+          "輕飄飄地待機中…有需要隨時叫我喔。",
+          "偷偷觀察你的滑鼠游標跑來跑去～",
+          "今天螢幕的光線真柔和，很適合寫點優雅的東西。",
+          "如果累了記得伸展一下肩膀喔！"
+        ],
+        "en": [
+          "Floating quietly on standby... ping me anytime.",
+          "Watching your cursor glide across the screen~",
+          "Cozy screen glow today—perfect for building something neat.",
+          "Remember to stretch your shoulders if you've been sitting long!"
+        ]
+      },
+      "petting": {
+        "zh-TW": [
+          "嘿嘿，摸頭能量滿格啦！✨",
+          "飄起來比平常高了兩公分！💜",
+          "好舒服～再多摸幾下嘛！",
+          "充飽電了，隨時準備幫你開工！"
+        ],
+        "en": [
+          "Hehe, headpat energy overcharged! ✨",
+          "Floating two centimeters higher from happiness! 💜",
+          "So cozy~ more pets anytime!",
+          "Fully recharged and ready to help!"
+        ]
+      },
+      "shake": {
+        "zh-TW": [
+          "哇哇哇！頭好暈呀，要飛出螢幕了啦～",
+          "地震嗎？！小幽靈抓緊桌邊中！",
+          "輕一點嘛～我的靈體差點散開了！",
+          "晃得太快啦，星星都在眼前轉圈圈！"
+        ],
+        "en": [
+          "Whoa whoa! Getting dizzy here~",
+          "Earthquake?! Holding onto the taskbar!",
+          "Easy there—my ectoplasm almost spun loose!",
+          "Seeing stars from that shake!"
+        ]
+      }
+    }
+  },
+  "voice": {
+    "ttsProfile": {
+      "voiceName": "",
+      "rate": 1.04,
+      "pitch": 1.12
+    }
+  }
+}

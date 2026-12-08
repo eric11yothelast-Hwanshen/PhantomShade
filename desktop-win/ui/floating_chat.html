@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-TW" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Floating Chat</title>
+  <style>
+    :root {
+      --bg: rgba(16, 23, 38, 0.90);
+      --surface: rgba(24, 32, 50, 0.84);
+      --surface-elev: rgba(34, 44, 68, 0.92);
+      --border: rgba(255, 255, 255, 0.14);
+      --text-primary: #ebf1f8;
+      --text-muted: #93a3bc;
+      --accent: #a78bfa;
+      --accent-text: #c4b5fd;
+      --on-accent: #0b1020;
+      --error: #ff7b72;
+      --code-bg: rgba(0, 0, 0, 0.36);
+      --selected-bg: rgba(167, 139, 250, 0.20);
+    }
+    [data-theme="light"] {
+      --bg: rgba(241, 245, 249, 0.94);
+      --surface: rgba(255, 255, 255, 0.90);
+      --surface-elev: rgba(248, 250, 252, 0.96);
+      --border: rgba(15, 23, 42, 0.16);
+      --text-primary: #0f172a;
+      --text-muted: #475569;
+      --accent: #7c3aed;
+      --accent-text: #5b21b6;
+      --on-accent: #ffffff;
+      --error: #b91c1c;
+      --code-bg: rgba(15, 23, 42, 0.08);
+      --selected-bg: rgba(124, 58, 237, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text-primary);
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+      font-size: 13px;
+    }
+    .fc-wrap {
+      display: flex; flex-direction: column; height: 100%;
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      background: var(--bg);
+    }
+    .fc-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .fc-title {
+      display: flex; align-items: center; gap: 6px; font-weight: 700;
+      font-size: 13px; flex: 1; min-width: 0;
+    }
+    .fc-ctrl { display: flex; align-items: center; gap: 4px; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface-elev);
+      color: var(--text-primary); border-radius: 7px; padding: 3px 8px;
+      font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); }
+    .btn.active, .btn.primary {
+      background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+    }
+    .btn.danger { background: #b91c1c; border-color: var(--error); color: #ffffff; }
+    .btn.sm { padding: 2px 6px; font-size: 11px; }
+    .fc-body {
+      flex: 1; min-height: 0; overflow-y: auto; padding: 10px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .fc-msg {
+      border: 1px solid var(--border); background: var(--surface);
+      border-radius: 10px; padding: 8px 10px; max-width: 92%;
+      word-break: break-word; line-height: 1.45;
+    }
+    .fc-msg.user {
+      align-self: flex-end; background: var(--selected-bg); border-color: var(--accent);
+    }
+    .fc-msg.assistant { align-self: flex-start; }
+    .fc-role { font-size: 11px; font-weight: 700; color: var(--accent-text); margin-bottom: 3px; }
+    .fc-foot {
+      display: flex; gap: 6px; padding: 8px 10px;
+      border-top: 1px solid var(--border); background: var(--surface);
+    }
+    .fc-foot textarea {
+      flex: 1; min-height: 36px; max-height: 96px; resize: none;
+      border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-elev); color: var(--text-primary);
+      padding: 6px 8px; font-family: inherit; font-size: 12.5px;
+    }
+    .muted { color: var(--text-muted); font-size: 12px; }
+    .mono { font-family: Consolas, monospace; font-size: 11.5px; }
+    code { background: var(--code-bg); padding: 1px 4px; border-radius: 4px; font-family: Consolas, monospace; }
+    .hidden { display: none !important; }
+    .fc-guide {
+      border: 1px solid var(--border); background: var(--surface);
+      border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .spa-toast-container { position: fixed; right: 10px; bottom: 54px; z-index: 99; }
+    .spa-toast { background: var(--surface-elev); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="fc-wrap">
+    <header class="fc-head">
+      <div class="fc-title pywebview-drag-region">
+        <span>🤖</span>
+        <span id="fc-title-text">Floating AI Chat</span>
+      </div>
+      <div class="fc-ctrl">
+        <button type="button" class="btn sm fc-size-btn" data-size="small">S</button>
+        <button type="button" class="btn sm fc-size-btn" data-size="medium">M</button>
+        <button type="button" class="btn sm fc-size-btn" data-size="large">L</button>
+        <button type="button" id="fc-expand" class="btn sm" title="Open Full View">⤢</button>
+        <button type="button" id="fc-close" class="btn sm" title="Close">×</button>
+      </div>
+    </header>
+    <main id="fc-body" class="fc-body"></main>
+    <footer class="fc-foot" id="fc-foot">
+      <textarea id="fc-input" rows="1" placeholder="Ask a question…"></textarea>
+      <button type="button" id="fc-send" class="btn primary">Send</button>
+      <button type="button" id="fc-stop" class="btn danger hidden">Stop</button>
+    </footer>
+  </div>
+  <div id="spa-toast-container" class="spa-toast-container" aria-live="polite"></div>
+
+  <script src="shared/bridge.js"></script>
+  <script src="pages/assistant.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var b = window.PhantomBridge;
+      var md = window.PhantomMarkdown || {
+        escapeHtml: function (s) { return String(s || "").replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]; }); },
+        renderChatMarkdown: function (s) { return "<div>" + String(s || "").replace(/</g, "&lt;") + "</div>"; }
+      };
+      var bundle = {};
+      var chatState = null;
+      var pollTimer = null;
+      var activeSize = "medium";
+
+      function t(k, fb, vars) {
+        var raw = Object.prototype.hasOwnProperty.call(bundle, k) ? bundle[k] : (fb || k);
+        var s = String(raw);
+        if (vars) {
+          Object.keys(vars).forEach(function (v) { s = s.split("{" + v + "}").join(String(vars[v])); });
+        }
+        return s;
+      }
+
+      function applyChromeI18n() {
+        document.getElementById("fc-title-text").textContent = t("chat.floating_title", "Floating AI Chat");
+        document.getElementById("fc-input").placeholder = t("chat.input_placeholder", "Ask a question…");
+        document.getElementById("fc-send").textContent = t("chat.btn_send", "Send");
+        document.getElementById("fc-stop").textContent = t("chat.btn_stop", "Stop");
+        document.getElementById("fc-expand").title = t("chat.btn_expand_main", "Open Full View");
+        document.getElementById("fc-close").title = t("chat.btn_close", "Close");
+        document.querySelectorAll(".fc-size-btn").forEach(function (btn) {
+          var sz = btn.getAttribute("data-size");
+          btn.textContent = t("chat.size_" + sz, sz.slice(0, 1).toUpperCase());
+          btn.classList.toggle("active", sz === activeSize);
+        });
+      }
+
+      function renderBody() {
+        var body = document.getElementById("fc-body");
+        var foot = document.getElementById("fc-foot");
+        var sendBtn = document.getElementById("fc-send");
+        var stopBtn = document.getElementById("fc-stop");
+        if (!chatState) return;
+
+        if (!chatState.configured) {
+          foot.classList.add("hidden");
+          body.innerHTML =
+            '<div class="fc-guide">' +
+            '  <strong>' + md.escapeHtml(t("chat.guide_title", "Optional BYOK AI Assistant Setup")) + '</strong>' +
+            '  <div class="muted">' + md.escapeHtml(t("chat.guide_desc", "Configure an OpenAI-compatible or local Ollama endpoint to start.")) + '</div>' +
+            '  <button type="button" id="fc-open-setup" class="btn primary">' + md.escapeHtml(t("chat.btn_settings", "Endpoint Settings")) + '</button>' +
+            '</div>';
+          var setupBtn = document.getElementById("fc-open-setup");
+          if (setupBtn) setupBtn.addEventListener("click", function () {
+            if (b) b.safeBridgeCall("navigate_to_page", "assistant");
+          });
+          return;
+        }
+
+        foot.classList.remove("hidden");
+        sendBtn.disabled = Boolean(chatState.streaming);
+        stopBtn.classList.toggle("hidden", !chatState.streaming);
+
+        var msgs = Array.isArray(chatState.messages) ? chatState.messages : [];
+        if (!msgs.length) {
+          body.innerHTML = '<div class="muted" style="text-align:center;padding:18px;">' + md.escapeHtml(t("chat.empty_history", "No messages yet.")) + '</div>';
+          return;
+        }
+
+        body.innerHTML = msgs.map(function (m) {
+          var isUser = m.role === "user";
+          var contentHtml = isUser
+            ? '<div style="white-space:pre-wrap;">' + md.escapeHtml(m.content || "") + '</div>'
+            : md.renderChatMarkdown(m.content || (m.status === "streaming" ? t("chat.streaming", "Streaming…") : ""), t("chat.btn_copy_code", "Copy"));
+          var errHtml = m.status === "error"
+            ? '<div style="margin-top:6px;color:var(--error);font-size:12px;">' + md.escapeHtml(m.error || "Error") + ' <button type="button" class="btn sm fc-retry">' + md.escapeHtml(t("chat.btn_retry", "Retry")) + '</button></div>'
+            : "";
+          return (
+            '<div class="fc-msg ' + (isUser ? "user" : "assistant") + '">' +
+            '  <div class="fc-role">' + md.escapeHtml(isUser ? t("chat.role_user", "You") : t("chat.role_assistant", "Assistant")) + '</div>' +
+            '  <div>' + contentHtml + '</div>' +
+            errHtml +
+            '</div>'
+          );
+        }).join("");
+
+        body.querySelectorAll(".md-copy-btn").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            if (b) b.safeBridgeCall("copy_text", btn.getAttribute("data-code") || "");
+            btn.textContent = t("chat.btn_copied", "Copied");
+          });
+        });
+        body.querySelectorAll(".fc-retry").forEach(function (btn) {
+          btn.addEventListener("click", async function () {
+            if (!b) return;
+            var res = await b.safeBridgeJson("chat_retry_last");
+            if (res && res.state) {
+              chatState = res.state;
+              renderBody();
+              ensurePoll();
+            }
+          });
+        });
+        body.scrollTop = body.scrollHeight;
+      }
+
+      function ensurePoll() {
+        if (chatState && chatState.streaming && !pollTimer) {
+          pollTimer = setInterval(async function () {
+            if (!b) return;
+            try {
+              var next = await b.safeBridgeJson("chat_get_state", 0);
+              if (next) {
+                chatState = next;
+                renderBody();
+                if (!chatState.streaming) {
+                  clearInterval(pollTimer);
+                  pollTimer = null;
+                }
+              }
+            } catch (_) {
+              clearInterval(pollTimer);
+              pollTimer = null;
+            }
+          }, 250);
+        } else if ((!chatState || !chatState.streaming) && pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      async function reload() {
+        if (!b) return;
+        try {
+          var i18nData = await b.safeBridgeJson("get_i18n_bundle");
+          if (i18nData) bundle = i18nData;
+        } catch (_) {}
+        try {
+          var cfg = await b.safeBridgeJson("get_settings");
+          if (cfg && cfg.ui && cfg.ui.theme) {
+            document.documentElement.setAttribute("data-theme", cfg.ui.theme === "light" ? "light" : "dark");
+          }
+        } catch (_) {}
+        try {
+          var sz = await b.safeBridgeJson("chat_get_floating_size");
+          if (sz && sz.size) activeSize = sz.size;
+        } catch (_) {}
+        try {
+          chatState = await b.safeBridgeJson("chat_get_state", 0);
+        } catch (_) {}
+        applyChromeI18n();
+        renderBody();
+        ensurePoll();
+      }
+
+      async function sendCurrent() {
+        if (!b) return;
+        var inp = document.getElementById("fc-input");
+        var txt = inp.value.trim();
+        if (!txt) return;
+        inp.value = "";
+        var res = await b.safeBridgeJson("chat_send_message", txt);
+        if (res && res.ok && res.state) {
+          chatState = res.state;
+          renderBody();
+          ensurePoll();
+        }
+      }
+
+      document.getElementById("fc-send").addEventListener("click", sendCurrent);
+      document.getElementById("fc-input").addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" && !ev.shiftKey) {
+          ev.preventDefault();
+          sendCurrent();
+        }
+      });
+      document.getElementById("fc-stop").addEventListener("click", async function () {
+        if (b) await b.safeBridgeJson("chat_cancel_stream");
+        reload();
+      });
+      document.getElementById("fc-expand").addEventListener("click", function () {
+        if (b) b.safeBridgeCall("navigate_to_page", "assistant");
+      });
+      document.getElementById("fc-close").addEventListener("click", function () {
+        if (b) b.safeBridgeCallWithOptions("close_floating_chat", [], { silent: true }).catch(function () {});
+      });
+      document.querySelectorAll(".fc-size-btn").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          var sz = btn.getAttribute("data-size");
+          if (!b || !sz) return;
+          activeSize = sz;
+          applyChromeI18n();
+          await b.safeBridgeJson("chat_set_floating_size", sz);
+        });
+      });
+      window.addEventListener("i18n.changed", function (ev) {
+        if (ev && ev.detail && ev.detail.bundle) {
+          bundle = ev.detail.bundle;
+          applyChromeI18n();
+          renderBody();
+        }
+      });
+      window.addEventListener("beforeunload", function () {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      });
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", reload);
+      } else {
+        setTimeout(reload, 0);
+      }
+    })();
+  </script>
+</body>
+</html>

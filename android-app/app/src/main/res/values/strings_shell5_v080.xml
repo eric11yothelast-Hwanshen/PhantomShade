@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #58 Navigation & #66 Notes/Todo Tab -->
+    <string name="nav_notes">Notes</string>
+
+    <!-- #60 Bento Summary Grid -->
+    <string name="bento_pet_title">Floating Pet</string>
+    <string name="bento_pet_active">Active</string>
+    <string name="bento_pet_locked">Locked</string>
+    <string name="bento_pet_paused">Stopped</string>
+    <string name="bento_link_title">PC Link</string>
+    <string name="bento_link_online">Online · %1$d ms</string>
+    <string name="bento_link_online_pending">Online</string>
+    <string name="bento_link_offline">Offline</string>
+    <string name="bento_voice_title">Voice Today</string>
+    <string name="bento_voice_sub">%1$d commands</string>
+    <string name="bento_notes_title">Tasks &amp; Notes</string>
+    <string name="bento_notes_sub">%1$d open · %2$d notes</string>
+
+    <!-- #61 Global Search Overlay -->
+    <string name="search_global_cd">Global search</string>
+    <string name="search_global_placeholder">Search settings, notes, commands, PCs…</string>
+    <string name="search_scope_all">All</string>
+    <string name="search_scope_settings">Settings</string>
+    <string name="search_scope_notes">Notes &amp; Todos</string>
+    <string name="search_scope_commands">Commands</string>
+    <string name="search_scope_hosts">PCs &amp; Macros</string>
+    <string name="search_recent_title">Recent searches</string>
+    <string name="search_quick_actions">Quick jumps</string>
+    <string name="search_quick_open_settings">Open Settings</string>
+    <string name="search_quick_open_notes">Open Notes &amp; Todos</string>
+    <string name="search_quick_open_perm_hub">Permission Center</string>
+    <string name="search_group_settings">Settings (%1$d)</string>
+    <string name="search_group_notes">Notes (%1$d)</string>
+    <string name="search_group_todos">Todos (%1$d)</string>
+    <string name="search_group_commands">Commands &amp; Voice (%1$d)</string>
+    <string name="search_group_hosts">Paired PCs &amp; Macros (%1$d)</string>
+    <string name="search_view_all">View all (%1$d)</string>
+    <string name="search_empty_title">No results for \"%1$s\"</string>
+    <string name="search_empty_hint">Try searching for theme, Shizuku, BYOK, backup, or a note keyword.</string>
+    <string name="search_clear_all">Clear all</string>
+    <string name="search_folded_badge">Advanced</string>
+
+    <!-- #59 8-Category Searchable Settings Center -->
+    <string name="settings_cat_quick_title">Quick Settings</string>
+    <string name="settings_cat_quick_sub">Floating pet, auto-connect &amp; high-frequency toggles</string>
+    <string name="settings_cat_pet_title">Pet &amp; Appearance</string>
+    <string name="settings_cat_pet_sub">Avatar, characters, theme, accent &amp; wallpaper</string>
+    <string name="settings_cat_voice_title">Voice &amp; Models</string>
+    <string name="settings_cat_voice_sub">Offline KWS/ASR, TTS, macros &amp; BYOK AI</string>
+    <string name="settings_cat_link_title">Cross-Device Link</string>
+    <string name="settings_cat_link_sub">Desktop pairing, clipboard sync &amp; auto-reconnect</string>
+    <string name="settings_cat_keepalive_title">Keep-Alive &amp; Permissions</string>
+    <string name="settings_cat_keepalive_sub">Autostart, watchdog, Permission Hub &amp; Shizuku</string>
+    <string name="settings_cat_notif_title">Notifications &amp; DND</string>
+    <string name="settings_cat_notif_sub">Voice DND, remote approval &amp; status bar controls</string>
+    <string name="settings_cat_data_title">Data &amp; Backup</string>
+    <string name="settings_cat_data_sub">Database retention, cleanup, export &amp; restore</string>
+    <string name="settings_cat_about_title">About &amp; Updates</string>
+    <string name="settings_cat_about_sub">Release channel, SHA-256 verification &amp; changelog</string>
+    <string name="settings_primary_section">Core Settings</string>
+    <string name="settings_advanced_group_title">Advanced &amp; System</string>
+    <string name="settings_advanced_group_desc">Permissions, Shizuku, database maintenance &amp; updates</string>
+    <string name="settings_back_cd">Back to settings categories</string>
+    <string name="settings_highlighted_hint">Highlighted from search</string>
+
+    <!-- #62 Theme, Accent, High Contrast & Custom Background -->
+    <string name="settings_accent_title">Accent palette</string>
+    <string name="settings_accent_subtitle">Synced with PhantomShade desktop color presets</string>
+    <string name="accent_purple">Aurora Purple</string>
+    <string name="accent_blue">Sky Blue</string>
+    <string name="accent_green">Emerald Green</string>
+    <string name="accent_orange">Amber Orange</string>
+    <string name="accent_pink">Sakura Pink</string>
+    <string name="accent_cyan">Electric Cyan</string>
+    <string name="settings_high_contrast_title">High contrast (WCAG AAA)</string>
+    <string name="settings_high_contrast_subtitle">Sharpen borders and boost text contrast to 7:1+</string>
+    <string name="settings_motion_mode_title">Motion profile</string>
+    <string name="settings_motion_balanced">Balanced springs</string>
+    <string name="settings_motion_power_saver">Power saver (reduced)</string>
+    <string name="settings_custom_bg_title">App background image</string>
+    <string name="settings_custom_bg_subtitle">EXIF-safe decoded wallpaper with adaptive contrast scrim</string>
+    <string name="settings_custom_bg_pick">Choose image</string>
+    <string name="settings_custom_bg_clear">Remove image</string>
+    <string name="settings_custom_bg_saved">Custom background applied</string>
+    <string name="settings_custom_bg_cleared">Background image removed</string>
+    <string name="settings_custom_bg_failed">Failed to load image: %1$s</string>
+    <string name="settings_bg_blur_label">Background blur (%1$d dp)</string>
+    <string name="settings_bg_scrim_label">Scrim darkness (%1$d%%)</string>
+    <string name="img_open_failed">Cannot open selected image</string>
+    <string name="img_invalid_bounds">Invalid or unsupported image file</string>
+    <string name="img_decode_failed">Could not decode image</string>
+    <string name="img_oom_failed">Image too large for memory (%1$s)</string>
+    <string name="img_write_failed">Could not save processed image</string>
+
+    <!-- #63 Built-in Pet Characters & Avatar Cropper -->
+    <string name="pet_character_title">Built-in vector characters</string>
+    <string name="pet_char_ghost">Spectral Ghost</string>
+    <string name="pet_char_neko">Cyber Neko</string>
+    <string name="pet_char_bot">Shade Bot</string>
+    <string name="pet_char_slime">Pulse Slime</string>
+    <string name="pet_avatar_crop_title">Crop Pet Avatar</string>
+    <string name="pet_avatar_crop_hint">Pinch to zoom, drag to position, or pick circle/square mask</string>
+    <string name="pet_avatar_crop_circle">Circle</string>
+    <string name="pet_avatar_crop_square">Square</string>
+    <string name="pet_avatar_crop_zoom">Zoom</string>
+    <string name="pet_avatar_crop_reset">Reset</string>
+    <string name="pet_avatar_crop_apply">Apply</string>
+    <string name="pet_avatar_reset_vector">Reset to vector</string>
+
+    <!-- #74 Pet Position Lock, Fullscreen Hide & Long Press -->
+    <string name="pet_lock_position_title">Lock floating position</string>
+    <string name="pet_lock_position_subtitle">Disable dragging to prevent accidental touches (hold pet 2s to unlock)</string>
+    <string name="pet_fullscreen_hide_title">Auto-hide in fullscreen</string>
+    <string name="pet_fullscreen_hide_subtitle">Hide floating pet during landscape fullscreen videos or games</string>
+    <string name="pet_tip_long_press">Hold pet to hide temporarily, or hold 2s when locked to unlock</string>
+    <string name="pet_toast_locked">Pet position locked. Long-press 2s to unlock.</string>
+    <string name="pet_toast_unlocked">Pet position unlocked</string>
+    <string name="pet_toast_temp_hidden">Floating pet hidden temporarily. Tap notification to restore.</string>
+    <string name="pet_radial_note">Note</string>
+    <string name="pet_radial_lock">Lock</string>
+    <string name="pet_radial_unlock">Unlock</string>
+    <string name="pet_quick_note_hint">Quick note (syncs to PC)…</string>
+    <string name="pet_quick_note_save">Save</string>
+    <string name="pet_quick_note_saved">Quick note saved</string>
+    <string name="pet_cmd_hint">Ask AI or send PC command…</string>
+    <string name="pet_cmd_run">Send</string>
+
+    <!-- #65 5-Step Interactive Onboarding -->
+    <string name="onboarding_5step_indicator">Step %1$d / %2$d</string>
+    <string name="onboarding_welcome_title">Meet PhantomShade Mobile</string>
+    <string name="onboarding_welcome_body">Your floating AI companion, offline voice trigger, bidirectional notes/tasks sync, and secure desktop approval remote.</string>
+    <string name="onboarding_appearance_title">Language &amp; Visual Style</string>
+    <string name="onboarding_appearance_body">Pick your preferred display language, light/dark mode, and brand accent color.</string>
+    <string name="onboarding_permissions_title">One-Stop Permissions</string>
+    <string name="onboarding_permissions_body">Grant overlay, notifications, microphone, and battery exemption so the floating pet stays responsive.</string>
+    <string name="onboarding_perm_granted_badge">Granted</string>
+    <string name="onboarding_perm_needed_badge">Needed</string>
+    <string name="onboarding_restricted_expand">Restricted settings &amp; OEM guide</string>
+    <string name="onboarding_restricted_collapse">Hide OEM guide</string>
+    <string name="onboarding_restricted_steps">1. Open App Info from the button below.\n2. Tap the 3-dot menu (top right) -> Allow restricted settings.\n3. Return here and enable notification/overlay access.</string>
+    <string name="onboarding_oem_xiaomi">MIUI / HyperOS: Enable Autostart and Background pop-ups in App Info.</string>
+    <string name="onboarding_oem_samsung">One UI: Set Battery to Unrestricted and exclude from Sleeping apps.</string>
+    <string name="onboarding_oem_oppo">ColorOS / OxygenOS: Enable Allow background activity &amp; Auto-launch.</string>
+    <string name="onboarding_oem_vivo">Funtouch / OriginOS: Enable Autostart and High background power usage.</string>
+    <string name="onboarding_oem_huawei">Harmony / EMUI: Switch App launch to Manage manually (all 3 ON).</string>
+    <string name="onboarding_pair_title">Pair Windows Desktop</string>
+    <string name="onboarding_pair_body">Scan the pairing QR code shown on PhantomShade Desktop or paste a pairing code. You can also connect later.</string>
+    <string name="onboarding_pair_status_done">Desktop configured: %1$s</string>
+    <string name="onboarding_voice_title">Offline Voice Models</string>
+    <string name="onboarding_voice_body">Download local wake-word and speech recognition models for hands-free commands even offline.</string>
+    <string name="onboarding_voice_models_count">%1$d / %2$d models installed</string>
+    <string name="onboarding_voice_open_sheet">Manage Voice Models</string>
+    <string name="onboarding_btn_prev">Back</string>
+    <string name="onboarding_replay_title">Replay Welcome Tour</string>
+    <string name="onboarding_replay_subtitle">Walk through language, permissions, pairing, and voice setup again</string>
+
+    <!-- #66 Notes & Todo Bidirectional Sync -->
+    <string name="notes_tab_todos">Todos (%1$d)</string>
+    <string name="notes_tab_notes">Notes (%1$d)</string>
+    <string name="notes_sync_connected">Realtime PC Sync</string>
+    <string name="notes_sync_offline_queued">Offline · %1$d queued</string>
+    <string name="notes_sync_btn">Sync</string>
+    <string name="notes_filter_all">All</string>
+    <string name="notes_filter_pending">Open</string>
+    <string name="notes_filter_done">Done</string>
+    <string name="notes_add_todo">New Todo</string>
+    <string name="notes_add_note">New Note</string>
+    <string name="notes_empty_todos_title">No tasks yet</string>
+    <string name="notes_empty_todos_desc">Create a task on your phone or PC and both stay synced automatically.</string>
+    <string name="notes_empty_notes_title">No quick notes yet</string>
+    <string name="notes_empty_notes_desc">Jot down ideas here or from the floating pet radial menu.</string>
+    <string name="notes_dialog_note_title">Quick Note</string>
+    <string name="notes_dialog_note_hint">Write note content…</string>
+    <string name="notes_dialog_todo_title">Task</string>
+    <string name="notes_dialog_todo_hint">What needs to get done?</string>
+    <string name="notes_priority_label">Priority</string>
+    <string name="notes_priority_low">Low</string>
+    <string name="notes_priority_normal">Normal</string>
+    <string name="notes_priority_high">High</string>
+    <string name="notes_action_pin">Pin</string>
+    <string name="notes_action_unpin">Unpin</string>
+    <string name="notes_action_delete">Delete</string>
+    <string name="notes_action_done">Done</string>
+    <string name="notes_action_reopen">Reopen</string>
+    <string name="notes_btn_save">Save</string>
+    <string name="notes_pinned_badge">Pinned</string>
+
+    <!-- #67 Shizuku Optional Advanced Keep-Alive -->
+    <string name="shizuku_section_title">Advanced Keep-Alive (Shizuku)</string>
+    <string name="shizuku_status_ready">Shizuku Ready (UID %1$d)</string>
+    <string name="shizuku_status_perm_needed">Shizuku Permission Needed</string>
+    <string name="shizuku_status_stopped">Shizuku Installed (Service Stopped)</string>
+    <string name="shizuku_btn_grant">Grant Shizuku</string>
+    <string name="shizuku_btn_apply">Apply Keep-Alive Boost</string>
+    <string name="shizuku_btn_diag">Run Diagnostics</string>
+    <string name="shizuku_watchdog_title">Shizuku Daemon Watchdog</string>
+    <string name="shizuku_watchdog_subtitle">Monitor and restart floating pet from Shizuku privileged process</string>
+    <string name="shizuku_diag_whitelist">DeviceIdle Whitelist</string>
+    <string name="shizuku_diag_appops">AppOps Background Run</string>
+    <string name="shizuku_diag_bucket">App Standby Bucket</string>
+    <string name="shizuku_diag_notif_perm">Notification Grant</string>
+    <string name="shizuku_diag_watchdog">Shizuku Watchdog</string>
+    <string name="shizuku_diag_ok">OK</string>
+    <string name="shizuku_diag_fail">Failed</string>
+
+    <!-- #68 Database Maintenance, Downgrade Protection & Backup -->
+    <string name="db_size_title">Local Database Size</string>
+    <string name="db_retention_title">Auto-Prune History Retention</string>
+    <string name="db_retention_value">%1$d days</string>
+    <string name="db_prune_now_title">Prune Expired Logs Now</string>
+    <string name="db_prune_now_subtitle">Remove old command/voice logs older than retention window</string>
+    <string name="db_prune_now_btn">Prune</string>
+    <string name="db_prune_done">Pruned %1$d expired record(s)</string>
+    <string name="db_export_title">Export .db Backup</string>
+    <string name="db_export_subtitle">Save SQLite database snapshot via system file picker</string>
+    <string name="db_export_btn">Export</string>
+    <string name="db_restore_title">Restore .db Backup</string>
+    <string name="db_restore_subtitle">Import a previously exported PhantomShade .db file</string>
+    <string name="db_restore_btn">Restore</string>
+    <string name="db_export_ok">Database exported successfully</string>
+    <string name="db_restore_ok">Database restored. Please verify your notes and tasks.</string>
+    <string name="db_backup_failed">Database operation failed: %1$s</string>
+
+    <!-- #69 BYOK Encrypted Key Store & Phone AI Chat -->
+    <string name="byok_section_title">Phone AI (BYOK)</string>
+    <string name="byok_status_ready">Configured · %1$s</string>
+    <string name="byok_status_empty">Not configured (zero defaults)</string>
+    <string name="byok_base_url_label">API Base URL</string>
+    <string name="byok_base_url_placeholder">https://api.openai.com/v1</string>
+    <string name="byok_model_label">Model ID</string>
+    <string name="byok_model_placeholder">gpt-4o-mini</string>
+    <string name="byok_api_key_label">API Key (Encrypted in Android Keystore)</string>
+    <string name="byok_save_btn">Save Credentials</string>
+    <string name="byok_clear_btn">Clear Key</string>
+    <string name="byok_saved_toast">Encrypted AI credentials saved</string>
+    <string name="byok_cleared_toast">AI credentials cleared</string>
+    <string name="byok_open_chat_btn">Ask Phone AI</string>
+    <string name="byok_chat_title">PhantomShade Phone AI</string>
+    <string name="byok_chat_empty_title">Phone AI Ready When PC Is Offline</string>
+    <string name="byok_chat_empty_guide">Configure your own OpenAI-compatible API endpoint and key in Settings -> Voice &amp; Models. No default keys or telemetry are bundled.</string>
+    <string name="byok_chat_go_settings">Configure BYOK</string>
+    <string name="byok_chat_input_hint">Ask anything…</string>
+    <string name="byok_chat_send">Send</string>
+    <string name="byok_chat_clear">Clear chat</string>
+    <string name="byok_chat_save_note">Save reply to Notes</string>
+    <string name="byok_chat_thinking">Thinking…</string>
+    <string name="byok_chat_error">AI request failed: %1$s</string>
+    <string name="byok_keystore_recovered">Encrypted store recovered after Keystore reset</string>
+
+    <!-- #70 Home-Screen Widgets Expansion -->
+    <string name="widget_macro_launcher_label">Macro Launcher</string>
+    <string name="widget_macro_launcher_desc">Pin up to 4 custom desktop macros on your home screen</string>
+    <string name="widget_macro_config_title">Select Macros for Widget</string>
+    <string name="widget_macro_config_empty">Connect to your PC first to sync macros, or add manual triggers below.</string>
+    <string name="widget_macro_config_save">Save Widget</string>
+    <string name="widget_macro_slot_unassigned">Tap to configure</string>
+    <string name="widget_todo_ring_label">Tasks &amp; Link Ring</string>
+    <string name="widget_todo_ring_desc">Daily todo completion progress ring and PC link status</string>
+    <string name="widget_todo_ring_title">Today\'s Focus</string>
+    <string name="widget_todo_ring_summary">%1$d / %2$d done</string>
+    <string name="widget_todo_ring_empty">All tasks clear</string>
+
+    <!-- #71 Persistent Foreground Notification Controls -->
+    <string name="fg_notif_title_running">Floating Pet Active</string>
+    <string name="fg_notif_title_hidden">Floating Pet Hidden</string>
+    <string name="fg_notif_subtitle_linked">PC Linked · Tap actions below without opening app</string>
+    <string name="fg_notif_subtitle_offline">Standalone Mode · Tap to open PhantomShade</string>
+    <string name="fg_action_toggle_hide">Hide Pet</string>
+    <string name="fg_action_toggle_show">Show Pet</string>
+    <string name="fg_action_voice">Voice Cmd</string>
+    <string name="fg_action_disconnect">Disconnect PC</string>
+
+    <!-- #72 Remote Approval Interactive Notification -->
+    <string name="approval_channel_name">Desktop Agent Approvals</string>
+    <string name="approval_notif_title">Approval Required: %1$s</string>
+    <string name="approval_btn_allow">Allow</string>
+    <string name="approval_btn_deny">Deny</string>
+    <string name="approval_prompt_source">Source: %1$s</string>
+    <string name="approval_prompt_expires">Auto-asks agent in %1$ds</string>
+    <string name="approval_lockscreen_title">Lock-screen approval prompt</string>
+    <string name="approval_lockscreen_subtitle">Show urgent full-screen approval dialog only while device is locked</string>
+    <string name="approval_event_sent">Approval %1$s sent (%2$s)</string>
+
+    <!-- #73 Update Center Upgrade -->
+    <string name="update_verifying_sha256">Verifying APK SHA-256 checksum…</string>
+    <string name="update_sha256_verified">SHA-256 verified cleanly</string>
+    <string name="update_sha256_mismatch">SHA-256 mismatch! Corrupted APK deleted for safety.</string>
+    <string name="update_sha256_skipped">No .sha256 asset published; skipped verification</string>
+    <string name="update_sha256_badge_ok">SHA-256 ready</string>
+    <string name="update_sha256_badge_none">No checksum asset</string>
+    <string name="update_progress_label">Downloading %1$d%%</string>
+
+    <!-- #63 / #66 / #70 / #74 Zero-hardcode helpers -->
+    <string name="pet_overlay_perm_required">Please grant Display over other apps permission first</string>
+    <string name="pet_clipboard_requested">Clipboard sync requested</string>
+    <string name="pet_command_received">Command received: %1$s</string>
+    <string name="pet_channel_name">Floating Pet &amp; Quick Controls</string>
+    <string name="byok_fields_required">Please enter API Base URL, Model ID, and API Key</string>
+    <string name="widget_macro_custom_hint">Enter macro command…</string>
+    <string name="widget_macro_add">Add</string>
+    <string name="widget_macro_slot_label">Slot %1$d</string>
+    <string name="widget_macro_clear_slot">Clear</string>
+    <string name="notes_sync_just_now">Synced</string>
+</resources>

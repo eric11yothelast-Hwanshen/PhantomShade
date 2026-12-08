@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <defs><linearGradient id="co-shell" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#475569"/><stop offset="50%" stop-color="#1e293b"/><stop offset="100%" stop-color="#0f172a"/></linearGradient><linearGradient id="co-visor" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#020617"/><stop offset="50%" stop-color="#0f172a"/><stop offset="100%" stop-color="#020617"/></linearGradient></defs>
+  <style>
+    @keyframes ps-breathe { 0%,100% { transform: translateY(0px) scaleY(1); } 50% { transform: translateY(-4px) scaleY(1.02); } }
+    @keyframes ps-shake { 0%,100% { transform: translateX(0px); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+    .pet-body { transform-origin: 96px 110px; animation: ps-breathe 2.8s ease-in-out infinite; }
+    .pet-body.shake { animation: ps-shake 0.35s ease-in-out infinite; }
+    .pet-pupil { transition: transform 0.08s ease-out; }
+    
+  </style>
+  <ellipse cx="96" cy="166" rx="42" ry="8" fill="#f87171" opacity="0.25"/>
+  <g class="pet-body shake">
+    <!-- Orbital gyro ring -->
+    <ellipse cx="96" cy="96" rx="64" ry="20" fill="none" stroke="#f87171" stroke-width="2.5" opacity="0.7" transform="rotate(-18 96 96)">
+      <animateTransform attributeName="transform" type="rotate" values="-18 96 96;-12 96 96;-18 96 96" dur="3s" repeatCount="indefinite"/>
+    </ellipse>
+    <!-- Top antenna -->
+    <line x1="96" y1="44" x2="96" y2="28" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="96" cy="26" r="4.5" fill="#f87171"><animate attributeName="opacity" values="0.4;1;0.4" dur="1.2s" repeatCount="indefinite"/></circle>
+    <!-- Main mecha sphere -->
+    <circle cx="96" cy="96" r="50" fill="url(#co-shell)" stroke="#64748b" stroke-width="3"/>
+    <rect x="52" y="72" width="88" height="48" rx="22" fill="url(#co-visor)" stroke="#f87171" stroke-width="2"/>
+    <!-- Thruster glow -->
+    <path d="M84 146 L96 158 L108 146 Z" fill="#f87171" opacity="0.75"><animate attributeName="opacity" values="0.4;0.95;0.4" dur="0.7s" repeatCount="indefinite"/></path>
+    <path d="M84 86 L108 106 M108 86 L84 106" stroke="#f87171" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+  <g><polygon points="154,24 170,52 138,52" fill="#ef4444" stroke="#fecaca" stroke-width="2"><animate attributeName="opacity" values="1;0.45;1" dur="0.7s" repeatCount="indefinite"/></polygon><text x="154" y="48" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="900" fill="#ffffff">!</text></g>
+</svg>

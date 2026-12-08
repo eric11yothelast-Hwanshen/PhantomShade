@@ -37,6 +37,7 @@ REASON_RUNNING = "running"
 REASON_DISABLED = "disabled"
 REASON_DEPS = "deps"
 REASON_MODEL = "model"
+REASON_NO_MIC = "no_mic"
 
 
 def list_input_devices() -> list[dict[str, Any]]:
@@ -68,6 +69,20 @@ def list_input_devices() -> list[dict[str, Any]]:
         log.debug("list_input_devices iteration failed", exc_info=True)
         return []
     return devices
+
+
+def probe_microphones(list_fn: Callable[[], list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+    """Probe available microphone hardware without raising exceptions (#52)."""
+    try:
+        devs = list_fn() if list_fn is not None else list_input_devices()
+    except Exception:
+        devs = []
+    clean = [d for d in (devs or []) if isinstance(d, dict)]
+    return {
+        "count": len(clean),
+        "available": len(clean) > 0,
+        "devices": clean,
+    }
 
 
 class VoiceWakeThread(threading.Thread):
@@ -109,6 +124,24 @@ class VoiceWakeThread(threading.Thread):
         if not self._check_deps():
             self.last_message = "Missing dependencies: pip install sherpa-onnx sounddevice"
             return False, REASON_DEPS
+        try:
+            import sounddevice as sd
+            from collections.abc import Sequence
+
+            qfn = getattr(sd, "query_devices", None)
+            if callable(qfn):
+                raw_devs = qfn()
+                if isinstance(raw_devs, Sequence) and not isinstance(raw_devs, (str, bytes)):
+                    in_cnt = sum(
+                        1
+                        for d in raw_devs
+                        if isinstance(d, dict) and int(d.get("max_input_channels", 0) or 0) > 0
+                    )
+                    if in_cnt == 0:
+                        self.last_message = "No microphone input device detected"
+                        return False, REASON_NO_MIC
+        except Exception:
+            pass
         paths = self._resolve_paths()
         if paths is None:
             self.last_message = "Wake model not downloaded yet (no sherpa-onnx-kws-* under models/)"
@@ -342,6 +375,13 @@ class VoiceController:
         self.asr_engine = asr_engine
         self._thread: VoiceWakeThread | None = None
         self._lock = threading.Lock()
+        self._restart_lock = threading.Lock()
+        self._restarting = False
+        self._restart_pending = False
+        self._last_reload_ok: bool | None = None
+        self._last_reload_reason = ""
+        self._last_reload_message = ""
+        self._last_reload_ts = 0
 
     def start(self) -> tuple[bool, str, str]:
         """Returns (ok?, reason code, message)."""
@@ -378,6 +418,68 @@ class VoiceController:
         self.stop()
         return self.start()
 
+    def restart_async(
+        self,
+        on_done: Callable[[bool, str, str], None] | None = None,
+        restart_fn: Callable[[], tuple[bool, str, str]] | None = None,
+    ) -> bool:
+        """Coalescing non-blocking voice hot-reload on a daemon thread (#52).
+
+        Returns True if a background reload worker was spawned, False if coalesced into
+        an already-running reload.
+        """
+        with self._restart_lock:
+            if self._restarting:
+                self._restart_pending = True
+                return False
+            self._restarting = True
+            self._restart_pending = False
+
+        fn = restart_fn or self.restart
+
+        def worker() -> None:
+            ok, reason, msg = False, "", ""
+            try:
+                while True:
+                    ok, reason, msg = fn()
+                    with self._restart_lock:
+                        self._last_reload_ok = bool(ok)
+                        self._last_reload_reason = str(reason or "")
+                        self._last_reload_message = str(msg or "")
+                        self._last_reload_ts = int(time.time() * 1000)
+                        if self._restart_pending:
+                            self._restart_pending = False
+                            continue
+                        self._restarting = False
+                        break
+            except Exception as exc:
+                log.exception("restart_async worker failed")
+                with self._restart_lock:
+                    self._last_reload_ok = False
+                    self._last_reload_reason = "error"
+                    self._last_reload_message = str(exc)
+                    self._last_reload_ts = int(time.time() * 1000)
+                    self._restart_pending = False
+                    self._restarting = False
+            if callable(on_done):
+                try:
+                    on_done(ok, reason, msg)
+                except Exception:
+                    log.debug("restart_async on_done callback failed", exc_info=True)
+
+        threading.Thread(target=worker, daemon=True, name="phantom-voice-reload").start()
+        return True
+
+    def reload_status(self) -> dict[str, Any]:
+        with self._restart_lock:
+            return {
+                "restarting": bool(self._restarting),
+                "lastReloadOk": self._last_reload_ok,
+                "lastReloadReason": self._last_reload_reason,
+                "lastReloadMessage": self._last_reload_message,
+                "lastReloadTs": self._last_reload_ts,
+            }
+
     def get_level(self) -> dict[str, float]:
         """Current 100ms microphone RMS & dB level for the VU meter (#30)."""
         t = self._thread
@@ -392,6 +494,7 @@ class VoiceController:
         t = self._thread
         ms = model_status()
         vcfg = load_voice_config()
+        mic_probe = probe_microphones(self.list_input_devices)
         return {
             "running": bool(t and t.alive),
             "enabled": bool(self.cfg.get("voice", {}).get("enabled", True)),
@@ -403,4 +506,7 @@ class VoiceController:
             "paths": ms["paths"],
             "deviceIndex": vcfg.get("deviceIndex", self.cfg.get("voice", {}).get("deviceIndex")),
             "keywordsThreshold": vcfg.get("keywordsThreshold", self.cfg.get("voice", {}).get("keywordsThreshold", 0.25)),
+            "micCount": mic_probe["count"],
+            "noMic": not mic_probe["available"],
+            "restarting": bool(self._restarting),
         }

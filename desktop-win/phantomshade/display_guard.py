@@ -17,10 +17,12 @@ import ctypes
 import logging
 import sys
 import threading
-from typing import Callable
+from typing import Any, Callable
 
 from .win32_utils import (
     clamp_peek,
+    clamp_to_monitors,
+    enumerate_monitors,
     get_window_rect,
     is_position_visible,
     move_window_to,
@@ -81,6 +83,47 @@ def compute_safe_position(
     max_y = max(min_y, py + ph - h - pad)
     nx = max(min_x, min(x, max_x))
     ny = max(min_y, min(y, max_y))
+    return int(nx), int(ny), True
+
+
+def validate_target_screen_index(
+    screen_index: int | None,
+    monitors: list[dict[str, Any]] | None = None,
+) -> tuple[int, bool]:
+    """Validate explicit monitor index; falls back to primary if unplugged (#21).
+
+    Returns `(effective_index, fell_back_to_primary)`.
+    """
+    mons = monitors if monitors else enumerate_monitors()
+    if not mons:
+        return 0, False
+    primary_idx = next((int(m.get("index", i)) for i, m in enumerate(mons) if m.get("primary")), 0)
+    if screen_index is None or int(screen_index) < 0:
+        return primary_idx, False
+    idx = int(screen_index)
+    if 0 <= idx < len(mons):
+        return idx, False
+    return primary_idx, True
+
+
+def compute_safe_position_monitors(
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    monitors: list[dict[str, Any]],
+) -> tuple[int, int, bool]:
+    """Check rect against active monitor work areas; pull back to primary if unplugged (#21)."""
+    if not monitors:
+        return x, y, False
+    cx = x + max(1, w) / 2.0
+    cy = y + max(1, h) / 2.0
+    for m in monitors:
+        l, t, r, b = m["work"]
+        if l <= cx < r and t <= cy < b:
+            return x, y, False
+    primary = next((m for m in monitors if m.get("primary")), monitors[0])
+    nx, ny = clamp_to_monitors(x, y, w, h, monitors=[primary], margin=16)
     return int(nx), int(ny), True
 
 
@@ -161,21 +204,25 @@ class DisplayGuard:
         get_hwnd: Callable[[], int],
         on_repositioned: Callable[[int, int], None] | None = None,
         poll_interval_s: float = 2.0,
+        on_monitors_changed: Callable[[list[dict[str, Any]]], None] | None = None,
     ) -> None:
         self._get_hwnd = get_hwnd
         self._on_repositioned = on_repositioned
+        self._on_monitors_changed = on_monitors_changed
         self._poll_interval_s = max(0.5, float(poll_interval_s))
         self._stop_event = threading.Event()
         self._poll_thread: threading.Thread | None = None
         self._msg_thread: threading.Thread | None = None
         self._msg_hwnd: int = 0
         self._last_virtual: tuple[int, int, int, int] = virtual_screen()
+        self._last_monitors: list[dict[str, Any]] = enumerate_monitors()
 
     def start(self) -> None:
         if self._poll_thread and self._poll_thread.is_alive():
             return
         self._stop_event.clear()
         self._last_virtual = virtual_screen()
+        self._last_monitors = enumerate_monitors()
         self._poll_thread = threading.Thread(
             target=self._poll_loop, daemon=True, name="phantom-display-poll"
         )
@@ -197,6 +244,13 @@ class DisplayGuard:
             self._poll_thread.join(timeout=1.5)
         if self._msg_thread and self._msg_thread.is_alive():
             self._msg_thread.join(timeout=1.5)
+
+    def _notify_monitors_changed(self, mons: list[dict[str, Any]]) -> None:
+        if callable(self._on_monitors_changed):
+            try:
+                self._on_monitors_changed(mons)
+            except Exception:
+                log.debug("on_monitors_changed callback failed", exc_info=True)
 
     def check_and_reposition(self) -> bool:
         """Check current pet window rect against virtual screen; pull back if off-screen."""
@@ -230,10 +284,14 @@ class DisplayGuard:
         while not self._stop_event.wait(self._poll_interval_s):
             try:
                 current = virtual_screen()
-                if current != self._last_virtual:
-                    log.info("virtual screen changed: %s -> %s", self._last_virtual, current)
+                current_mons = enumerate_monitors()
+                topology_changed = (current != self._last_virtual) or (current_mons != self._last_monitors)
+                if topology_changed:
+                    log.info("display topology changed: %s -> %s", self._last_virtual, current)
                     self._last_virtual = current
+                    self._last_monitors = current_mons
                     self.check_and_reposition()
+                    self._notify_monitors_changed(current_mons)
             except Exception:
                 log.debug("display_guard poll error", exc_info=True)
 
@@ -269,7 +327,10 @@ class DisplayGuard:
             def wndproc(hwnd, msg, wparam, lparam):
                 if msg == WM_DISPLAYCHANGE:
                     self._last_virtual = virtual_screen()
+                    mons = enumerate_monitors()
+                    self._last_monitors = mons
                     self.check_and_reposition()
+                    self._notify_monitors_changed(mons)
                     return 0
                 if msg == WM_CLOSE:
                     user32.DestroyWindow(hwnd)

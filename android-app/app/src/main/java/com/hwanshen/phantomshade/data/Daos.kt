@@ -22,6 +22,9 @@ interface LinkCommandDao {
 
     @Query("SELECT COUNT(*) FROM link_commands")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM link_commands WHERE createdAtMs >= :sinceMs")
+    suspend fun countSince(sinceMs: Long): Int
 }
 
 @Dao
@@ -40,6 +43,9 @@ interface VoiceHistoryDao {
 
     @Query("SELECT COUNT(*) FROM voice_history")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM voice_history WHERE recognizedAtMs >= :sinceMs")
+    suspend fun countSince(sinceMs: Long): Int
 }
 
 @Dao
@@ -86,3 +92,73 @@ interface PendingCommandDao {
     @Query("SELECT COUNT(*) FROM pending_commands")
     suspend fun count(): Int
 }
+
+@Dao
+interface NoteDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(note: NoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(notes: List<NoteEntity>)
+
+    @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): NoteEntity?
+
+    @Query("SELECT * FROM notes WHERE deleted = 0 ORDER BY pinned DESC, updatedAt DESC")
+    fun observeActive(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deleted = 0 ORDER BY pinned DESC, updatedAt DESC")
+    suspend fun getAllActive(): List<NoteEntity>
+
+    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
+    suspend fun getAllIncludingDeleted(): List<NoteEntity>
+
+    @Query("SELECT * FROM notes WHERE deleted = 0 AND content LIKE '%' || :query || '%' ORDER BY pinned DESC, updatedAt DESC LIMIT :limit")
+    suspend fun search(query: String, limit: Int = 50): List<NoteEntity>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE deleted = 0")
+    suspend fun countActive(): Int
+
+    @Query("SELECT COUNT(*) FROM notes WHERE deleted = 0")
+    fun observeActiveCount(): Flow<Int>
+
+    @Query("DELETE FROM notes WHERE deleted = 1 AND updatedAt < :cutoffMs")
+    suspend fun pruneDeletedOlderThan(cutoffMs: Long): Int
+}
+
+@Dao
+interface TodoDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(todo: TodoEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(todos: List<TodoEntity>)
+
+    @Query("SELECT * FROM todos WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): TodoEntity?
+
+    @Query("SELECT * FROM todos WHERE deleted = 0 ORDER BY done ASC, priority DESC, updatedAt DESC")
+    fun observeActive(): Flow<List<TodoEntity>>
+
+    @Query("SELECT * FROM todos WHERE deleted = 0 ORDER BY done ASC, priority DESC, updatedAt DESC")
+    suspend fun getAllActive(): List<TodoEntity>
+
+    @Query("SELECT * FROM todos ORDER BY updatedAt DESC")
+    suspend fun getAllIncludingDeleted(): List<TodoEntity>
+
+    @Query("SELECT * FROM todos WHERE deleted = 0 AND title LIKE '%' || :query || '%' ORDER BY done ASC, updatedAt DESC LIMIT :limit")
+    suspend fun search(query: String, limit: Int = 50): List<TodoEntity>
+
+    @Query("SELECT COUNT(*) FROM todos WHERE deleted = 0 AND done = 0")
+    suspend fun countOpen(): Int
+
+    @Query("SELECT COUNT(*) FROM todos WHERE deleted = 0")
+    suspend fun countTotal(): Int
+
+    @Query("SELECT COUNT(*) FROM todos WHERE deleted = 0 AND done = 0")
+    fun observeOpenCount(): Flow<Int>
+
+    @Query("DELETE FROM todos WHERE deleted = 1 AND updatedAt < :cutoffMs")
+    suspend fun pruneDeletedOlderThan(cutoffMs: Long): Int
+}
+

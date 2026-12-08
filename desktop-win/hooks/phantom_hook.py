@@ -25,6 +25,13 @@ TIMEOUT_S = 0.4            # /state and /health must never block the agent
 APPROVAL_TIMEOUT_S = 45.0  # /approval blocks waiting for a human Allow/Deny
 
 
+def _data_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA")
+    if base:
+        return Path(base) / "PhantomShade"
+    return Path.home() / ".phantomshade"
+
+
 def _config_token() -> str:
     """Read the auth token from the pet's config.json.
 
@@ -34,15 +41,29 @@ def _config_token() -> str:
     %LOCALAPPDATA%/PhantomShade on Windows, ~/.phantomshade elsewhere.
     """
     try:
-        base = os.environ.get("LOCALAPPDATA")
-        if base:
-            cfg_path = Path(base) / "PhantomShade" / "config.json"
-        else:
-            cfg_path = Path.home() / ".phantomshade" / "config.json"
+        cfg_path = _data_dir() / "config.json"
         with open(cfg_path, "r", encoding="utf-8") as f:
             return str(json.load(f).get("token") or "")
     except Exception:
         return ""
+
+
+def _custom_high_risk_keywords() -> tuple[str, ...]:
+    """Read user-configured blacklist keywords from approval_rules.json (#55)."""
+    try:
+        rules_path = _data_dir() / "approval_rules.json"
+        if not rules_path.is_file():
+            return ()
+        data = json.loads(rules_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or not data.get("enabled", True):
+            return ()
+        bl = data.get("blacklist")
+        if not isinstance(bl, list):
+            return ()
+        return tuple(str(x).strip().lower() for x in bl if str(x).strip())
+    except Exception:
+        return ()
+
 
 # High-risk commands -> can request bubble approval (the pet shows Allow/Deny buttons)
 HIGH_RISK = (
@@ -83,30 +104,49 @@ def health() -> bool:
         return False
 
 
+def _extract_command(payload: dict) -> str:
+    tool_call = payload.get("toolCall") if isinstance(payload.get("toolCall"), dict) else {}
+    args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    tool_info = payload.get("tool_info") if isinstance(payload.get("tool_info"), dict) else {}
+    return str(
+        args.get("CommandLine")
+        or args.get("command")
+        or tool_input.get("command")
+        or tool_info.get("command_line")
+        or payload.get("command")
+        or ""
+    )
+
+
 def map_event(evt: str, payload: dict) -> tuple[str, str, str]:
     """Returns (state, toolPhase, message)."""
-    tool = str(payload.get("toolName") or payload.get("toolCall", {}).get("name") or "")
-    cmd = str(payload.get("toolCall", {}).get("args", {}).get("CommandLine")
-               or payload.get("toolCall", {}).get("args", {}).get("command") or "")
+    tool = str(
+        payload.get("toolName")
+        or payload.get("tool_name")
+        or (payload.get("toolCall") or {}).get("name")
+        or ""
+    )
+    cmd = _extract_command(payload)
     low = (cmd + " " + tool).lower()
 
-    if evt in ("SessionStart", "Stop", "PostInvocation"):
+    if evt in ("SessionStart", "Stop", "PostInvocation", "stop"):
         if payload.get("error"):
             return "error", "error", "Task error"
         if evt == "PostInvocation":
             return "done", "finishing", "Composing the reply"
         return "idle", "", ""
-    if evt == "PreInvocation":
+    if evt in ("PreInvocation", "beforeSubmitPrompt"):
         return "thinking", "thinking", "Thinking"
-    if evt == "PreToolUse":
+    if evt in ("PreToolUse", "beforeShellExecution", "pre_run_command", "pre_write_code"):
         if any(t in low for t in TEST_RE):
             return "building", "start", "Running tests"
         if any(t in low for t in BUILD_RE):
             return "building", "start", "Building the project"
-        if "edit" in tool.lower() or "write" in tool.lower():
+        if "edit" in tool.lower() or "write" in tool.lower() or evt == "pre_write_code":
             return "coding", "start", "Editing files"
         return "coding", "start", f"Running {tool}".strip()
-    if evt == "PostToolUse":
+    if evt in ("PostToolUse", "afterFileEdit", "post_write_code"):
         if payload.get("error"):
             return "error", "error", "Tool error"
         return "coding", "end", ""
@@ -127,7 +167,13 @@ def main() -> None:
         except Exception:
             payload = {}
 
-    evt = str(payload.get("hookEventName") or payload.get("event") or "")
+    evt = str(
+        payload.get("hookEventName")
+        or payload.get("hook_event_name")
+        or payload.get("agent_action_name")
+        or payload.get("event")
+        or ""
+    )
     state, phase, message = map_event(evt, payload)
 
     if not health():
@@ -141,17 +187,23 @@ def main() -> None:
             "toolPhase": phase,
             "message": message,
             "title": str(payload.get("title") or "")[:120],
-            "sessionId": str(payload.get("conversationId") or "")[:120],
+            "sessionId": str(payload.get("conversationId") or payload.get("session_id") or "")[:120],
         },
     )
 
     # High-risk command -> bubble approval (blocks waiting for Allow/Deny;
     # the server waits up to 42 s, so the hook must wait longer than that)
-    cmd = str(payload.get("toolCall", {}).get("args", {}).get("CommandLine") or "")
-    if evt == "PreToolUse" and any(h in cmd.lower() for h in HIGH_RISK):
-        result = post("/approval", {"toolName": str(payload.get("toolName") or "run_command"),
-                                    "summary": cmd[:200]},
-                      timeout=APPROVAL_TIMEOUT_S)
+    cmd = _extract_command(payload)
+    risk_terms = HIGH_RISK + _custom_high_risk_keywords()
+    if evt in ("PreToolUse", "beforeShellExecution", "pre_run_command") and any(
+        h in cmd.lower() for h in risk_terms
+    ):
+        tool_nm = str(payload.get("toolName") or payload.get("tool_name") or "run_command")
+        result = post(
+            "/approval",
+            {"toolName": tool_nm, "summary": cmd[:200]},
+            timeout=APPROVAL_TIMEOUT_S,
+        )
         if result and result.get("decision"):
             print(json.dumps({"decision": result["decision"]}))
             return

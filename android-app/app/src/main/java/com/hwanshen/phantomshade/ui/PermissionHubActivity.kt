@@ -48,9 +48,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,14 +67,24 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.shizuku.ShizukuDiagItem
+import com.hwanshen.phantomshade.shizuku.ShizukuKeepAlive
+import com.hwanshen.phantomshade.shizuku.ShizukuManager
+import com.hwanshen.phantomshade.shizuku.ShizukuSafetyValidator
 import com.hwanshen.phantomshade.ui.components.GlassCard
 import com.hwanshen.phantomshade.ui.components.SectionHeader
+import com.hwanshen.phantomshade.ui.components.SettingsSwitchRow
+import com.hwanshen.phantomshade.ui.components.StatusPill
+import com.hwanshen.phantomshade.ui.components.StatusTone
+import com.hwanshen.phantomshade.ui.theme.AccentPreset
 import com.hwanshen.phantomshade.ui.theme.PhantomShadeTheme
 import com.hwanshen.phantomshade.ui.theme.ShadeTokens
 import com.hwanshen.phantomshade.ui.theme.ThemeMode
 import com.hwanshen.phantomshade.ui.theme.shadeSemantic
 import com.hwanshen.phantomshade.update.UpdateInstaller
 import com.hwanshen.phantomshade.util.AppLocaleHelper
+import com.hwanshen.phantomshade.util.ShadePrefs
+import kotlinx.coroutines.launch
 
 enum class PermissionStatus {
     GRANTED,
@@ -148,7 +161,7 @@ object PermissionHubLogic {
 }
 
 /**
- * #51 Centralized Permission Hub Activity (mirrors PhantomCheck's PermissionHubActivity).
+ * #51 & #67 Centralized Permission Hub Activity (mirrors PhantomCheck's PermissionHubActivity).
  */
 class PermissionHubActivity : ComponentActivity() {
 
@@ -159,6 +172,7 @@ class PermissionHubActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ShizukuManager.init(this)
         setContent {
             val prefs = remember {
                 getSharedPreferences(AppStateHolder.PREFS_NAME, Context.MODE_PRIVATE)
@@ -172,7 +186,14 @@ class PermissionHubActivity : ComponentActivity() {
             val dynamicColor = remember {
                 prefs.getBoolean(ThemeMode.KEY_DYNAMIC_COLOR, false)
             }
-            PhantomShadeTheme(themeMode = themeMode, dynamicColor = dynamicColor) {
+            val accentPreset = remember { AccentPreset.fromId(ShadePrefs.getAccentPresetId(this)) }
+            val highContrast = remember { ShadePrefs.isHighContrast(this) }
+            PhantomShadeTheme(
+                themeMode = themeMode,
+                dynamicColor = dynamicColor,
+                accentPreset = accentPreset,
+                highContrast = highContrast,
+            ) {
                 PermissionHubScreen(onBack = { finish() })
             }
         }
@@ -251,6 +272,7 @@ private fun PermissionHubScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 resumeTick++
+                ShizukuManager.refreshState(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -268,6 +290,11 @@ private fun PermissionHubScreen(
     val isXiaomi = remember {
         PermissionHubLogic.isXiaomiDevice(Build.MANUFACTURER, Build.BRAND)
     }
+    val shizukuState by ShizukuManager.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    var shizukuWatchdog by remember { mutableStateOf(ShadePrefs.isShizukuWatchdogEnabled(context)) }
+    var shizukuDiag by remember { mutableStateOf<List<ShizukuDiagItem>>(emptyList()) }
+    var shizukuBusy by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -438,6 +465,101 @@ private fun PermissionHubScreen(
                         )
                     },
                 )
+            }
+
+            // #67 Optional Advanced Keep-Alive (Shizuku): strictly hidden unless Shizuku is installed
+            if (ShizukuSafetyValidator.shouldShowShizukuUi(shizukuState)) {
+                GlassCard(verticalSpacing = 8.dp) {
+                    SectionHeader(title = stringResource(R.string.shizuku_section_title))
+                    val statusTone = when {
+                        shizukuState.isReady -> StatusTone.OK
+                        shizukuState.isBinderAlive -> StatusTone.PENDING
+                        else -> StatusTone.IDLE
+                    }
+                    val statusLabel = when {
+                        shizukuState.isReady -> stringResource(R.string.shizuku_status_ready, shizukuState.uid)
+                        shizukuState.isBinderAlive -> stringResource(R.string.shizuku_status_perm_needed)
+                        else -> stringResource(R.string.shizuku_status_stopped)
+                    }
+                    StatusPill(text = statusLabel, tone = statusTone)
+
+                    if (!shizukuState.isPermissionGranted && shizukuState.isBinderAlive) {
+                        Button(
+                            onClick = { ShizukuManager.requestPermission(context) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(text = stringResource(R.string.shizuku_btn_grant))
+                        }
+                    }
+
+                    if (shizukuState.isReady) {
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.shizuku_watchdog_title),
+                            subtitle = stringResource(R.string.shizuku_watchdog_subtitle),
+                            checked = shizukuWatchdog,
+                            onCheckedChange = { enabled ->
+                                shizukuWatchdog = enabled
+                                ShadePrefs.setShizukuWatchdogEnabled(context, enabled)
+                                scope.launch {
+                                    if (enabled) ShizukuManager.startWatchdog(context)
+                                    else ShizukuManager.stopWatchdog(context)
+                                }
+                            },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                enabled = !shizukuBusy,
+                                onClick = {
+                                    scope.launch {
+                                        shizukuBusy = true
+                                        shizukuDiag = ShizukuKeepAlive.applyKeepAliveEnhancements(context)
+                                        shizukuBusy = false
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(text = stringResource(R.string.shizuku_btn_apply), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                enabled = !shizukuBusy,
+                                onClick = {
+                                    scope.launch {
+                                        shizukuBusy = true
+                                        shizukuDiag = ShizukuKeepAlive.runDiagnostics(context)
+                                        shizukuBusy = false
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(text = stringResource(R.string.shizuku_btn_diag), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (shizukuDiag.isNotEmpty()) {
+                            HorizontalDivider(color = semantic.cardBorder)
+                            shizukuDiag.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${item.label}: ${item.detail}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    StatusPill(
+                                        text = stringResource(if (item.ok) R.string.shizuku_diag_ok else R.string.shizuku_diag_fail),
+                                        tone = if (item.ok) StatusTone.OK else StatusTone.ERROR,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Xiaomi / MIUI / HyperOS guidance
