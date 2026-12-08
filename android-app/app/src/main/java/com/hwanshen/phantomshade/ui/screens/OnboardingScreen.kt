@@ -296,7 +296,7 @@ fun OnboardingScreen(
                                         selected = currentLocale == mode,
                                         onClick = {
                                             currentLocale = mode
-                                            AppLocaleHelper.applyLanguage(context, mode)
+                                            AppLocaleHelper.applyLanguageMode(context, mode)
                                             context.findActivityForOnboarding()?.recreate()
                                         },
                                         label = { Text(stringResource(labelRes)) },
@@ -392,7 +392,7 @@ fun OnboardingScreen(
                             )
 
                             OnboardingPermRow(
-                                label = stringResource(R.string.perm_overlay_title),
+                                label = stringResource(R.string.perm_hub_overlay_title),
                                 granted = overlayOk,
                                 onGrant = {
                                     runCatching {
@@ -406,7 +406,7 @@ fun OnboardingScreen(
                                 },
                             )
                             OnboardingPermRow(
-                                label = stringResource(R.string.perm_notif_title),
+                                label = stringResource(R.string.perm_hub_notif_title),
                                 granted = notifOk,
                                 onGrant = {
                                     if (Build.VERSION.SDK_INT >= 33) {
@@ -415,12 +415,12 @@ fun OnboardingScreen(
                                 },
                             )
                             OnboardingPermRow(
-                                label = stringResource(R.string.perm_mic_title),
+                                label = stringResource(R.string.perm_hub_mic_title),
                                 granted = micOk,
                                 onGrant = { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                             )
                             OnboardingPermRow(
-                                label = stringResource(R.string.perm_battery_title),
+                                label = stringResource(R.string.perm_hub_battery_title),
                                 granted = batteryOk,
                                 onGrant = {
                                     runCatching {
@@ -516,7 +516,7 @@ fun OnboardingScreen(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.link_qr_scan_btn))
+                                Text(stringResource(R.string.link_btn_scan_qr))
                             }
                         }
 

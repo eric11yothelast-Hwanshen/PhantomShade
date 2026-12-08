@@ -598,7 +598,7 @@ class FloatingPetService : Service() {
             vecView.setImageResource(preset.drawableRes)
             vecView.setColorFilter(Color.WHITE)
             vecView.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
+                this.shape = GradientDrawable.OVAL
                 setColor(0xE0121722.toInt())
                 setStroke(dp(2f), accent)
             }

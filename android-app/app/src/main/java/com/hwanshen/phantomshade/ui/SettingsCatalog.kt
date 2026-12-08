@@ -197,8 +197,8 @@ object SettingsCatalog {
         SettingsCatalogEntry(
             id = ID_TTS_DND,
             category = SettingsCategory.NOTIF_DND,
-            titleRes = R.string.s3_voice_dnd_title,
-            subtitleRes = R.string.s3_voice_dnd_desc,
+            titleRes = R.string.s3_tts_dnd_title,
+            subtitleRes = R.string.s3_tts_dnd_subtitle,
             keywords = listOf("dnd", "tts", "voice", "quiet", "notification", "勿擾", "朗讀", "靜音"),
         ),
         SettingsCatalogEntry(

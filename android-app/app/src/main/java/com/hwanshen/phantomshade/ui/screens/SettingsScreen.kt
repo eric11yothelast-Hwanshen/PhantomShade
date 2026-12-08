@@ -268,7 +268,7 @@ fun SettingsScreen(
                         selected = languageMode == mode,
                         onClick = {
                             languageMode = mode
-                            AppLocaleHelper.applyLanguage(context, mode)
+                            AppLocaleHelper.applyLanguageMode(context, mode)
                             showLanguageSheet = false
                             context.findActivityOrNull()?.recreate()
                         },
@@ -387,8 +387,8 @@ private fun SettingsCategoryDetailScreen(
                         )
                         HorizontalDivider(color = semantic.cardBorder)
                         SettingsSwitchRow(
-                            title = stringResource(R.string.s3_voice_dnd_title),
-                            subtitle = stringResource(R.string.s3_voice_dnd_desc),
+                            title = stringResource(R.string.s3_tts_dnd_title),
+                            subtitle = stringResource(R.string.s3_tts_dnd_subtitle),
                             checked = state.ttsDnd,
                             onCheckedChange = { state.updateTtsDnd(it) },
                         )
@@ -788,8 +788,8 @@ private fun SettingsCategoryDetailScreen(
                     }
                     GlassCard {
                         SettingsSwitchRow(
-                            title = stringResource(R.string.s3_voice_dnd_title),
-                            subtitle = stringResource(R.string.s3_voice_dnd_desc),
+                            title = stringResource(R.string.s3_tts_dnd_title),
+                            subtitle = stringResource(R.string.s3_tts_dnd_subtitle),
                             checked = state.ttsDnd,
                             onCheckedChange = { state.updateTtsDnd(it) },
                             modifier = Modifier.highlightBorder(SettingsCatalog.ID_TTS_DND, highlightedId),

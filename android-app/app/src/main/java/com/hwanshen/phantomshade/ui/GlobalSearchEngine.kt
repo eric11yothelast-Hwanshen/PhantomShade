@@ -2,7 +2,7 @@ package com.hwanshen.phantomshade.ui
 
 import com.hwanshen.phantomshade.data.NoteEntity
 import com.hwanshen.phantomshade.data.TodoEntity
-import com.hwanshen.phantomshade.link.LinkSecurityStore
+import com.hwanshen.phantomshade.link.HostCandidate
 import com.hwanshen.phantomshade.link.SyncedMacro
 
 /**
@@ -58,7 +58,7 @@ object GlobalSearchEngine {
         val notes: List<NoteEntity> = emptyList(),
         val todos: List<TodoEntity> = emptyList(),
         val commands: List<CommandHit> = emptyList(),
-        val hosts: List<LinkSecurityStore.PairedHost> = emptyList(),
+        val hosts: List<HostCandidate> = emptyList(),
         val macros: List<SyncedMacro> = emptyList(),
     )
 
