@@ -8,11 +8,28 @@ Large model files (models/) are NOT bundled into the .exe: they are downloaded
 at runtime by scripts/download_models.py into models/ next to the exe,
 keeping the single file lightweight.
 """
+import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 _ROOT = Path(SPECPATH)  # desktop-win/
+
+# PyInstaller's static analysis cannot see pkgutil/importlib dynamic loading
+# (extensions and API fragments are discovered at runtime), so collect every
+# submodule explicitly (v0.8.1 bridge hotfix).
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+_extra_hidden = []
+try:
+    _extra_hidden += collect_submodules("phantomshade.ext")
+except Exception:
+    pass
+try:
+    _extra_hidden += collect_submodules("phantomshade.api_fragments")
+except Exception:
+    pass
+
 _UI_DIR = _ROOT / "ui"
 _ASSETS_DIR = _ROOT / "assets"
 _HOOKS_DIR = _ROOT / "hooks"
@@ -53,7 +70,8 @@ a = Analysis(
         "phantomshade.ext",
         "phantomshade.api_fragments",
         "phantomshade.api_fragments.app_shell_api",
-    ],
+    ]
+    + _extra_hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
