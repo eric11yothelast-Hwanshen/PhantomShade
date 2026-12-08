@@ -296,12 +296,13 @@ class LinkClient(
             onEvent("Received: $text")
             return
         }
+        val msg = JSONObject(text)
         val msgType = env.type
         val data = env.data
         customHandlers[msgType]?.let { handler ->
             runCatching { handler(env) }
         }
-        when (msgType) {
+        when (msg.optString("type")) {
             "hello.ack" -> {
                 val ok = data.optBoolean("ok", true)
                 if (!ok) {
