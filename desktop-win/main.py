@@ -1,30 +1,33 @@
-"""PhantomShade - Windows desktop main program.
+"""PhantomShade - Windows desktop main program (v0.8.0 SPA Main Shell).
 
-Startup flow (v0.7.0):
-1. Single-instance guard (named mutex, same as PhantomCheck v4.9.0)
-2. Load config + apply saved locale (i18n)
-3. Show native Win32 Splash Screen (#39) BEFORE heavy init and BEFORE webview.start()
-4. Start the local HTTP state server on 127.0.0.1:47825 with SQLite history (#42)
-5. Load desktop extensions via `phantomshade.ext.load_extensions(api)` (Rule 3)
-6. Create the pywebview transparent frameless topmost pet window (focus=True)
-7. After the window is shown (`on_shown`): fade out & close splash, apply Win32
-   transparency, DPI auto-fit, start DisplayGuard (#49), start fullscreen_watcher
-   with Event stop flag & per-monitor check (#81), start global hotkey (#43),
-   start voice wake, firewall hint, background update check
-8. Start the cross-device WebSocket server (0.0.0.0:47826) + mDNS
-9. System tray icon (multi-state #40 + expanded menu #44 + dynamic ext Tools)
-10. Full-screen control console window (first launch or showOnStart) + optional Mini Dock (#44)
+Startup flow (v0.8.0):
+1. Single-instance guard (named mutex)
+2. Load config (Contract C1 schema migration + first-run system locale detection)
+3. Show native Win32 Splash Screen (#39) BEFORE heavy init & webview.start()
+4. Start local HTTP StateServer (127.0.0.1:47825, SQLite history)
+5. Load desktop extensions (`phantomshade.ext.load_extensions(api)`)
+6. Create the primary frameless maximized SPA main window (`ui/app.html`, #01/#02)
+7. Conditionally create floating pet window (slot 1 via PetWindowManager) when
+   `pet.residentEnabled` is true (default true -> 2 windows total, zero popup ext windows)
+8. Start WsServer (0.0.0.0:47826) + mDNS (reading `link.mdnsName`), HotkeyManager (default Ctrl+K),
+   DisplayGuard, fullscreen_watcher, voice wake, and auto-update check
+9. Multi-state pystray icon with 100% i18n menu labels & live rebuild on language switch (#91)
 """
 from __future__ import annotations
 
+import json
 import logging
 import sys
 import threading
 import time
 import uuid
 from pathlib import Path
+from typing import Any
 
-import webview
+try:
+    import webview
+except ImportError:  # pragma: no cover - allows headless inspection/tests
+    webview = None  # type: ignore[assignment]
 
 from phantomshade import i18n
 from phantomshade.api import PetApi
@@ -35,6 +38,7 @@ from phantomshade.ext import load_extensions, registry as ext_registry
 from phantomshade.hotkey_manager import DEFAULT_MODIFIERS, DEFAULT_VK, HotkeyManager
 from phantomshade.i18n import tr
 from phantomshade.mdns import MdnsBroadcaster
+from phantomshade.pet_windows import PET_WINDOW_H, PET_WINDOW_W, PetWindowManager
 from phantomshade.splash_window import SplashWindow
 from phantomshade.state_server import StateServer
 from phantomshade.updater import check_update
@@ -53,6 +57,7 @@ from phantomshade.win32_utils import (
     move_window_to,
     set_autostart,
 )
+from phantomshade.window_state import MIN_HEIGHT, MIN_WIDTH, capture_window_state, load_window_state
 from phantomshade.ws_server import WsServer
 
 LOG_PATH = log_path()
@@ -60,7 +65,7 @@ LOG_MAX_BYTES = 200 * 1024
 
 
 def _setup_file_logging() -> None:
-    """Also mirror logs to %LOCALAPPDATA%/PhantomShade/PhantomShade.log (v0.4.0)."""
+    """Mirror logs to %LOCALAPPDATA%/PhantomShade/PhantomShade.log (v0.4.0)."""
     try:
         if LOG_PATH.is_file() and LOG_PATH.stat().st_size > LOG_MAX_BYTES:
             keep = LOG_PATH.read_bytes()[-LOG_MAX_BYTES:]
@@ -69,18 +74,16 @@ def _setup_file_logging() -> None:
         handler.setFormatter(logging.Formatter("%(asctime)s [%(name)s] %(levelname)s %(message)s"))
         logging.getLogger().addHandler(handler)
     except Exception:
-        pass  # logging must never break the app
+        pass
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s %(message)s")
 log = logging.getLogger("phantomshade")
 
-WINDOW_W = 260
-WINDOW_H = 340
-CONSOLE_MIN_W = 760
-CONSOLE_MIN_H = 540
-PALETTE_W = 520
-PALETTE_H = 380
+WINDOW_W = PET_WINDOW_W
+WINDOW_H = PET_WINDOW_H
+PALETTE_W = 540
+PALETTE_H = 400
 MINI_DOCK_W = 360
 MINI_DOCK_H = 56
 FULLSCREEN_POLL_S = 2.0
@@ -95,6 +98,66 @@ TRAY_STATE_COLORS = {
     "dnd": (248, 113, 113, 255),           # red
 }
 
+# Contract C5: Pre-registered auxiliary windows (palette, mini_dock, and Wave 2 shells)
+AUX_WINDOW_SPECS: dict[str, dict[str, Any]] = {
+    "palette": {
+        "title": "PhantomShade Command Palette",
+        "path": "ui/palette.html",
+        "width": PALETTE_W,
+        "height": PALETTE_H,
+        "frameless": True,
+        "on_top": True,
+        "resizable": False,
+        "focus": True,
+        "attr": "palette_window",
+        "on_show_js": "window.PhantomPalette && window.PhantomPalette.focus()",
+    },
+    "mini_dock": {
+        "title": "PhantomShade Mini Dock",
+        "path": "ui/mini_dock.html",
+        "width": MINI_DOCK_W,
+        "height": MINI_DOCK_H,
+        "frameless": True,
+        "on_top": True,
+        "resizable": False,
+        "focus": True,
+        "attr": "mini_dock_window",
+    },
+    "widget_card": {
+        "title": "PhantomShade Widget Card",
+        "path": "ui/app.html",
+        "hash": "#/home?aux=widget_card",
+        "width": 320,
+        "height": 220,
+        "frameless": True,
+        "on_top": False,
+        "resizable": False,
+        "focus": True,
+    },
+    "toast": {
+        "title": "PhantomShade Toast",
+        "path": "ui/app.html",
+        "hash": "#/notifications?aux=toast",
+        "width": 360,
+        "height": 112,
+        "frameless": True,
+        "on_top": True,
+        "resizable": False,
+        "focus": False,
+    },
+    "floating_chat": {
+        "title": "PhantomShade Floating Chat",
+        "path": "ui/app.html",
+        "hash": "#/home?aux=floating_chat",
+        "width": 400,
+        "height": 500,
+        "frameless": True,
+        "on_top": True,
+        "resizable": True,
+        "focus": True,
+    },
+}
+
 
 def resource_dir() -> Path:
     """Resources live in sys._MEIPASS when frozen by PyInstaller."""
@@ -103,36 +166,20 @@ def resource_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
-def _resolve_ext_url(raw_url: str) -> str:
-    """Resolve an extension's `EXT_WINDOW_URL` (absolute URI or path relative to ui/)."""
-    s = str(raw_url or "").strip()
-    if s.startswith(("http://", "https://", "file://")):
-        return s
-    p = Path(s)
-    if p.is_absolute():
-        return p.as_uri()
-    candidate = resource_dir() / s
-    if candidate.is_file():
-        return candidate.as_uri()
-    return (resource_dir() / "ui" / s).as_uri()
+def _resolve_aux_url(spec: dict[str, Any]) -> str:
+    rel = str(spec.get("path") or "ui/app.html").strip()
+    uri = (resource_dir() / rel).as_uri()
+    frag = str(spec.get("hash") or "").strip()
+    return f"{uri}{frag}" if frag else uri
 
 
 def _make_tray_icon_image(state: str = "normal", has_update: bool = False):
-    """Draw a multi-state ghost tray icon with Pillow (#40).
-
-    States:
-      - normal: brand purple
-      - listening: cyan
-      - disconnected: gray
-      - dnd: red
-    When `has_update` is True, draws a green notification badge in the top-right corner.
-    """
+    """Draw a multi-state ghost tray icon with Pillow (#40)."""
     from PIL import Image, ImageDraw
 
     color = TRAY_STATE_COLORS.get(state, TRAY_STATE_COLORS["normal"])
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    # round head + body + wavy bottom + eyes
     d.ellipse((10, 8, 54, 52), fill=color)
     d.rectangle((10, 30, 54, 52), fill=color)
     d.polygon(
@@ -142,7 +189,6 @@ def _make_tray_icon_image(state: str = "normal", has_update: bool = False):
     d.ellipse((22, 24, 28, 30), fill=(15, 23, 42, 255))
     d.ellipse((36, 24, 42, 30), fill=(15, 23, 42, 255))
     if has_update:
-        # Green update badge with dark ring for contrast
         d.ellipse((42, 4, 62, 24), fill=(15, 23, 42, 255))
         d.ellipse((45, 7, 59, 21), fill=(34, 197, 94, 255))
     return img
@@ -165,8 +211,90 @@ def _compute_tray_state(api: PetApi, cfg: dict, has_update: bool = False) -> tup
     return "normal", has_update
 
 
+def _build_tray_menu(pystray_mod: Any, api: PetApi, cfg: dict, actions: dict[str, Any]):
+    """Build localized pystray Menu reading every item via `tr('tray.*')` (#91)."""
+    menu_cls = pystray_mod.Menu
+    item_cls = pystray_mod.MenuItem
+
+    def _is_voice_muted(_item) -> bool:
+        if not api.voice:
+            return True
+        try:
+            return not bool(api.voice.status().get("running"))
+        except Exception:
+            return True
+
+    def _is_resident(_item) -> bool:
+        return bool(cfg.get("pet", {}).get("residentEnabled", True))
+
+    menu_items = [
+        item_cls(tr("tray.open_main", default="Open PhantomShade"), actions["open_main"], default=True),
+        item_cls(
+            tr("tray.resident", default="Floating Pet Resident"),
+            actions["toggle_resident"],
+            checked=_is_resident,
+        ),
+        item_cls(tr("tray.show_pet", default="Show Floating Pet"), actions["show"]),
+        item_cls(tr("tray.hide_pet", default="Hide Floating Pet"), actions["hide"]),
+        item_cls(tr("tray.mute_mic", default="Mute Microphone"), actions["toggle_mic"], checked=_is_voice_muted),
+    ]
+    if api.has_click_through():
+        menu_items.append(
+            item_cls(
+                tr("tray.click_through", default="Click-Through"),
+                actions["toggle_click_through"],
+                checked=lambda _item: bool(api._click_through_enabled),
+            )
+        )
+    menu_items.extend(
+        [
+            item_cls(
+                tr("tray.dnd", default="Do Not Disturb"),
+                actions["toggle_dnd"],
+                checked=lambda _item: bool(cfg.get("dnd")),
+            ),
+            item_cls(tr("tray.disconnect_phone", default="Disconnect Phone"), actions["disconnect_phone"]),
+            menu_cls.SEPARATOR,
+            item_cls(tr("tray.palette", default="Command Palette"), actions["open_palette"]),
+            item_cls(
+                tr("tray.mini_dock", default="Mini Control Dock"),
+                actions["toggle_mini_dock"],
+                checked=lambda _item: api.mini_dock_window is not None,
+            ),
+        ]
+    )
+
+    # Rule 3 / #93: dynamically list registered ext routes with localized titles
+    ext_wins = ext_registry.list_windows()
+    if ext_wins:
+        ext_sub_items = [
+            item_cls(
+                ew["title"],
+                (lambda eid: lambda _icon, _item: api.open_ext_window(eid))(ew["id"]),
+            )
+            for ew in ext_wins
+        ]
+        menu_items.append(item_cls(tr("tray.tools", default="Tools"), menu_cls(*ext_sub_items)))
+
+    menu_items.extend(
+        [
+            menu_cls.SEPARATOR,
+            item_cls(
+                tr("tray.autostart", default="Start with Windows"),
+                actions["toggle_autostart"],
+                checked=lambda _item: is_autostart_enabled(),
+            ),
+            item_cls(tr("tray.check_update", default="Check for Updates"), actions["check_upd"]),
+            menu_cls.SEPARATOR,
+            item_cls(tr("tray.about", default="About"), actions["about"]),
+            item_cls(tr("tray.quit", default="Quit PhantomShade"), actions["quit"]),
+        ]
+    )
+    return menu_cls(*menu_items)
+
+
 def _start_tray(api: PetApi, server: StateServer, cfg: dict, update_flag: list[bool]) -> object | None:
-    """Start the system tray (#40 multi-state + #44 rich menu + Rule 3 ext Tools)."""
+    """Start the system tray (#40 multi-state + #44 rich menu + #91 i18n rebuild)."""
     if not cfg.get("tray", True):
         return None
     try:
@@ -202,6 +330,11 @@ def _start_tray(api: PetApi, server: StateServer, cfg: dict, update_flag: list[b
                 api.start_voice()
             refresh_icon_img(icon)
 
+        def toggle_resident(icon, item):
+            cur = bool(cfg.get("pet", {}).get("residentEnabled", True))
+            api.set_setting("pet.residentEnabled", not cur)
+            refresh_icon_img(icon)
+
         def toggle_click_through(icon, item):
             api.toggle_click_through()
 
@@ -221,7 +354,7 @@ def _start_tray(api: PetApi, server: StateServer, cfg: dict, update_flag: list[b
         def check_upd(icon, item):
             api.check_update()
 
-        def open_console(icon, item):
+        def open_main(icon, item):
             api.open_console()
 
         def open_palette(icon, item):
@@ -258,75 +391,43 @@ def _start_tray(api: PetApi, server: StateServer, cfg: dict, update_flag: list[b
         def quit_(icon, item):
             api.quit_app()
 
-        def _is_voice_muted(item) -> bool:
-            if not api.voice:
-                return True
-            try:
-                return not bool(api.voice.status().get("running"))
-            except Exception:
-                return True
-
-        menu_items = [
-            pystray.MenuItem("Show Phantom", show, default=True),
-            pystray.MenuItem("Hide Phantom", hide),
-            pystray.MenuItem("Mute Microphone", toggle_mic, checked=_is_voice_muted),
-        ]
-        if api.has_click_through():
-            menu_items.append(
-                pystray.MenuItem(
-                    "Click-Through",
-                    toggle_click_through,
-                    checked=lambda item: bool(api._click_through_enabled),
-                )
-            )
-        menu_items.extend(
-            [
-                pystray.MenuItem("Do Not Disturb", toggle_dnd, checked=lambda item: bool(cfg.get("dnd"))),
-                pystray.MenuItem("Disconnect Phone", disconnect_phone),
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Command Palette", open_palette),
-                pystray.MenuItem(
-                    "Mini Control Dock",
-                    toggle_mini_dock,
-                    checked=lambda item: api.mini_dock_window is not None,
-                ),
-            ]
-        )
-
-        # Rule 3: dynamically list registered ext windows under Tools
-        ext_wins = ext_registry.list_windows()
-        if ext_wins:
-            ext_sub_items = [
-                pystray.MenuItem(
-                    ew["title"],
-                    (lambda eid: lambda icon, item: api.open_ext_window(eid))(ew["id"]),
-                )
-                for ew in ext_wins
-            ]
-            menu_items.append(pystray.MenuItem("Tools", pystray.Menu(*ext_sub_items)))
-
-        menu_items.extend(
-            [
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Start with Windows", toggle_autostart, checked=lambda item: is_autostart_enabled()),
-                pystray.MenuItem("Check for Updates", check_upd),
-                pystray.MenuItem("Open Console", open_console),
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("About", about),
-                pystray.MenuItem("Quit", quit_),
-            ]
-        )
+        actions = {
+            "open_main": open_main,
+            "toggle_resident": toggle_resident,
+            "show": show,
+            "hide": hide,
+            "toggle_mic": toggle_mic,
+            "toggle_click_through": toggle_click_through,
+            "toggle_dnd": toggle_dnd,
+            "disconnect_phone": disconnect_phone,
+            "open_palette": open_palette,
+            "toggle_mini_dock": toggle_mini_dock,
+            "toggle_autostart": toggle_autostart,
+            "check_upd": check_upd,
+            "about": about,
+            "quit": quit_,
+        }
 
         st, upd = _compute_tray_state(api, cfg, bool(update_flag[0]))
         icon = pystray.Icon(
             "PhantomShade",
             _make_tray_icon_image(st, has_update=upd),
             f"PhantomShade v{APP_VERSION}",
-            pystray.Menu(*menu_items),
+            _build_tray_menu(pystray, api, cfg, actions),
         )
         icon.run_daemon()
         api.has_tray = True
         api.on_tray_refresh = lambda: refresh_icon_img(icon)
+
+        def rebuild_menu() -> None:
+            try:
+                icon.menu = _build_tray_menu(pystray, api, cfg, actions)
+                if hasattr(icon, "update_menu"):
+                    icon.update_menu()
+            except Exception:
+                log.debug("tray menu rebuild skipped", exc_info=True)
+
+        api.on_tray_rebuild = rebuild_menu
         log.info("tray icon started")
         return icon
     except Exception:
@@ -335,6 +436,9 @@ def _start_tray(api: PetApi, server: StateServer, cfg: dict, update_flag: list[b
 
 
 def main() -> None:
+    if webview is None:
+        raise RuntimeError("pywebview is required to run PhantomShade")
+
     _setup_file_logging()
 
     # ── single-instance guard ─────────────────────────────────
@@ -357,7 +461,7 @@ def main() -> None:
                     "PhantomShade is already running.\n"
                     "Look for the ghost on your desktop or the tray icon.",
                     "PhantomShade",
-                    0x00000040,  # MB_ICONINFORMATION
+                    0x00000040,
                 )
             except Exception:
                 pass
@@ -368,9 +472,9 @@ def main() -> None:
     log.info("PhantomShade v%s starting...", APP_VERSION)
 
     cfg = load_config()
-    i18n.set_locale(cfg.get("ui", {}).get("locale", "en"))
+    i18n.set_locale(cfg.get("ui", {}).get("locale", i18n.DEFAULT_LOCALE))
 
-    # ── #39 Native Win32 Splash Screen (MUST show BEFORE heavy init & webview.start) ──
+    # ── #39 Native Win32 Splash Screen (strictly BEFORE heavy init & webview.start) ──
     splash_enabled = bool(cfg.get("ui", {}).get("splash", True))
     splash = SplashWindow(version=APP_VERSION, enabled=splash_enabled)
     splash.show()
@@ -411,10 +515,9 @@ def main() -> None:
             script_path=str(Path(__file__).resolve()),
         )
 
-    # ── command pipeline ──
+    # ── command pipeline & voice wake ──
     router = CommandHandler(server, cfg=cfg)
 
-    # ── voice wake ──
     def on_keyword(kw: str) -> None:
         router.notify_listening(kw)
         server.push_bubble(tr("bubble.voice_heard", kw=kw), "success", 8000, source="voice")
@@ -433,169 +536,174 @@ def main() -> None:
     # ── Rule 3: Load desktop extensions (`phantomshade/ext/*_ext.py`) ──
     load_extensions(api)
 
-    ui_path = resource_dir() / "ui" / "pet.html"
-    window = webview.create_window(
-        "PhantomShade",
-        url=ui_path.as_uri(),
-        js_api=api,
-        width=WINDOW_W,
-        height=WINDOW_H,
-        x=int(cfg.get("x", 120)),
-        y=int(cfg.get("y", 120)),
-        transparent=True,
-        frameless=True,
-        on_top=True,
-        resizable=False,
-        focus=True,
+    # ── #01 Primary Maximized Main SPA Window (`ui/app.html`) ──
+    win_state = load_window_state()
+    app_url = (resource_dir() / "ui" / "app.html").as_uri()
+    use_custom_titlebar = bool(cfg.get("ui", {}).get("useCustomTitleBar", True))
+    is_maximized = bool(win_state.get("maximized", True))
+    main_kwargs: dict[str, Any] = {
+        "url": app_url,
+        "js_api": api,
+        "width": int(win_state.get("width", 1280)),
+        "height": int(win_state.get("height", 800)),
+        "maximized": is_maximized,
+        "min_size": (MIN_WIDTH, MIN_HEIGHT),
+        "frameless": use_custom_titlebar,
+        "resizable": True,
+        "easy_drag": False,
+        "focus": True,
+    }
+    if not is_maximized and win_state.get("x") is not None and win_state.get("y") is not None:
+        main_kwargs["x"] = int(win_state["x"])
+        main_kwargs["y"] = int(win_state["y"])
+
+    main_window = webview.create_window(
+        tr("app.window_title", default="PhantomShade"),
+        **main_kwargs,
     )
-    api.attach(window)
-    server.attach(window)
+    api.main_window = main_window
+    api.console_window = main_window
+    api._main_maximized = is_maximized
 
-    # ── full-screen control console window ────────────────────
-    def create_console_window():
-        if api.console_window is not None:
+    quit_event = threading.Event()
+    quitting_flag = [False]
+    has_update_flag = [False]
+
+    def show_and_focus_main_window(tab_key: str | None = None) -> None:
+        try:
+            main_window.show()
+            if hasattr(main_window, "restore") and not api._main_maximized:
+                try:
+                    main_window.restore()
+                except Exception:
+                    pass
+            if tab_key:
+                payload = json.dumps(str(tab_key))
+                main_window.evaluate_js(
+                    f"window.PhantomApp && window.PhantomApp.navigate && window.PhantomApp.navigate({payload})"
+                )
+        except Exception:
+            log.debug("show_and_focus_main_window failed", exc_info=True)
+
+    api.on_open_console = lambda: show_and_focus_main_window()
+    api.on_navigate_main = lambda page_id: show_and_focus_main_window(page_id)
+
+    def _handle_minimize() -> None:
+        try:
+            main_window.minimize()
+        except Exception:
+            pass
+
+    def _handle_toggle_maximize() -> bool:
+        try:
+            if api._main_maximized:
+                if hasattr(main_window, "restore"):
+                    main_window.restore()
+                api._main_maximized = False
+            else:
+                if hasattr(main_window, "maximize"):
+                    main_window.maximize()
+                api._main_maximized = True
+            capture_window_state(main_window, maximized=api._main_maximized)
+        except Exception:
+            log.debug("toggle maximize failed", exc_info=True)
+        return api._main_maximized
+
+    def _minimize_to_tray_or_exit() -> bool:
+        """Apply `ui.closeBehavior`: return True to allow destruction, False to hide to tray."""
+        capture_window_state(main_window, maximized=api._main_maximized)
+        if quitting_flag[0]:
+            return True
+        behavior = str(cfg.get("ui", {}).get("closeBehavior", "minimize_to_tray"))
+        if behavior == "minimize_to_tray" and api.has_tray:
             try:
-                api.console_window.show()
-                return api.console_window
+                main_window.hide()
             except Exception:
-                api.console_window = None
-        console_path = resource_dir() / "ui" / "console.html"
-        w = webview.create_window(
-            "PhantomShade Console",
-            url=console_path.as_uri(),
-            js_api=api,
-            maximized=True,
-            min_size=(CONSOLE_MIN_W, CONSOLE_MIN_H),
-        )
-        api.console_window = w
+                pass
+            hints = cfg.setdefault("hints", {})
+            if not hints.get("trayMinimizeShown"):
+                hints["trayMinimizeShown"] = True
+                try:
+                    save_config(cfg)
+                except Exception:
+                    pass
+                server.push_bubble(tr("bubble.minimized_to_tray"), "info", 8000)
+            return False
+        quit_all()
+        return True
 
-        def _on_console_closed():
-            api.console_window = None
-
-        w.events.closed += _on_console_closed
-        return w
-
-    api.on_open_console = create_console_window
-
-    # ── #43 Command Palette window ────────────────────────────
-    def create_palette_window():
-        if api.palette_window is not None:
+    def _handle_window_close_btn() -> None:
+        if _minimize_to_tray_or_exit():
             try:
-                api.palette_window.show()
-                api.palette_window.evaluate_js("window.PhantomPalette && window.PhantomPalette.focus()")
-                return api.palette_window
+                main_window.destroy()
             except Exception:
-                api.palette_window = None
-        palette_path = resource_dir() / "ui" / "palette.html"
-        px, py = center_position(PALETTE_W, PALETTE_H)
-        w = webview.create_window(
-            "PhantomShade Command Palette",
-            url=palette_path.as_uri(),
-            js_api=api,
-            width=PALETTE_W,
-            height=PALETTE_H,
-            x=px,
-            y=max(60, py - 80),
-            frameless=True,
-            on_top=True,
-            resizable=False,
-            focus=True,
-        )
-        api.palette_window = w
+                pass
 
-        def _on_palette_closed():
-            api.palette_window = None
+    api.on_window_minimize = _handle_minimize
+    api.on_window_maximize = _handle_toggle_maximize
+    api.on_window_close = _handle_window_close_btn
 
-        w.events.closed += _on_palette_closed
-        return w
+    main_window.events.closing += _minimize_to_tray_or_exit
 
-    api.on_open_palette = create_palette_window
-
-    # ── #44 Mini Control Dock window ──────────────────────────
-    def create_mini_dock_window():
-        if api.mini_dock_window is not None:
-            try:
-                api.mini_dock_window.show()
-                return api.mini_dock_window
-            except Exception:
-                api.mini_dock_window = None
-        dock_path = resource_dir() / "ui" / "mini_dock.html"
-        dx, _dy = center_position(MINI_DOCK_W, MINI_DOCK_H)
-        w = webview.create_window(
-            "PhantomShade Mini Dock",
-            url=dock_path.as_uri(),
-            js_api=api,
-            width=MINI_DOCK_W,
-            height=MINI_DOCK_H,
-            x=dx,
-            y=24,
-            frameless=True,
-            on_top=True,
-            resizable=False,
-            focus=True,
-        )
-        api.mini_dock_window = w
-
-        def _on_dock_closed():
-            api.mini_dock_window = None
-
-        w.events.closed += _on_dock_closed
-        return w
-
-    api.on_open_mini_dock = create_mini_dock_window
-
-    # ── Rule 3: Dynamic ext window creator ────────────────────
-    def create_ext_window(ext_id: str, title: str, url: str):
-        existing = api.ext_windows.get(ext_id)
+    # ── Contract C5: Generic Auxiliary Window Factory ─────────
+    def create_aux_window(win_id: str):
+        wid = str(win_id or "").strip()
+        spec = AUX_WINDOW_SPECS.get(wid)
+        if not spec:
+            log.warning("unknown aux window id: %s", wid)
+            return None
+        existing = api.aux_windows.get(wid)
         if existing is not None:
             try:
                 existing.show()
+                show_js = spec.get("on_show_js")
+                if show_js:
+                    existing.evaluate_js(show_js)
                 return existing
             except Exception:
-                api.ext_windows.pop(ext_id, None)
+                api.aux_windows.pop(wid, None)
+
+        w_px = int(spec.get("width", 400))
+        h_px = int(spec.get("height", 300))
+        px, py = center_position(w_px, h_px)
+        if wid == "palette":
+            py = max(60, py - 80)
+        elif wid == "mini_dock":
+            py = 24
+
         w = webview.create_window(
-            title or ext_id,
-            url=_resolve_ext_url(url),
+            str(spec.get("title") or wid),
+            url=_resolve_aux_url(spec),
             js_api=api,
-            width=820,
-            height=600,
-            resizable=True,
+            width=w_px,
+            height=h_px,
+            x=px,
+            y=py,
+            frameless=bool(spec.get("frameless", True)),
+            on_top=bool(spec.get("on_top", False)),
+            resizable=bool(spec.get("resizable", False)),
+            focus=bool(spec.get("focus", True)),
         )
-        api.ext_windows[ext_id] = w
+        api.aux_windows[wid] = w
+        attr_name = spec.get("attr")
+        if attr_name:
+            setattr(api, attr_name, w)
 
-        def _on_ext_closed():
-            api.ext_windows.pop(ext_id, None)
+        def _on_aux_closed() -> None:
+            api.aux_windows.pop(wid, None)
+            if attr_name and getattr(api, attr_name, None) is w:
+                setattr(api, attr_name, None)
 
-        w.events.closed += _on_ext_closed
+        w.events.closed += _on_aux_closed
         return w
 
-    api.on_open_ext_window = create_ext_window
+    api.on_open_aux_window = create_aux_window
+    api.on_open_palette = lambda: create_aux_window("palette")
+    api.on_open_mini_dock = lambda: create_aux_window("mini_dock")
 
-    # #81: stop event for background watcher threads
-    quit_event = threading.Event()
-    has_update_flag = [False]
-
-    def quit_all():
-        """Close every window and signal background loops to stop."""
-        quit_event.set()
-        for w in list(api.ext_windows.values()):
-            try:
-                if w is not None:
-                    w.destroy()
-            except Exception:
-                pass
-        for w in (api.palette_window, api.mini_dock_window, api.console_window, api.window):
-            try:
-                if w is not None:
-                    w.destroy()
-            except Exception:
-                log.exception("window destroy failed during quit")
-
-    api.on_quit = quit_all
-
+    # ── Background services & watchers ────────────────────────
     server.start()
 
-    # ── cross-device WebSocket server + mDNS ──
     ws: WsServer | None = None
     mdns: MdnsBroadcaster | None = None
     if cfg.get("ws", {}).get("enabled", True):
@@ -612,13 +720,12 @@ def main() -> None:
         server.on_message = ws.broadcast_message
         if cfg.get("mdns", {}).get("enabled", True):
             try:
-                mdns = MdnsBroadcaster(ws.port)
+                mdns = MdnsBroadcaster(ws.port, cfg=cfg)
                 mdns.start()
             except Exception:
                 log.exception("mDNS broadcast failed")
                 mdns = None
 
-    # ── #43 Global Hotkey Manager ──
     hk_cfg = cfg.get("hotkey", {}) or {}
     hotkey_mgr = HotkeyManager(
         modifiers=hk_cfg.get("modifiers", DEFAULT_MODIFIERS),
@@ -628,19 +735,18 @@ def main() -> None:
             tr("bubble.hotkey_conflict", label=label), "warn", 10000
         ),
     )
+    api.hotkey_manager = hotkey_mgr
 
-    # ── #49 Multi-monitor Display Guard ──
     def _on_display_repositioned(nx: int, ny: int) -> None:
         cfg["x"], cfg["y"] = nx, ny
         save_config(cfg)
         server.push_bubble(tr("bubble.display_repositioned"), "info", 5000)
 
     display_guard = DisplayGuard(
-        get_hwnd=lambda: hwnd_of(window),
+        get_hwnd=lambda: hwnd_of(api.window) if api.window is not None else 0,
         on_repositioned=_on_display_repositioned,
     )
 
-    # ── post-shown background tasks ──
     def start_voice_and_prompt() -> None:
         if quit_event.wait(MODEL_PROMPT_DELAY_S):
             return
@@ -736,68 +842,16 @@ def main() -> None:
 
     self_update.on_ready = on_update_ready
 
-    def on_shown() -> None:
-        # #39: Fade out and destroy native splash once pet window is visible
+    # ── Contract C5: Floating Pet Window Manager ──────────────
+    bg_started_lock = threading.Lock()
+    bg_started = [False]
+
+    def ensure_background_started() -> None:
+        with bg_started_lock:
+            if bg_started[0]:
+                return
+            bg_started[0] = True
         splash.close(fade=True)
-
-        hwnd = hwnd_of(window)
-        apply_pet_transparency(hwnd)
-
-        def fix_dpi_layout() -> None:
-            try:
-                iw = window.evaluate_js("window.innerWidth")
-                ih = window.evaluate_js("window.innerHeight")
-                iw = float(iw or 0)
-                ih = float(ih or 0)
-                if iw < 40 or ih < 40:
-                    return
-                scale = max(dpi_scale(hwnd), 1.0)
-                ratio_w = WINDOW_W / iw
-                ratio_h = WINDOW_H / ih
-                ratio = max(ratio_w, ratio_h)
-                if abs(ratio - 1.0) < 0.06:
-                    return
-                new_w = int(round(WINDOW_W * ratio))
-                new_h = int(round(WINDOW_H * ratio))
-                new_w = max(180, min(new_w, int(WINDOW_W * 3)))
-                new_h = max(240, min(new_h, int(WINDOW_H * 3)))
-                log.info(
-                    "high-DPI layout: viewport %sx%s (scale %.2f) -> window %sx%s",
-                    iw,
-                    ih,
-                    scale,
-                    new_w,
-                    new_h,
-                )
-                window.resize(new_w, new_h)
-                time.sleep(0.15)
-                try:
-                    x, y, w, h = get_window_rect(hwnd)
-                    nx, ny = clamp_peek(x, y, w, h)
-                    if (nx, ny) != (x, y):
-                        move_window_to(hwnd, nx, ny)
-                except Exception:
-                    log.debug("post-resize clamp skipped", exc_info=True)
-            except Exception:
-                log.debug("DPI layout adjustment skipped", exc_info=True)
-
-        threading.Thread(target=fix_dpi_layout, daemon=True, name="phantom-dpi").start()
-
-        # #81: fullscreen_watcher with quit_event stop flag + MonitorFromWindow per-monitor check
-        def fullscreen_watcher() -> None:
-            hidden = False
-            while not quit_event.wait(FULLSCREEN_POLL_S):
-                try:
-                    fs = is_fullscreen_on_monitor(hwnd)
-                    if fs != hidden:
-                        hidden = fs
-                        window.evaluate_js(
-                            f"window.Phantom && window.Phantom.setHidden({'true' if fs else 'false'})"
-                        )
-                except Exception:
-                    pass
-
-        threading.Thread(target=fullscreen_watcher, daemon=True, name="phantom-fs-watch").start()
         display_guard.start()
         if hk_cfg.get("enabled", True):
             hotkey_mgr.register()
@@ -806,29 +860,107 @@ def main() -> None:
             threading.Thread(target=firewall_hint, daemon=True, name="phantom-fw-hint").start()
         threading.Thread(target=auto_update_check, daemon=True, name="phantom-update-check").start()
 
-    window.events.shown += on_shown
+    def _wire_pet_window(pet_win) -> None:
+        def _on_pet_shown() -> None:
+            ensure_background_started()
+            hwnd = hwnd_of(pet_win)
+            apply_pet_transparency(hwnd)
+
+            def fix_dpi_layout() -> None:
+                try:
+                    iw = pet_win.evaluate_js("window.innerWidth")
+                    ih = pet_win.evaluate_js("window.innerHeight")
+                    iw = float(iw or 0)
+                    ih = float(ih or 0)
+                    if iw < 40 or ih < 40:
+                        return
+                    scale = max(dpi_scale(hwnd), 1.0)
+                    ratio_w = WINDOW_W / iw
+                    ratio_h = WINDOW_H / ih
+                    ratio = max(ratio_w, ratio_h)
+                    if abs(ratio - 1.0) < 0.06:
+                        return
+                    new_w = max(180, min(int(round(WINDOW_W * ratio)), int(WINDOW_W * 3)))
+                    new_h = max(240, min(int(round(WINDOW_H * ratio)), int(WINDOW_H * 3)))
+                    log.info(
+                        "high-DPI layout: viewport %sx%s (scale %.2f) -> window %sx%s",
+                        iw, ih, scale, new_w, new_h,
+                    )
+                    pet_win.resize(new_w, new_h)
+                    time.sleep(0.15)
+                    try:
+                        x, y, w, h = get_window_rect(hwnd)
+                        nx, ny = clamp_peek(x, y, w, h)
+                        if (nx, ny) != (x, y):
+                            move_window_to(hwnd, nx, ny)
+                    except Exception:
+                        log.debug("post-resize clamp skipped", exc_info=True)
+                except Exception:
+                    log.debug("DPI layout adjustment skipped", exc_info=True)
+
+            threading.Thread(target=fix_dpi_layout, daemon=True, name="phantom-dpi").start()
+
+            def fullscreen_watcher() -> None:
+                hidden = False
+                while not quit_event.wait(FULLSCREEN_POLL_S):
+                    try:
+                        fs = is_fullscreen_on_monitor(hwnd)
+                        if fs != hidden:
+                            hidden = fs
+                            pet_win.evaluate_js(
+                                f"window.Phantom && window.Phantom.setHidden({'true' if fs else 'false'})"
+                            )
+                    except Exception:
+                        pass
+
+            threading.Thread(target=fullscreen_watcher, daemon=True, name="phantom-fs-watch").start()
+
+        pet_win.events.shown += _on_pet_shown
+
+    pet_mgr = PetWindowManager(
+        cfg=cfg,
+        api=api,
+        ui_url=(resource_dir() / "ui" / "pet.html").as_uri(),
+        server=server,
+        on_primary_created=_wire_pet_window,
+    )
+    api.pet_manager = pet_mgr
+    api.on_resident_toggle = pet_mgr.set_resident
+
+    if pet_mgr.is_resident_enabled():
+        pet_mgr.ensure_slot(1)
+
+    main_window.events.shown += lambda: ensure_background_started()
+
+    def quit_all() -> None:
+        """Close every window and signal background loops to stop."""
+        quitting_flag[0] = True
+        quit_event.set()
+        capture_window_state(main_window, maximized=api._main_maximized)
+        pet_mgr.destroy_all()
+        for w in list(api.aux_windows.values()):
+            try:
+                if w is not None:
+                    w.destroy()
+            except Exception:
+                pass
+        for w in (api.palette_window, api.mini_dock_window, main_window):
+            try:
+                if w is not None:
+                    w.destroy()
+            except Exception:
+                log.exception("window destroy failed during quit")
+
+    api.on_quit = quit_all
 
     # ── system tray ───────────────────────────────────────────
     tray_icon = _start_tray(api, server, cfg, has_update_flag)
 
-    console_cfg = cfg.setdefault("console", {})
-    show_console = bool(console_cfg.get("showOnStart", False)) or not bool(
-        console_cfg.get("introShown", False)
-    )
-    if show_console:
-        console_cfg["introShown"] = True
-        try:
-            save_config(cfg)
-        except Exception:
-            log.debug("saving console.introShown failed", exc_info=True)
-        create_console_window()
-
     if cfg.get("miniDock", {}).get("enabled", False):
-        create_mini_dock_window()
+        create_aux_window("mini_dock")
 
-    log.info("PhantomShade started")
+    log.info("PhantomShade v%s started (SPA main window + resident=%s)", APP_VERSION, pet_mgr.is_resident_enabled())
     try:
-        # Startup order note (#39): splash.show() ran above, strictly before webview.start()
         webview.start()
     finally:
         quit_event.set()

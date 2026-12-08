@@ -1,0 +1,22 @@
+{
+  "notif.page_title": "Notifications & Audit",
+  "notif.page_subtitle": "Notification center, DND schedule, and activity timeline (Wave 2 Shell 5 full view).",
+  "notif.dnd_toggle": "Do Not Disturb",
+  "notif.recent_title": "Recent Notifications",
+  "notif.send_test": "Send Test Bubble",
+  "notif.export_json": "Export History JSON",
+  "notif.clear_all": "Clear History",
+  "tools.page_title": "Tools & Hooks",
+  "tools.page_subtitle": "Registered desktop extensions, AI Agent Hooks wizard, and quick companion utilities.",
+  "tools.ext_title": "Registered Extensions",
+  "tools.hooks_title": "AI Agent Hooks",
+  "tools.open_page": "Open",
+  "tools.test_hook": "Send Simulated Coding/Error",
+  "diag.page_title": "Diagnostics",
+  "diag.page_subtitle": "Local runtime health, port checks, self-update status, and redacted diagnostics export.",
+  "diag.snapshot_title": "Runtime Snapshot",
+  "diag.copy_bundle": "Copy Diagnostics Text",
+  "diag.export_archive": "Export Redacted ZIP",
+  "diag.check_updates": "Check for Updates",
+  "diag.wip_banner": "Full interactive charts, performance sampling, and deep troubleshooting arrive in Wave 2."
+}

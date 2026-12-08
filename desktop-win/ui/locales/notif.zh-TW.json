@@ -1,0 +1,22 @@
+{
+  "notif.page_title": "通知與稽核中心",
+  "notif.page_subtitle": "氣泡通知紀錄、勿擾排程與跨端事件時間軸（完整介面將於 Wave 2 Shell 5 擴充）。",
+  "notif.dnd_toggle": "勿擾模式",
+  "notif.recent_title": "最近通知紀錄",
+  "notif.send_test": "發送測試氣泡",
+  "notif.export_json": "匯出歷史 JSON",
+  "notif.clear_all": "清除歷史紀錄",
+  "tools.page_title": "工具與 Hooks",
+  "tools.page_subtitle": "已註冊桌面擴充模組、AI Agent Hooks 安裝精靈與實用工具。",
+  "tools.ext_title": "已註冊擴充模組",
+  "tools.hooks_title": "AI Agent Hooks 偵測",
+  "tools.open_page": "開啟頁面",
+  "tools.test_hook": "發送模擬 Coding/Error 測試",
+  "diag.page_title": "系統診斷",
+  "diag.page_subtitle": "本機執行環境狀態、埠號檢測、自我更新進度與脫敏診斷包匯出。",
+  "diag.snapshot_title": "執行環境快照",
+  "diag.copy_bundle": "複製診斷文字",
+  "diag.export_archive": "匯出脫敏診斷 ZIP",
+  "diag.check_updates": "檢查更新",
+  "diag.wip_banner": "完整效能圖表與進階排錯工具將於 Wave 2 提供；目前可直接使用上方診斷匯出與更新檢查。"
+}

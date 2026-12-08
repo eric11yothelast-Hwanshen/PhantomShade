@@ -1,0 +1,492 @@
+/* PhantomShade v0.8.0 — Voice & Macro Studio SPA Page (#04, #89, #90, #96) */
+(function (root, factory) {
+  var pageDef = factory(root);
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = pageDef;
+  }
+  if (root && root.PhantomApp && typeof root.PhantomApp.registerPage === "function") {
+    root.PhantomApp.registerPage("voice-macros", pageDef);
+  }
+})(typeof window !== "undefined" ? window : globalThis, function () {
+  "use strict";
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderPage(ctx) {
+    var t = ctx && typeof ctx.t === "function" ? ctx.t : function (_k, fb) { return fb || ""; };
+    return (
+      '<div class="page-header">' +
+      '  <div><h1 class="page-title">' + esc(t("studio.voice.title", "Voice & Macro Studio")) + "</h1>" +
+      '  <p class="page-subtitle">' + esc(t("studio.voice.subtitle", "")) + "</p></div>" +
+      '  <div class="ctrl">' +
+      '    <span id="vm-wake-badge" class="badge">' + esc(t("studio.voice.wake_stopped", "Wake: Stopped")) + "</span>" +
+      '    <span id="vm-asr-badge" class="badge">' + esc(t("studio.voice.asr_missing", "ASR: Not Installed")) + "</span>" +
+      '    <span id="vm-tts-badge" class="badge">' + esc(t("studio.voice.tts_off", "TTS: Off")) + "</span>" +
+      "  </div>" +
+      "</div>" +
+      '<div id="vm-error-slot"></div>' +
+      '<div class="grid-2">' +
+      // Section 1: Mic & ASR
+      '  <section class="card">' +
+      '    <h3>' + esc(t("studio.voice.sec_mic", "1. Microphone & Offline ASR")) + "</h3>" +
+      '    <div class="row"><div class="row-label"><label for="vm-mic-sel">' + esc(t("studio.voice.input_device", "Input Device")) + '</label></div>' +
+      '      <select id="vm-mic-sel"><option value="">' + esc(t("studio.voice.default_mic", "System Default Microphone")) + "</option></select></div>" +
+      '    <div class="row"><div class="row-label"><span>' + esc(t("studio.voice.vu_level", "Live Input Level (VU)")) + '</span></div>' +
+      '      <div class="vu-wrap"><div class="vu-track"><div id="vm-vu-bar" class="vu-bar"></div></div><span id="vm-vu-db" class="mono muted">-60 dB</span></div></div>' +
+      '    <div class="row"><div class="row-label"><label for="vm-kws-thr">' + esc(t("studio.voice.kws_threshold", "Wake Threshold")) + '</label></div>' +
+      '      <div class="ctrl"><input id="vm-kws-thr" type="range" min="0.1" max="0.9" step="0.05" value="0.25" /><span id="vm-kws-thr-val" class="mono">0.25</span></div></div>' +
+      '    <div class="row"><div class="row-label"><label for="vm-asr-en">' + esc(t("studio.voice.asr_enable", "Post-Wake Offline ASR")) + '</label>' +
+      '      <span class="muted">' + esc(t("studio.voice.asr_hint", "")) + "</span></div>" +
+      '      <input id="vm-asr-en" type="checkbox" /></div>' +
+      '    <div class="ctrl"><button id="vm-dl-asr" type="button" class="btn">' + esc(t("studio.voice.download_asr", "Download ASR Model")) + "</button></div>" +
+      "  </section>" +
+      // Section 2: TTS
+      '  <section class="card">' +
+      '    <h3>' + esc(t("studio.voice.sec_tts", "2. Offline Voice Feedback (TTS)")) + "</h3>" +
+      '    <div class="row"><div class="row-label"><label for="vm-tts-en">' + esc(t("studio.voice.tts_enable", "Enable TTS Feedback")) + '</label>' +
+      '      <span id="vm-tts-backend-info" class="muted"></span></div>' +
+      '      <input id="vm-tts-en" type="checkbox" /></div>' +
+      '    <div class="row"><div class="row-label"><label for="vm-tts-vol">' + esc(t("studio.voice.tts_vol", "Volume")) + '</label></div>' +
+      '      <div class="ctrl"><input id="vm-tts-vol" type="range" min="0" max="1" step="0.05" value="0.8" /><span id="vm-tts-vol-val" class="mono">80%</span></div></div>' +
+      '    <div class="row"><div class="row-label"><span>' + esc(t("studio.voice.tts_triggers", "Triggers")) + '</span></div>' +
+      '      <div class="perm-grid">' +
+      '        <label><input id="vm-tts-done" type="checkbox" /><span>' + esc(t("studio.voice.tts_done", "Command Done")) + "</span></label>" +
+      '        <label><input id="vm-tts-err" type="checkbox" /><span>' + esc(t("studio.voice.tts_error", "Errors")) + "</span></label>" +
+      '        <label><input id="vm-tts-rem" type="checkbox" /><span>' + esc(t("studio.voice.tts_remote", "Remote Notify")) + "</span></label>" +
+      "      </div></div>" +
+      '    <div class="ctrl">' +
+      '      <button id="vm-test-tts" type="button" class="btn">' + esc(t("studio.voice.test_tts", "Test Voice")) + "</button>" +
+      '      <button id="vm-save-voice" type="button" class="btn primary">' + esc(t("studio.voice.save_voice", "Save Voice Settings")) + "</button>" +
+      "    </div>" +
+      "  </section>" +
+      "</div>" +
+      // Section 3: Wake Word Editor
+      '<section class="card">' +
+      '  <div class="card-head">' +
+      '    <h3>' + esc(t("studio.voice.sec_keywords", "3. Wake Word Editor (keywords.txt)")) + "</h3>" +
+      '    <button id="vm-kw-save" type="button" class="btn primary sm">' + esc(t("studio.voice.kw_save", "Save & Hot-Reload Wake Words")) + "</button>" +
+      "  </div>" +
+      '  <div class="ctrl">' +
+      '    <input id="vm-kw-phrase" type="text" placeholder="' + esc(t("studio.voice.kw_phrase", "Trigger phrase")) + '" style="flex:1;min-width:160px" />' +
+      '    <button id="vm-kw-conv" type="button" class="btn sm">' + esc(t("studio.voice.kw_convert", "Auto Pinyin")) + "</button>" +
+      '    <input id="vm-kw-tokens" type="text" placeholder="' + esc(t("studio.voice.kw_tokens", "Pinyin tokens")) + '" style="flex:1;min-width:160px" />' +
+      '    <input id="vm-kw-boost" type="number" step="0.1" min="0.5" max="5" value="1.0" title="' + esc(t("studio.voice.kw_boost", "Boost")) + '" style="width:76px" />' +
+      '    <button id="vm-kw-add" type="button" class="btn sm primary">' + esc(t("studio.voice.kw_add", "Add")) + "</button>" +
+      "  </div>" +
+      '  <div id="vm-kw-list"></div>' +
+      "</section>" +
+      // Section 4: Macro Studio
+      '<section class="card">' +
+      '  <div class="card-head">' +
+      '    <h3>' + esc(t("studio.voice.sec_macros", "4. Macro Studio (Custom Commands & Phone Sync)")) + "</h3>" +
+      '    <div class="ctrl">' +
+      '      <button id="vm-macro-sync" type="button" class="btn sm">' + esc(t("studio.voice.macro_sync", "Sync to Phone")) + "</button>" +
+      '      <button id="vm-macro-new" type="button" class="btn sm primary">' + esc(t("studio.voice.macro_new", "New Macro")) + "</button>" +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="ctrl">' +
+      '    <input id="vm-mac-label" type="text" placeholder="' + esc(t("studio.voice.macro_label", "Label")) + '" style="min-width:150px" />' +
+      '    <input id="vm-mac-triggers" type="text" placeholder="' + esc(t("studio.voice.macro_triggers", "Triggers")) + '" style="flex:1;min-width:170px" />' +
+      '    <select id="vm-mac-type">' +
+      '      <option value="open_url">' + esc(t("studio.voice.act_open_url", "Open URL")) + "</option>" +
+      '      <option value="open_path">' + esc(t("studio.voice.act_open_path", "Launch App")) + "</option>" +
+      '      <option value="send_hotkey">' + esc(t("studio.voice.act_send_hotkey", "Hotkey")) + "</option>" +
+      '      <option value="send_command">' + esc(t("studio.voice.act_send_command", "Pet Command")) + "</option>" +
+      '      <option value="python_snippet">' + esc(t("studio.voice.act_python", "Python Snippet")) + "</option>" +
+      "    </select>" +
+      '    <input id="vm-mac-value" type="text" placeholder="' + esc(t("studio.voice.macro_value", "Value")) + '" style="flex:1;min-width:170px" />' +
+      '    <button id="vm-mac-save" type="button" class="btn primary sm">' + esc(t("studio.voice.macro_save", "Save Macro")) + "</button>" +
+      "  </div>" +
+      '  <div id="vm-mac-list"></div>' +
+      "</section>" +
+      // Section 5: History & Alias Table
+      '<div class="grid-2">' +
+      '  <section class="card">' +
+      '    <div class="card-head"><h3>' + esc(t("studio.voice.hist_title", "Command History")) + "</h3>" +
+      '      <button id="vm-hist-clear" type="button" class="btn sm danger">' + esc(t("studio.voice.hist_clear", "Clear History")) + "</button></div>" +
+      '    <div id="vm-hist-list" class="audit-list"></div>' +
+      "  </section>" +
+      '  <section class="card">' +
+      '    <h3>' + esc(t("studio.voice.alias_title", "Alias Table")) + "</h3>" +
+      '    <div class="ctrl">' +
+      '      <input id="vm-al-heard" type="text" placeholder="' + esc(t("studio.voice.alias_heard", "Heard")) + '" style="flex:1" />' +
+      '      <input id="vm-al-canon" type="text" placeholder="' + esc(t("studio.voice.alias_target", "Canonical")) + '" style="flex:1" />' +
+      '      <button id="vm-al-add" type="button" class="btn sm primary">' + esc(t("studio.voice.alias_add", "Add Alias")) + "</button>" +
+      "    </div>" +
+      '    <div id="vm-al-list" class="audit-list"></div>' +
+      "  </section>" +
+      "</div>"
+    );
+  }
+
+  function mountPage(rootEl, ctx) {
+    if (!rootEl || !ctx) return function () {};
+    var alive = true;
+    var t = ctx.t || function (_k, fb) { return fb || ""; };
+    function qs(sel) { return rootEl.querySelector(sel); }
+
+    var kwEntries = [];
+    var macrosList = [];
+    var editingMacroId = null;
+    var aliasesMap = {};
+
+    function renderKeywords() {
+      var box = qs("#vm-kw-list");
+      if (!box) return;
+      box.innerHTML = "";
+      if (!kwEntries.length) {
+        box.innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+        return;
+      }
+      kwEntries.forEach(function (entry, idx) {
+        var row = document.createElement("div");
+        row.className = "row";
+        var left = document.createElement("div");
+        left.className = "ctrl";
+        var chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = entry.enabled !== false;
+        chk.addEventListener("change", function () { entry.enabled = Boolean(chk.checked); });
+        var ph = document.createElement("strong");
+        ph.textContent = entry.phrase || "";
+        var tok = document.createElement("code");
+        tok.textContent = entry.tokens || "";
+        left.append(chk, ph, tok);
+
+        var right = document.createElement("div");
+        right.className = "ctrl";
+        var bVal = document.createElement("span");
+        bVal.className = "muted mono";
+        bVal.textContent = ":" + Number(entry.boost || 1.0).toFixed(1);
+        var del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn sm danger";
+        del.textContent = t("common.delete", "Delete");
+        del.addEventListener("click", function () {
+          kwEntries.splice(idx, 1);
+          renderKeywords();
+        });
+        right.append(bVal, del);
+        row.append(left, right);
+        box.appendChild(row);
+      });
+    }
+
+    function renderMacros() {
+      var box = qs("#vm-mac-list");
+      if (!box) return;
+      box.innerHTML = "";
+      if (!macrosList.length) {
+        box.innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+        return;
+      }
+      macrosList.forEach(function (m, idx) {
+        var row = document.createElement("div");
+        row.className = "row";
+        var left = document.createElement("div");
+        left.className = "row-label";
+        var nm = document.createElement("strong");
+        nm.textContent = m.label || m.id || "Macro";
+        var meta = document.createElement("span");
+        meta.className = "muted mono";
+        meta.textContent = (Array.isArray(m.triggers) ? m.triggers.join(", ") : "") + " -> " +
+          ((m.action && (m.action.type + ": " + (m.action.value || ""))) || "");
+        left.append(nm, meta);
+
+        var right = document.createElement("div");
+        right.className = "ctrl";
+        var chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = m.enabled !== false;
+        chk.addEventListener("change", async function () {
+          m.enabled = Boolean(chk.checked);
+          await ctx.safeJson("macro_save_all", JSON.stringify(macrosList));
+        });
+        var testBtn = document.createElement("button");
+        testBtn.type = "button";
+        testBtn.className = "btn sm";
+        testBtn.textContent = t("studio.voice.macro_test", "Test");
+        testBtn.addEventListener("click", async function () {
+          var r = await ctx.safeJson("macro_run_test", m.id);
+          if (r && r.ok) ctx.toast(r.reply || t("common.success", "Done"), "success");
+          else if (r && r.error) ctx.toast(r.error, "error");
+        });
+        var delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn sm danger";
+        delBtn.textContent = t("common.delete", "Delete");
+        delBtn.addEventListener("click", async function () {
+          macrosList.splice(idx, 1);
+          await ctx.safeJson("macro_save_all", JSON.stringify(macrosList));
+          if (alive) renderMacros();
+        });
+        right.append(chk, testBtn, delBtn);
+        row.append(left, right);
+        box.appendChild(row);
+      });
+    }
+
+    function renderAliases() {
+      var box = qs("#vm-al-list");
+      if (!box) return;
+      box.innerHTML = "";
+      var keys = Object.keys(aliasesMap || {});
+      if (!keys.length) {
+        box.innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+        return;
+      }
+      keys.forEach(function (heard) {
+        var row = document.createElement("div");
+        row.className = "row";
+        var txt = document.createElement("span");
+        txt.className = "mono";
+        txt.textContent = heard + " -> " + aliasesMap[heard];
+        var del = document.createElement("button");
+        del.type = "button";
+        del.className = "btn sm danger";
+        del.textContent = t("common.delete", "Delete");
+        del.addEventListener("click", async function () {
+          delete aliasesMap[heard];
+          await ctx.safeJson("alias_save_all", JSON.stringify(aliasesMap));
+          if (alive) renderAliases();
+        });
+        row.append(txt, del);
+        box.appendChild(row);
+      });
+    }
+
+    async function loadAll() {
+      if (!ctx.safeJson) return;
+      var errSlot = qs("#vm-error-slot");
+      try {
+        var devs = await ctx.safeJson("voice_list_devices");
+        var sel = qs("#vm-mic-sel");
+        if (alive && sel && Array.isArray(devs)) {
+          sel.innerHTML = '<option value="">' + esc(t("studio.voice.default_mic", "System Default Microphone")) + "</option>";
+          devs.forEach(function (d) {
+            var o = document.createElement("option");
+            o.value = String(d.index);
+            o.textContent = d.name + " (" + d.channels + "ch)";
+            sel.appendChild(o);
+          });
+        }
+        var vs = await ctx.safeJson("voice_get_settings");
+        if (alive && vs) {
+          if (sel && vs.deviceIndex != null) sel.value = String(vs.deviceIndex);
+          if (qs("#vm-kws-thr") && vs.keywordsThreshold != null) {
+            qs("#vm-kws-thr").value = vs.keywordsThreshold;
+            if (qs("#vm-kws-thr-val")) qs("#vm-kws-thr-val").textContent = Number(vs.keywordsThreshold).toFixed(2);
+          }
+          if (qs("#vm-asr-en")) qs("#vm-asr-en").checked = Boolean(vs.asrEnabled);
+          if (qs("#vm-tts-en")) qs("#vm-tts-en").checked = Boolean(vs.ttsEnabled);
+          if (qs("#vm-tts-vol") && vs.ttsVolume != null) {
+            qs("#vm-tts-vol").value = vs.ttsVolume;
+            if (qs("#vm-tts-vol-val")) qs("#vm-tts-vol-val").textContent = Math.round(Number(vs.ttsVolume) * 100) + "%";
+          }
+          if (qs("#vm-tts-done")) qs("#vm-tts-done").checked = vs.ttsOnCommandDone !== false;
+          if (qs("#vm-tts-err")) qs("#vm-tts-err").checked = vs.ttsOnError !== false;
+          if (qs("#vm-tts-rem")) qs("#vm-tts-rem").checked = Boolean(vs.ttsOnRemoteNotify);
+
+          var wakeBadge = qs("#vm-wake-badge");
+          if (wakeBadge) {
+            wakeBadge.className = "badge " + (vs.voiceRunning ? "ok" : "");
+            wakeBadge.textContent = vs.voiceRunning ? t("studio.voice.wake_running", "Wake: Running") : t("studio.voice.wake_stopped", "Wake: Stopped");
+          }
+          var asrOk = Boolean(vs.asr && vs.asr.installed);
+          var asrBadge = qs("#vm-asr-badge");
+          if (asrBadge) {
+            asrBadge.className = "badge " + (asrOk ? "ok" : "warn");
+            asrBadge.textContent = asrOk ? t("studio.voice.asr_ready", "ASR: Ready") : t("studio.voice.asr_missing", "ASR: Not Installed");
+          }
+          var ttsBadge = qs("#vm-tts-badge");
+          var backend = vs.ttsBackend || "silent";
+          if (ttsBadge) {
+            ttsBadge.className = "badge " + (vs.ttsEnabled ? "ok" : "");
+            ttsBadge.textContent = vs.ttsEnabled
+              ? t("studio.voice.tts_on", "TTS: {backend}", { backend: backend })
+              : t("studio.voice.tts_off", "TTS: Off");
+          }
+          if (qs("#vm-tts-backend-info")) {
+            qs("#vm-tts-backend-info").textContent = t("studio.voice.tts_backend", "Detected backend: {backend}", { backend: backend });
+          }
+        }
+
+        var kwData = await ctx.safeJson("voice_get_keywords");
+        if (alive && kwData && Array.isArray(kwData.entries)) {
+          kwEntries = kwData.entries;
+          renderKeywords();
+        }
+        var macData = await ctx.safeJson("macro_list");
+        if (alive && Array.isArray(macData)) {
+          macrosList = macData;
+          renderMacros();
+        }
+        var alData = await ctx.safeJson("alias_list");
+        if (alive && alData) {
+          aliasesMap = alData;
+          renderAliases();
+        }
+        var histData = await ctx.safeJson("voice_history_list", 100);
+        if (alive && qs("#vm-hist-list")) {
+          var hl = qs("#vm-hist-list");
+          hl.innerHTML = "";
+          if (!histData || !histData.length) {
+            hl.innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+          } else {
+            histData.forEach(function (h) {
+              var row = document.createElement("div");
+              row.className = "row";
+              var left = document.createElement("span");
+              left.textContent = "[" + (h.source || "voice") + "] " + (h.rawText || "");
+              var right = document.createElement("span");
+              right.className = "muted";
+              right.textContent = h.result || "";
+              row.append(left, right);
+              hl.appendChild(row);
+            });
+          }
+        }
+        if (errSlot) errSlot.innerHTML = "";
+      } catch (err) {
+        if (!alive) return;
+        if (errSlot && ctx.renderError) ctx.renderError(errSlot, err.message || String(err), loadAll);
+      }
+    }
+
+    if (qs("#vm-kws-thr")) qs("#vm-kws-thr").addEventListener("input", function () {
+      if (qs("#vm-kws-thr-val")) qs("#vm-kws-thr-val").textContent = Number(qs("#vm-kws-thr").value).toFixed(2);
+    });
+    if (qs("#vm-tts-vol")) qs("#vm-tts-vol").addEventListener("input", function () {
+      if (qs("#vm-tts-vol-val")) qs("#vm-tts-vol-val").textContent = Math.round(Number(qs("#vm-tts-vol").value) * 100) + "%";
+    });
+    if (qs("#vm-dl-asr")) qs("#vm-dl-asr").addEventListener("click", async function () {
+      var st = await ctx.safeCall("voice_download_asr");
+      ctx.toast(String(st || t("common.loading", "Starting…")), "info");
+    });
+    if (qs("#vm-test-tts")) qs("#vm-test-tts").addEventListener("click", function () {
+      ctx.safeCall("voice_test_tts", "");
+    });
+    if (qs("#vm-save-voice")) qs("#vm-save-voice").addEventListener("click", async function () {
+      var devVal = qs("#vm-mic-sel") ? qs("#vm-mic-sel").value : "";
+      var patch = {
+        deviceIndex: devVal === "" ? null : parseInt(devVal, 10),
+        keywordsThreshold: qs("#vm-kws-thr") ? Number(qs("#vm-kws-thr").value) : 0.25,
+        asrEnabled: Boolean(qs("#vm-asr-en") && qs("#vm-asr-en").checked),
+        ttsEnabled: Boolean(qs("#vm-tts-en") && qs("#vm-tts-en").checked),
+        ttsVolume: qs("#vm-tts-vol") ? Number(qs("#vm-tts-vol").value) : 0.8,
+        ttsOnCommandDone: Boolean(qs("#vm-tts-done") && qs("#vm-tts-done").checked),
+        ttsOnError: Boolean(qs("#vm-tts-err") && qs("#vm-tts-err").checked),
+        ttsOnRemoteNotify: Boolean(qs("#vm-tts-rem") && qs("#vm-tts-rem").checked),
+      };
+      var res = await ctx.safeJson("voice_save_settings", JSON.stringify(patch));
+      ctx.toast((res && res.ok) ? t("common.success", "Done") : ((res && res.error) || t("common.error", "Error")), (res && res.ok) ? "success" : "error");
+    });
+
+    if (qs("#vm-kw-conv")) qs("#vm-kw-conv").addEventListener("click", async function () {
+      var ph = qs("#vm-kw-phrase") ? qs("#vm-kw-phrase").value.trim() : "";
+      if (!ph) return;
+      var res = await ctx.safeJson("voice_phrase_to_tokens", ph);
+      if (res && res.tokens && qs("#vm-kw-tokens")) qs("#vm-kw-tokens").value = res.tokens;
+      else if (res && res.hint) ctx.toast(res.hint, "info");
+    });
+
+    if (qs("#vm-kw-add")) qs("#vm-kw-add").addEventListener("click", function () {
+      var ph = qs("#vm-kw-phrase") ? qs("#vm-kw-phrase").value.trim() : "";
+      var tk = qs("#vm-kw-tokens") ? qs("#vm-kw-tokens").value.trim() : "";
+      var bs = qs("#vm-kw-boost") ? Number(qs("#vm-kw-boost").value || 1.0) : 1.0;
+      if (!ph || !tk) return;
+      kwEntries.push({ phrase: ph, tokens: tk, boost: bs, enabled: true });
+      if (qs("#vm-kw-phrase")) qs("#vm-kw-phrase").value = "";
+      if (qs("#vm-kw-tokens")) qs("#vm-kw-tokens").value = "";
+      renderKeywords();
+    });
+
+    if (qs("#vm-kw-save")) qs("#vm-kw-save").addEventListener("click", async function () {
+      var res = await ctx.safeJson("voice_save_keywords", JSON.stringify(kwEntries));
+      ctx.toast((res && res.ok) ? t("common.success", "Done") : ((res && res.error) || t("common.error", "Error")), (res && res.ok) ? "success" : "error");
+    });
+
+    if (qs("#vm-macro-new")) qs("#vm-macro-new").addEventListener("click", function () {
+      editingMacroId = null;
+      if (qs("#vm-mac-label")) qs("#vm-mac-label").value = "";
+      if (qs("#vm-mac-triggers")) qs("#vm-mac-triggers").value = "";
+      if (qs("#vm-mac-value")) qs("#vm-mac-value").value = "";
+    });
+
+    if (qs("#vm-mac-save")) qs("#vm-mac-save").addEventListener("click", async function () {
+      var label = qs("#vm-mac-label") ? qs("#vm-mac-label").value.trim() : "";
+      var trigRaw = qs("#vm-mac-triggers") ? qs("#vm-mac-triggers").value : "";
+      var triggers = trigRaw.split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean);
+      var actType = qs("#vm-mac-type") ? qs("#vm-mac-type").value : "open_url";
+      var actVal = qs("#vm-mac-value") ? qs("#vm-mac-value").value.trim() : "";
+      if (!label || !triggers.length || !actVal) return;
+      var item = {
+        id: editingMacroId || ("macro_" + Date.now()),
+        label: label,
+        triggers: triggers,
+        action: { type: actType, value: actVal },
+        enabled: true,
+      };
+      macrosList.push(item);
+      await ctx.safeJson("macro_save_all", JSON.stringify(macrosList));
+      if (ctx.refreshState) await ctx.refreshState();
+      if (alive) renderMacros();
+    });
+
+    if (qs("#vm-macro-sync")) qs("#vm-macro-sync").addEventListener("click", async function () {
+      await ctx.safeCall("macro_sync_now");
+      ctx.toast(t("studio.voice.macro_synced", "Macros synced to phone."), "success");
+    });
+
+    if (qs("#vm-hist-clear")) qs("#vm-hist-clear").addEventListener("click", async function () {
+      await ctx.safeCall("voice_history_clear");
+      if (alive && qs("#vm-hist-list")) qs("#vm-hist-list").innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+    });
+
+    if (qs("#vm-al-add")) qs("#vm-al-add").addEventListener("click", async function () {
+      var h = qs("#vm-al-heard") ? qs("#vm-al-heard").value.trim() : "";
+      var c = qs("#vm-al-canon") ? qs("#vm-al-canon").value.trim() : "";
+      if (!h || !c) return;
+      aliasesMap[h] = c;
+      await ctx.safeJson("alias_save_all", JSON.stringify(aliasesMap));
+      if (qs("#vm-al-heard")) qs("#vm-al-heard").value = "";
+      if (qs("#vm-al-canon")) qs("#vm-al-canon").value = "";
+      if (alive) renderAliases();
+    });
+
+    loadAll();
+
+    // Live VU meter polling at 100ms; cleared reliably in unmount()
+    var vuTimer = setInterval(async function () {
+      if (!alive || !ctx.safeJson) return;
+      try {
+        var lvl = await ctx.safeJson("voice_get_level");
+        if (!alive || !lvl) return;
+        var pct = Math.min(100, Math.max(0, Math.round(Number(lvl.rms || 0) * 400)));
+        if (qs("#vm-vu-bar")) qs("#vm-vu-bar").style.width = pct + "%";
+        if (qs("#vm-vu-db")) qs("#vm-vu-db").textContent = Math.round(Number(lvl.db != null ? lvl.db : -60)) + " dB";
+      } catch (_) {}
+    }, 100);
+
+    return function unmount() {
+      alive = false;
+      clearInterval(vuTimer);
+    };
+  }
+
+  return {
+    id: "voice-macros",
+    order: 30,
+    icon: "🎙",
+    titleKey: "nav.voice_macros",
+    title: "Voice & Macros",
+    render: renderPage,
+    mount: mountPage,
+  };
+});

@@ -1,7 +1,8 @@
-"""Global hotkey manager (#43, pure ctypes Win32 RegisterHotKey).
+"""Global hotkey manager (#14, #43, #97 — pure ctypes Win32 RegisterHotKey).
 
-- Registers a system-wide shortcut (default: Alt+Space) on a dedicated daemon
-  thread running a Win32 `GetMessageW` loop.
+- Registers a system-wide shortcut (default since v0.8.0: Ctrl+K, with Alt+Space
+  and custom combinations selectable) on a dedicated daemon thread running a Win32
+  `GetMessageW` loop.
 - `register()` and `unregister()` are idempotent.
 - Registration conflicts (another app owns the shortcut) are logged and passed
   to `on_conflict(label)` so main.py can show a non-fatal bubble hint.
@@ -13,7 +14,7 @@ import ctypes
 import logging
 import sys
 import threading
-from typing import Callable
+from typing import Any, Callable
 
 log = logging.getLogger(__name__)
 
@@ -29,8 +30,9 @@ MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 
-DEFAULT_VK = 0x20  # VK_SPACE
-DEFAULT_MODIFIERS = ["alt"]
+# v0.8.0 (#97): default global hotkey changed from Alt+Space -> Ctrl+K
+DEFAULT_VK = 0x4B  # VK_K
+DEFAULT_MODIFIERS: list[str] = ["ctrl"]
 HOTKEY_ID = 1
 
 _MOD_MAP = {
@@ -42,22 +44,67 @@ _MOD_MAP = {
     "meta": MOD_WIN,
 }
 
+_VK_SPECIAL_NAMES: dict[int, str] = {
+    0x20: "Space",
+    0x09: "Tab",
+    0x0D: "Enter",
+    0xBC: ",",
+    0xBE: ".",
+    0xBF: "/",
+    0xC0: "`",
+}
+for _fn in range(1, 13):
+    _VK_SPECIAL_NAMES[0x70 + (_fn - 1)] = f"F{_fn}"
+
+_NAME_TO_VK: dict[str, int] = {v.lower(): k for k, v in _VK_SPECIAL_NAMES.items()}
+_NAME_TO_VK.update({"comma": 0xBC, "period": 0xBE, "slash": 0xBF, "tilde": 0xC0})
+for _ch in "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+    _NAME_TO_VK[_ch.lower()] = ord(_ch)
+
+HOTKEY_PRESETS: tuple[dict[str, Any], ...] = (
+    {"id": "ctrl_k", "modifiers": ["ctrl"], "vk": 0x4B, "label": "Ctrl+K"},
+    {"id": "alt_space", "modifiers": ["alt"], "vk": 0x20, "label": "Alt+Space"},
+    {"id": "ctrl_shift_k", "modifiers": ["ctrl", "shift"], "vk": 0x4B, "label": "Ctrl+Shift+K"},
+    {"id": "ctrl_alt_p", "modifiers": ["ctrl", "alt"], "vk": 0x50, "label": "Ctrl+Alt+P"},
+)
+
+
+def vk_from_key_name(name: str) -> int | None:
+    """Resolve a human-readable key name ('K', 'Space', 'F8', ',') to Win32 VK."""
+    clean = str(name or "").strip().lower()
+    if not clean:
+        return None
+    if clean in _NAME_TO_VK:
+        return _NAME_TO_VK[clean]
+    if clean.startswith("0x"):
+        try:
+            val = int(clean, 16)
+            return val if 0x08 <= val <= 0xFE else None
+        except ValueError:
+            return None
+    return None
+
 
 def parse_modifiers(modifiers: list[str] | tuple[str, ...] | int) -> int:
-    """Convert a list of modifier names (['alt', 'ctrl']) or bitmask to Win32 flags."""
+    """Convert a list of modifier names (['ctrl', 'shift']) or bitmask to Win32 flags."""
     if isinstance(modifiers, int):
         return modifiers | MOD_NOREPEAT
     flags = 0
     for m in modifiers or []:
         flags |= _MOD_MAP.get(str(m).strip().lower(), 0)
     if flags == 0:
-        flags = MOD_ALT
+        flags = MOD_CONTROL
     return flags | MOD_NOREPEAT
 
 
 def format_hotkey_label(modifiers: list[str] | tuple[str, ...], vk: int) -> str:
     parts = [str(m).strip().capitalize() for m in (modifiers or DEFAULT_MODIFIERS) if str(m).strip()]
-    key_name = "Space" if vk == 0x20 else (chr(vk) if 0x30 <= vk <= 0x5A else f"VK_{vk:#x}")
+    if vk in _VK_SPECIAL_NAMES:
+        key_name = _VK_SPECIAL_NAMES[vk]
+    elif 0x30 <= vk <= 0x5A:
+        key_name = chr(vk)
+    else:
+        key_name = f"VK_{vk:#x}"
     return "+".join(parts + [key_name])
 
 

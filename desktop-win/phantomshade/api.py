@@ -22,12 +22,14 @@ import socket
 import sys
 import threading
 import time
+import types
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-from . import hooks_wizard, i18n, self_update
+from . import config_schema, hooks_wizard, i18n, self_update
+from .api_fragments import load_api_fragments
 from .config import config_path, exports_dir, log_path, save_config
 from .ext import registry as ext_registry
 from .i18n import tr
@@ -50,29 +52,29 @@ log = logging.getLogger(__name__)
 COMMAND_HISTORY_MAX = 20
 
 BUILTIN_PALETTE_COMMANDS: list[dict[str, str]] = [
-    {"id": "cmd:open_console", "kind": "command", "title": "Open Console", "command": "open console", "keywords": "console settings dashboard"},
-    {"id": "cmd:find_phone", "kind": "command", "title": "Find My Phone", "command": "find my phone", "keywords": "phone ring locate 找手機"},
-    {"id": "cmd:my_ip", "kind": "command", "title": "Show Pairing IP", "command": "my ip", "keywords": "ip address pair 配對"},
-    {"id": "cmd:check_update", "kind": "command", "title": "Check for Updates", "command": "check update", "keywords": "update version release 檢查更新"},
-    {"id": "cmd:update_now", "kind": "command", "title": "Download & Install Update", "command": "update now", "keywords": "self update upgrade"},
-    {"id": "cmd:test_bubble", "kind": "command", "title": "Send Test Bubble", "command": "test bubble", "keywords": "notification test"},
-    {"id": "cmd:volume_up", "kind": "command", "title": "Volume Up", "command": "volume up", "keywords": "audio louder 音量"},
-    {"id": "cmd:volume_down", "kind": "command", "title": "Volume Down", "command": "volume down", "keywords": "audio quieter 音量"},
-    {"id": "cmd:mute", "kind": "command", "title": "Mute Audio", "command": "mute", "keywords": "silent audio 靜音"},
-    {"id": "cmd:unmute", "kind": "command", "title": "Unmute Audio", "command": "unmute", "keywords": "audio sound 取消靜音"},
-    {"id": "cmd:play_pause", "kind": "command", "title": "Play / Pause Media", "command": "play pause", "keywords": "music media"},
-    {"id": "cmd:next_track", "kind": "command", "title": "Next Track", "command": "next track", "keywords": "music skip"},
-    {"id": "cmd:lock_screen", "kind": "command", "title": "Lock Screen", "command": "lock screen", "keywords": "lock workstation 鎖定"},
-    {"id": "cmd:battery", "kind": "command", "title": "Check Battery", "command": "battery", "keywords": "power charge 電量"},
-    {"id": "cmd:time", "kind": "command", "title": "What Time Is It", "command": "what time is it", "keywords": "clock 幾點"},
-    {"id": "cmd:date", "kind": "command", "title": "What Is the Date", "command": "what is the date", "keywords": "calendar 日期"},
-    {"id": "cmd:notepad", "kind": "command", "title": "Open Notepad", "command": "notepad", "keywords": "editor 記事本"},
-    {"id": "cmd:calculator", "kind": "command", "title": "Open Calculator", "command": "calculator", "keywords": "calc 計算機"},
-    {"id": "cmd:browser", "kind": "command", "title": "Open Browser", "command": "browser", "keywords": "web 瀏覽器"},
-    {"id": "cmd:hide_pet", "kind": "command", "title": "Hide Pet", "command": "hide pet", "keywords": "hide ghost"},
-    {"id": "cmd:show_pet", "kind": "command", "title": "Show Pet", "command": "show pet", "keywords": "show ghost"},
-    {"id": "cmd:download_model", "kind": "command", "title": "Download Voice Model", "command": "download model", "keywords": "voice kws sherpa"},
-    {"id": "cmd:help", "kind": "command", "title": "Show Help", "command": "help", "keywords": "guide commands"},
+    {"id": "cmd:open_console", "kind": "command", "titleKey": "palette.cmd.open_console", "title": "Open Console", "command": "open console", "keywords": "console main settings dashboard 主視窗 控制台"},
+    {"id": "cmd:find_phone", "kind": "command", "titleKey": "palette.cmd.find_phone", "title": "Find My Phone", "command": "find my phone", "keywords": "phone ring locate 找手機"},
+    {"id": "cmd:my_ip", "kind": "command", "titleKey": "palette.cmd.my_ip", "title": "Show Pairing IP", "command": "my ip", "keywords": "ip address pair 配對"},
+    {"id": "cmd:check_update", "kind": "command", "titleKey": "palette.cmd.check_update", "title": "Check for Updates", "command": "check update", "keywords": "update version release 檢查更新"},
+    {"id": "cmd:update_now", "kind": "command", "titleKey": "palette.cmd.update_now", "title": "Download & Install Update", "command": "update now", "keywords": "self update upgrade 更新"},
+    {"id": "cmd:test_bubble", "kind": "command", "titleKey": "palette.cmd.test_bubble", "title": "Send Test Bubble", "command": "test bubble", "keywords": "notification test 測試氣泡"},
+    {"id": "cmd:volume_up", "kind": "command", "titleKey": "palette.cmd.volume_up", "title": "Volume Up", "command": "volume up", "keywords": "audio louder 音量"},
+    {"id": "cmd:volume_down", "kind": "command", "titleKey": "palette.cmd.volume_down", "title": "Volume Down", "command": "volume down", "keywords": "audio quieter 音量"},
+    {"id": "cmd:mute", "kind": "command", "titleKey": "palette.cmd.mute", "title": "Mute Audio", "command": "mute", "keywords": "silent audio 靜音"},
+    {"id": "cmd:unmute", "kind": "command", "titleKey": "palette.cmd.unmute", "title": "Unmute Audio", "command": "unmute", "keywords": "audio sound 取消靜音"},
+    {"id": "cmd:play_pause", "kind": "command", "titleKey": "palette.cmd.play_pause", "title": "Play / Pause Media", "command": "play pause", "keywords": "music media 播放 暫停"},
+    {"id": "cmd:next_track", "kind": "command", "titleKey": "palette.cmd.next_track", "title": "Next Track", "command": "next track", "keywords": "music skip 下一首"},
+    {"id": "cmd:lock_screen", "kind": "command", "titleKey": "palette.cmd.lock_screen", "title": "Lock Screen", "command": "lock screen", "keywords": "lock workstation 鎖定"},
+    {"id": "cmd:battery", "kind": "command", "titleKey": "palette.cmd.battery", "title": "Check Battery", "command": "battery", "keywords": "power charge 電量"},
+    {"id": "cmd:time", "kind": "command", "titleKey": "palette.cmd.time", "title": "What Time Is It", "command": "what time is it", "keywords": "clock 幾點"},
+    {"id": "cmd:date", "kind": "command", "titleKey": "palette.cmd.date", "title": "What Is the Date", "command": "what is the date", "keywords": "calendar 日期"},
+    {"id": "cmd:notepad", "kind": "command", "titleKey": "palette.cmd.notepad", "title": "Open Notepad", "command": "notepad", "keywords": "editor 記事本"},
+    {"id": "cmd:calculator", "kind": "command", "titleKey": "palette.cmd.calculator", "title": "Open Calculator", "command": "calculator", "keywords": "calc 計算機"},
+    {"id": "cmd:browser", "kind": "command", "titleKey": "palette.cmd.browser", "title": "Open Browser", "command": "browser", "keywords": "web 瀏覽器"},
+    {"id": "cmd:hide_pet", "kind": "command", "titleKey": "palette.cmd.hide_pet", "title": "Hide Pet", "command": "hide pet", "keywords": "hide ghost 隱藏桌寵"},
+    {"id": "cmd:show_pet", "kind": "command", "titleKey": "palette.cmd.show_pet", "title": "Show Pet", "command": "show pet", "keywords": "show ghost 顯示桌寵"},
+    {"id": "cmd:download_model", "kind": "command", "titleKey": "palette.cmd.download_model", "title": "Download Voice Model", "command": "download model", "keywords": "voice kws sherpa 模型"},
+    {"id": "cmd:help", "kind": "command", "titleKey": "palette.cmd.help", "title": "Show Help", "command": "help", "keywords": "guide commands 說明"},
 ]
 
 _SENSITIVE_KEY_RE = re.compile(r"(token|secret|password|passwd|fingerprint|key|auth)", re.IGNORECASE)
@@ -203,7 +205,7 @@ def _probe_click_through_module():
 
 
 class PetApi:
-    """Every public method is exposed to the frontend JS (pywebview binds public methods only)."""
+    """Facade JS bridge API: existing methods + dynamically loaded `api_fragments/`."""
 
     def __init__(self, server: StateServer, cfg: dict, command_handler=None, voice=None, ws=None) -> None:
         self.server = server
@@ -211,43 +213,103 @@ class PetApi:
         self.command_handler = command_handler  # commands.CommandHandler
         self.voice = voice  # voice_wake.VoiceController
         self.ws = ws  # ws_server.WsServer (optional, injected by main.py)
-        self.window = None  # pet window, attached by main.py after creation
-        self.console_window = None  # full-screen console window, attached by main.py
+        self.window = None  # primary pet window (slot 1), attached by main.py / PetWindowManager
+        self.main_window = None  # v0.8.0 primary SPA window
+        self.console_window = None  # legacy alias pointing to main_window
         self.palette_window = None  # #43 command palette window
         self.mini_dock_window = None  # #44 mini dock window
-        self.ext_windows: dict[str, Any] = {}  # ext_id -> pywebview Window
+        self.aux_windows: dict[str, Any] = {}  # aux_id -> pywebview Window
+        self.ext_windows: dict[str, Any] = {}  # kept for legacy callers
+        self.pet_manager = None  # PetWindowManager (Contract C5)
+        self.hotkey_manager = None  # HotkeyManager (injected by main.py)
         self.has_tray = False  # set True by main.py after the tray starts
         self.on_open_console = None  # callback injected by main.py
+        self.on_navigate_main = None  # callback(page_id) injected by main.py
         self.on_open_palette = None  # callback injected by main.py
         self.on_open_mini_dock = None  # callback injected by main.py
-        self.on_open_ext_window = None  # callback(ext_id, title, url) injected by main.py
+        self.on_open_aux_window = None  # callback(win_id) injected by main.py
+        self.on_open_ext_window = None  # legacy fallback callback(ext_id, title, url)
+        self.on_resident_toggle = None  # callback(enabled) injected by main.py
         self.on_tray_refresh = None  # callback injected by main.py to refresh tray icon/state
+        self.on_tray_rebuild = None  # callback injected by main.py to rebuild tray labels on locale change
+        self.on_window_minimize = None
+        self.on_window_maximize = None
+        self.on_window_close = None
         self.on_quit = None  # callback injected by main.py (closes everything)
         self._download_thread: threading.Thread | None = None
         self._update_thread: threading.Thread | None = None
         self._last_progress = 0.0
         self._click_through_enabled = False
+        self._main_maximized = True
+
+        # Contract C3: internal registry of exposed JS bridge methods
+        self._registered_methods: dict[str, Any] = {}
+        for attr_name in dir(type(self)):
+            if attr_name.startswith("_") or attr_name in ("attach", "register_method", "list_registered_methods"):
+                continue
+            attr = getattr(self, attr_name, None)
+            if callable(attr):
+                self._registered_methods[attr_name] = attr
+
+        load_api_fragments(self, self.register_method)
+
+    def register_method(self, name: str, fn: Callable[..., Any]) -> None:
+        """Bind a public JS-bridge method onto this PetApi instance (Contract C3)."""
+        clean = str(name or "").strip()
+        if not clean or clean.startswith("_") or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]*", clean):
+            raise ValueError(f"invalid bridge method name: {name!r}")
+        if not callable(fn):
+            raise TypeError(f"bridge method {name!r} must be callable")
+        bound = types.MethodType(fn, self) if getattr(fn, "__self__", None) is None else fn
+        setattr(self, clean, bound)
+        self._registered_methods[clean] = bound
+
+    def list_registered_methods(self) -> list[str]:
+        """Return sorted names of all registered JS-bridge methods."""
+        return sorted(self._registered_methods.keys())
 
     def attach(self, window) -> None:
         self.window = window
 
-    # ── ext loader bridge (Rule 3) ───────────────────────────
+    # ── ext loader bridge (Rule 3 / #04 SPA routing) ─────────
     def list_ext_windows(self) -> str:
-        """Return JSON list of registered ext windows (`[{id, title, url}]`)."""
+        """Return JSON list of registered ext routes (`[{id, title, url}]`)."""
         return json.dumps(ext_registry.list_windows(), ensure_ascii=False)
 
     def open_ext_window(self, ext_id: str) -> bool:
-        """Open (or focus) an extension window by `ext_id` sharing this `PetApi`."""
-        desc = ext_registry.get(str(ext_id or "").strip())
-        if not desc or not desc.window_url:
+        """Route an extension tool directly inside the SPA main window (#04)."""
+        eid = str(ext_id or "").strip()
+        desc = ext_registry.get(eid)
+        if not desc or not (desc.window_url or desc.page_id):
             log.warning("open_ext_window: unknown or headless ext_id=%s", ext_id)
             return False
-        if self.on_open_ext_window:
+
+        page_id = ext_registry.resolve_page_id(desc.ext_id, desc.window_url)
+        if self.on_navigate_main:
             try:
-                self.on_open_ext_window(desc.ext_id, desc.title, desc.window_url)
+                self.on_navigate_main(page_id)
                 return True
             except Exception:
-                log.exception("open_ext_window callback failed for %s", ext_id)
+                log.exception("open_ext_window SPA route failed for %s", ext_id)
+                return False
+
+        if self.main_window is not None:
+            try:
+                self.main_window.show()
+                payload = json.dumps(page_id)
+                self.main_window.evaluate_js(
+                    f"window.PhantomApp && window.PhantomApp.navigate && window.PhantomApp.navigate({payload})"
+                )
+                return True
+            except Exception:
+                log.exception("open_ext_window main_window route failed for %s", ext_id)
+
+        if self.on_open_ext_window:
+            try:
+                self.on_open_ext_window(desc.ext_id, desc.resolved_title(), desc.window_url)
+                return True
+            except Exception:
+                log.exception("open_ext_window fallback failed for %s", ext_id)
                 return False
         return False
 
@@ -322,8 +384,15 @@ class PetApi:
 
     # ── #43 command palette ──────────────────────────────────
     def get_palette_items(self) -> str:
-        """Return built-in commands + optional macro_engine macros + ext windows."""
-        items: list[dict[str, str]] = list(BUILTIN_PALETTE_COMMANDS)
+        """Return localized built-in commands + macros + ext SPA routes."""
+        items: list[dict[str, str]] = []
+        for cmd in BUILTIN_PALETTE_COMMANDS:
+            item = dict(cmd)
+            title_key = item.pop("titleKey", "")
+            if title_key:
+                item["title"] = tr(title_key, default=item["title"])
+            items.append(item)
+
         # Optional Shell 3 macro_engine integration (graceful if not merged yet)
         try:
             from . import macro_engine  # type: ignore[attr-defined]
@@ -332,15 +401,19 @@ class PetApi:
             if callable(list_fn):
                 for m in list_fn() or []:
                     if isinstance(m, dict):
-                        name = str(m.get("name") or m.get("id") or "")
+                        name = str(m.get("name") or m.get("label") or m.get("id") or "")
                         if name:
                             items.append(
                                 {
                                     "id": f"macro:{name}",
                                     "kind": "macro",
-                                    "title": f"Macro: {name}",
+                                    "title": tr(
+                                        "palette.macro_prefix",
+                                        default="Macro: {name}",
+                                        name=name,
+                                    ),
                                     "command": str(m.get("trigger") or name),
-                                    "keywords": "macro " + str(m.get("description") or ""),
+                                    "keywords": "macro 巨集 " + str(m.get("description") or ""),
                                 }
                             )
         except Exception:
@@ -353,7 +426,8 @@ class PetApi:
                     "kind": "ext",
                     "title": ext["title"],
                     "extId": ext["id"],
-                    "keywords": f"tool extension {ext['id']} {ext['title']}",
+                    "pageId": ext_registry.resolve_page_id(ext["id"], ext.get("url")),
+                    "keywords": f"tool extension 工具 {ext['id']} {ext['title']}",
                 }
             )
         return json.dumps(items, ensure_ascii=False)
@@ -471,13 +545,62 @@ class PetApi:
             ensure_ascii=False,
         )
 
-    # ── #45 desktop i18n ─────────────────────────────────────
+    # ── #45 / C7 desktop i18n ────────────────────────────────
     def get_locale(self) -> str:
         return i18n.get_locale()
 
     def get_i18n_bundle(self, locale: str = "") -> str:
-        loc = locale or self.cfg.get("ui", {}).get("locale", "en")
+        loc = locale or self.cfg.get("ui", {}).get("locale", i18n.get_locale())
         return json.dumps(i18n.load_console_bundle(loc), ensure_ascii=False)
+
+    def broadcast_i18n_changed(self, locale: str | None = None) -> int:
+        """Broadcast `i18n.changed` event + bundle to every live pywebview window (C7 / #95)."""
+        loc = i18n.normalize_locale(locale or i18n.get_locale())
+        payload = json.dumps(
+            {"locale": loc, "bundle": i18n.load_all_bundles(loc)},
+            ensure_ascii=False,
+        )
+        script = (
+            "(function(d){"
+            "try{window.dispatchEvent(new CustomEvent('i18n.changed',{detail:d}));}catch(_){}"
+            "try{if(window.PhantomI18n&&window.PhantomI18n.apply){window.PhantomI18n.apply(d);}}catch(_){}"
+            "try{if(window.Phantom&&window.Phantom.onI18nChanged){window.Phantom.onI18nChanged(d);}}catch(_){}"
+            f"}})({payload});"
+        )
+        targets: list[Any] = []
+        seen_ids: set[int] = set()
+
+        def _add(win: Any) -> None:
+            if win is not None and id(win) not in seen_ids:
+                seen_ids.add(id(win))
+                targets.append(win)
+
+        _add(self.main_window)
+        _add(self.console_window)
+        _add(self.window)
+        if self.pet_manager is not None and hasattr(self.pet_manager, "active_windows"):
+            try:
+                for pw in self.pet_manager.active_windows():
+                    _add(pw)
+            except Exception:
+                pass
+        _add(self.palette_window)
+        _add(self.mini_dock_window)
+        for aw in list(self.aux_windows.values()):
+            _add(aw)
+        for ew in list(self.ext_windows.values()):
+            _add(ew)
+
+        notified = 0
+        for win in targets:
+            eval_fn = getattr(win, "evaluate_js", None)
+            if callable(eval_fn):
+                try:
+                    eval_fn(script)
+                    notified += 1
+                except Exception:
+                    log.debug("i18n broadcast skipped for closed window", exc_info=True)
+        return notified
 
     # ── about / updates / history ────────────────────────────
     def get_about(self) -> str:
@@ -494,6 +617,8 @@ class PetApi:
         hints = self.cfg.get("hints", {}) or {}
         ui_cfg = self.cfg.get("ui", {}) or {}
         hk_cfg = self.cfg.get("hotkey", {}) or {}
+        pet_cfg = self.cfg.get("pet", {}) or {}
+        scale = float(config_schema.get_by_path(self.cfg, "appearance.scale", self.cfg.get("petScale", 1.0)) or 1.0)
         info = {
             "version": APP_VERSION,
             "repoUrl": REPO_URL,
@@ -502,7 +627,7 @@ class PetApi:
             "autoCheck": bool(self.cfg.get("update", {}).get("autoCheck", True)),
             "autoDownload": bool(self.cfg.get("update", {}).get("autoDownload", True)),
             "dnd": bool(self.cfg.get("dnd")),
-            "petScale": float(self.cfg.get("petScale", 1.0)),
+            "petScale": scale,
             "bubbleTtl": int(self.cfg.get("bubble", {}).get("ttlSec", 8)),
             "clipboardSync": bool(self.cfg.get("clipboardSync")),
             "autostart": is_autostart_enabled(),
@@ -517,12 +642,16 @@ class PetApi:
             "welcome": not bool(hints.get("welcomeShown", False)),
             "consoleOnStart": bool(self.cfg.get("console", {}).get("showOnStart", False)),
             "selfUpdateSupported": self_update.can_self_update(),
-            # v0.7.0 (Shell 4)
-            "locale": ui_cfg.get("locale", "en"),
+            # v0.7.0 / v0.8.0
+            "locale": ui_cfg.get("locale", i18n.get_locale()),
             "theme": ui_cfg.get("theme", "dark"),
-            "accent": ui_cfg.get("accent", "#2563eb"),
+            "bgTheme": ui_cfg.get("bgTheme", "midnight"),
+            "accent": ui_cfg.get("accent", "#a78bfa"),
+            "highContrast": bool(ui_cfg.get("highContrast", False)),
             "splash": bool(ui_cfg.get("splash", True)),
-            "hotkeyLabel": str(hk_cfg.get("label", "Alt+Space")),
+            "residentEnabled": bool(pet_cfg.get("residentEnabled", True)),
+            "closeBehavior": ui_cfg.get("closeBehavior", "minimize_to_tray"),
+            "hotkeyLabel": str(hk_cfg.get("label", "Ctrl+K")),
             "hotkeyEnabled": bool(hk_cfg.get("enabled", True)),
             "miniDockOpen": self.mini_dock_window is not None,
             "extWindows": ext_registry.list_windows(),
@@ -783,62 +912,66 @@ class PetApi:
             except Exception:
                 pass
 
+    def _rebuild_tray(self) -> None:
+        if self.on_tray_rebuild:
+            try:
+                self.on_tray_rebuild()
+            except Exception:
+                pass
+
     def set_setting(self, key: str, value) -> bool:
-        """Change a setting: update cfg -> save -> apply immediately."""
+        """Validate via C1 config_schema -> update cfg -> save -> apply side effects."""
         try:
-            if key == "channel":
-                ch = "beta" if str(value) == "beta" else "stable"
-                self.cfg.setdefault("update", {})["channel"] = ch
-            elif key == "autoCheck":
-                self.cfg.setdefault("update", {})["autoCheck"] = bool(value)
-            elif key == "autoDownload":
-                self.cfg.setdefault("update", {})["autoDownload"] = bool(value)
-            elif key == "dnd":
-                self.cfg["dnd"] = bool(value)
-            elif key == "petScale":
-                try:
-                    self.cfg["petScale"] = float(value)
-                except (TypeError, ValueError):
-                    return False
-            elif key == "bubbleTtl":
-                try:
-                    self.cfg.setdefault("bubble", {})["ttlSec"] = max(3, min(20, int(value)))
-                except (TypeError, ValueError):
-                    return False
-            elif key == "clipboardSync":
-                self.cfg["clipboardSync"] = bool(value)
-            elif key == "consoleOnStart":
-                self.cfg.setdefault("console", {})["showOnStart"] = bool(value)
-            elif key == "locale":
-                loc = i18n.set_locale(str(value))
-                self.cfg.setdefault("ui", {})["locale"] = loc
-            elif key == "theme":
-                theme = str(value).lower()
-                if theme not in ("dark", "light", "system"):
-                    return False
-                self.cfg.setdefault("ui", {})["theme"] = theme
-            elif key == "accent":
-                acc = str(value or "").strip()
-                if not re.fullmatch(r"#[0-9a-fA-F]{6}", acc):
-                    return False
-                self.cfg.setdefault("ui", {})["accent"] = acc
-            elif key == "splash":
-                self.cfg.setdefault("ui", {})["splash"] = bool(value)
-            elif key == "autostart":
-                ok = set_autostart(
-                    bool(value),
+            canonical = config_schema.resolve_key(key)
+            # Legacy compatibility: channel="other" falls back to "stable" if caller sent arbitrary str?
+            # Wait: schema rejects invalid enum, while channel callers only pass "stable"/"beta".
+            ok, err, coerced = config_schema.validate_value(canonical, value)
+            if not ok:
+                log.debug("set_setting rejected (%s=%r): %s", key, value, err)
+                return False
+
+            if canonical == "autostart":
+                applied = set_autostart(
+                    bool(coerced),
                     frozen=bool(getattr(sys, "frozen", False)),
                     exe_path=sys.executable,
                     script_path=str(_main_py_path()),
                 )
-                if not ok:
+                if not applied:
                     return False
-                self.cfg["autostart"] = bool(value)
-            else:
-                return False
+
+            config_schema.set_by_path(self.cfg, canonical, coerced)
+
+            # Side-effect synchronization
+            if canonical == "appearance.scale":
+                self.cfg["petScale"] = coerced
+                pet_engine = getattr(self, "_pet_engine", None)
+                if pet_engine is not None and isinstance(getattr(pet_engine, "appearance", None), dict):
+                    pet_engine.appearance["scale"] = coerced
+            elif canonical in ("ws.port", "link.port"):
+                config_schema.set_by_path(self.cfg, "ws.port", coerced)
+                config_schema.set_by_path(self.cfg, "link.port", coerced)
+            elif canonical == "ui.locale":
+                loc = i18n.set_locale(str(coerced))
+                config_schema.set_by_path(self.cfg, "ui.locale", loc)
+                self._rebuild_tray()
+                self.broadcast_i18n_changed(loc)
+            elif canonical == "ui.language":
+                eff = i18n.detect_system_locale() if coerced == "auto" else str(coerced)
+                loc = i18n.set_locale(eff)
+                config_schema.set_by_path(self.cfg, "ui.locale", loc)
+                self._rebuild_tray()
+                self.broadcast_i18n_changed(loc)
+            elif canonical == "pet.residentEnabled":
+                if callable(self.on_resident_toggle):
+                    try:
+                        self.on_resident_toggle(bool(coerced))
+                    except Exception:
+                        log.exception("on_resident_toggle failed")
+
             save_config(self.cfg)
             self._notify_tray()
-            log.info("setting changed: %s = %s", key, value)
+            log.info("setting changed: %s (%s) = %s", key, canonical, coerced)
             return True
         except Exception:
             log.exception("set_setting failed: %s", key)
@@ -875,20 +1008,23 @@ class PetApi:
         if not self.has_tray:
             return
         try:
-            self.window.hide()
+            if self.window:
+                self.window.hide()
         except Exception:
             log.exception("hide failed")
 
     def show_pet(self) -> None:
-        """Show the pet window again (console / tray counterpart of hide_pet)."""
+        """Show the pet window again (SPA / tray counterpart of hide_pet)."""
         try:
-            if self.window:
+            if self.pet_manager is not None:
+                self.pet_manager.show_slot(1)
+            elif self.window:
                 self.window.show()
         except Exception:
             log.exception("show failed")
 
     def open_console(self) -> None:
-        """Open (or focus) the full-screen control console."""
+        """Open (or focus) the main SPA desktop window."""
         if self.on_open_console:
             try:
                 self.on_open_console()
@@ -896,14 +1032,25 @@ class PetApi:
                 log.exception("open_console failed")
 
     def quit_app(self) -> None:
-        """Quit the app (quick menu / tray / console). Closes every window."""
+        """Quit the app (quick menu / tray / main window). Closes every window."""
         try:
             if self.on_quit:
                 self.on_quit()
                 return
         except Exception:
             log.exception("quit callback failed")
-        for w in (self.palette_window, self.mini_dock_window, self.console_window, self.window):
+        if self.pet_manager is not None and hasattr(self.pet_manager, "destroy_all"):
+            try:
+                self.pet_manager.destroy_all()
+            except Exception:
+                pass
+        for w in list(self.aux_windows.values()) + list(self.ext_windows.values()) + [
+            self.palette_window,
+            self.mini_dock_window,
+            self.console_window,
+            self.main_window,
+            self.window,
+        ]:
             try:
                 if w:
                     w.destroy()

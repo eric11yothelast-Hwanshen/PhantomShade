@@ -51,6 +51,8 @@ a = Analysis(
         "pystray._win32",
         "PIL",
         "phantomshade.ext",
+        "phantomshade.api_fragments",
+        "phantomshade.api_fragments.app_shell_api",
     ],
     hookspath=[],
     hooksconfig={},
