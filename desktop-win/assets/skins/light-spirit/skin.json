@@ -1,0 +1,203 @@
+{
+  "name": "Light Spirit",
+  "nameI18n": {
+    "en": "Light Spirit",
+    "zh-TW": "極簡光球"
+  },
+  "author": "PhantomShade",
+  "version": "1.0.0",
+  "category": "builtin",
+  "tags": [
+    "builtin",
+    "minimal",
+    "spirit",
+    "calm"
+  ],
+  "preview": "idle.svg",
+  "defaults": {
+    "scale": 1.0,
+    "glowColor": "#fde68a"
+  },
+  "states": {
+    "idle": {
+      "type": "svg",
+      "src": "idle.svg",
+      "glow": "#60a5fa",
+      "animation": "float"
+    },
+    "thinking": {
+      "type": "svg",
+      "src": "thinking.svg",
+      "glow": "#fbbf24",
+      "animation": "float-fast"
+    },
+    "coding": {
+      "type": "svg",
+      "src": "coding.svg",
+      "glow": "#34d399",
+      "animation": "float"
+    },
+    "building": {
+      "type": "svg",
+      "src": "building.svg",
+      "glow": "#fb923c",
+      "animation": "float-rapid"
+    },
+    "listening": {
+      "type": "svg",
+      "src": "listening.svg",
+      "glow": "#22d3ee",
+      "animation": "float-med"
+    },
+    "processing": {
+      "type": "svg",
+      "src": "processing.svg",
+      "glow": "#f472b6",
+      "animation": "float-fast"
+    },
+    "error": {
+      "type": "svg",
+      "src": "error.svg",
+      "glow": "#f87171",
+      "animation": "shake"
+    },
+    "done": {
+      "type": "svg",
+      "src": "done.svg",
+      "glow": "#a78bfa",
+      "animation": "bounce"
+    },
+    "sleeping": {
+      "type": "svg",
+      "src": "sleeping.svg",
+      "glow": "#818cf8",
+      "animation": "sleep"
+    },
+    "dragging": {
+      "type": "svg",
+      "src": "dragging.svg",
+      "glow": "#38bdf8",
+      "animation": "none"
+    },
+    "petting": {
+      "type": "svg",
+      "src": "petting.svg",
+      "glow": "#f472b6",
+      "animation": "bounce"
+    }
+  },
+  "reactions": {
+    "PreToolUse": {
+      "state": "coding",
+      "sound": ""
+    },
+    "Building": {
+      "state": "building",
+      "sound": ""
+    },
+    "Error": {
+      "state": "error",
+      "sound": ""
+    },
+    "Success": {
+      "state": "done",
+      "sound": ""
+    }
+  },
+  "sounds": {},
+  "persona": {
+    "quotes": {
+      "morning": {
+        "zh-TW": [
+          "早安，願今天像清晨微光一樣平靜而專注。",
+          "新的一天亮起來了，慢慢來沒關係喔。",
+          "微光伴你左右，先喝口溫水醒醒腦吧。",
+          "晨光落在了你的工作區，祝今天靈感湧現。"
+        ],
+        "en": [
+          "Good morning—may today feel calm, bright, and focused.",
+          "A gentle new dawn. Take things at your steady pace.",
+          "Warm light beside you—start with a sip of water.",
+          "Morning radiance on your desk; wishing you clear flow."
+        ]
+      },
+      "coding": {
+        "zh-TW": [
+          "一行一行穩穩地寫，就像點亮一顆顆星辰。",
+          "保持這個呼吸節奏，思緒會越來越清澈。",
+          "安靜的光暈為你隔開雜音，安心寫作吧。",
+          "精簡而純粹的代碼，就像光一樣透亮。"
+        ],
+        "en": [
+          "One quiet line at a time, like lighting tiny stars.",
+          "Keep this calm breathing pace; clarity follows.",
+          "Soft light shielding your focus from noise.",
+          "Clean, minimal code shines just like starlight."
+        ]
+      },
+      "error": {
+        "zh-TW": [
+          "偶爾暗下來沒關係，光很快會重新亮起的。",
+          "放慢腳步看看錯誤訊息，答案往往很溫柔。",
+          "別苛責自己，卡住正是靈感轉彎的地方。",
+          "在這裡靜靜陪你，等一下就會豁然開朗了。"
+        ],
+        "en": [
+          "Even stars flicker sometimes—the light returns gently.",
+          "Slow down and read the hint; the fix is close.",
+          "Be kind to yourself; pauses are where insight turns.",
+          "Staying peacefully beside you until it clicks."
+        ]
+      },
+      "idle": {
+        "zh-TW": [
+          "靜靜發光呼吸中，不打擾你的節奏。",
+          "螢火微塵慢慢繞圈，讓眼睛也跟著放鬆一下。",
+          "如果忘了時間，我會溫柔地提醒你休息喔。",
+          "在極簡的留白裡，心也會跟著安靜下來。"
+        ],
+        "en": [
+          "Breathing softly in ambient glow, never rushing you.",
+          "Watch the firefly motes drift and rest your eyes.",
+          "I'll gently chime when it's time for water or a stretch.",
+          "Quiet whitespace brings quiet clarity."
+        ]
+      },
+      "petting": {
+        "zh-TW": [
+          "好溫暖的觸碰，光暈變得更柔和了 ✨",
+          "被你輕輕安撫，感覺整顆光球都亮了起來～",
+          "謝謝你的溫柔，我會把好運照耀給你。",
+          "幸福的微光輕輕綻放中～"
+        ],
+        "en": [
+          "Such a warm touch—my aura glows softer ✨",
+          "Your gentle pat made every mote sparkle~",
+          "Thank you for the kindness; sending calm luck back.",
+          "Radiant happiness blooming softly~"
+        ]
+      },
+      "shake": {
+        "zh-TW": [
+          "呀～光塵差點被甩得滿螢幕都是了！",
+          "輕輕的就好，晃太快會像流星雨一樣飛走喔～",
+          "呼…差點暈成一團光霧啦！",
+          "慢下來慢下來，我們重新深呼吸一次～"
+        ],
+        "en": [
+          "Oh! Almost scattered my stardust everywhere!",
+          "Gentle please—I'll streak away like a meteor~",
+          "Whew... almost blurred into a nebula!",
+          "Slow down and take one calm breath together~"
+        ]
+      }
+    }
+  },
+  "voice": {
+    "ttsProfile": {
+      "voiceName": "",
+      "rate": 0.94,
+      "pitch": 1.05
+    }
+  }
+}

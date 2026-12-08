@@ -24,6 +24,7 @@ import threading
 import time
 import webbrowser
 from typing import Callable
+from urllib.parse import quote_plus
 
 from .updater import check_update
 from .version import APP_VERSION, RELEASES_URL, REPO_URL
@@ -31,6 +32,53 @@ from .version import APP_VERSION, RELEASES_URL, REPO_URL
 log = logging.getLogger(__name__)
 
 LISTEN_TIMEOUT_S = 15.0
+
+SEARCH_ENGINE_URLS: dict[str, str] = {
+    "google": "https://www.google.com/search?q={q}",
+    "duckduckgo": "https://duckduckgo.com/?q={q}",
+}
+
+
+def is_hour12(cfg: dict | None) -> bool:
+    """Read C1 `time.hour12` setting cleanly from nested or dotted cfg (#105)."""
+    if not isinstance(cfg, dict):
+        return False
+    t_cfg = cfg.get("time")
+    if isinstance(t_cfg, dict) and "hour12" in t_cfg:
+        return bool(t_cfg.get("hour12"))
+    if "time.hour12" in cfg:
+        return bool(cfg.get("time.hour12"))
+    return False
+
+
+def format_time_string(tm: time.struct_time | None = None, hour12: bool = False) -> str:
+    """Format current local time respecting C1 `time.hour12` consistently across platforms (#105)."""
+    t = tm or time.localtime()
+    if hour12:
+        h12 = t.tm_hour % 12 or 12
+        suffix = "AM" if t.tm_hour < 12 else "PM"
+        return f"{h12}:{t.tm_min:02d} {suffix}"
+    return time.strftime("%H:%M", t)
+
+
+def format_date_string(tm: time.struct_time | None = None, hour12: bool = False) -> str:
+    """Format current local date consistently with the SPA format (#105)."""
+    t = tm or time.localtime()
+    _ = hour12
+    return time.strftime("%Y-%m-%d (%a)", t)
+
+
+def build_search_url(query: str, engine: str = "google") -> tuple[str, str, str]:
+    """Build search URL for Google or DuckDuckGo; returns (url, normalized_engine, label)."""
+    eng = str(engine or "google").strip().lower()
+    if eng in ("ddg", "duckduckgo"):
+        eng = "duckduckgo"
+        label = "DuckDuckGo"
+    else:
+        eng = "google"
+        label = "Google"
+    tmpl = SEARCH_ENGINE_URLS[eng]
+    return tmpl.format(q=quote_plus(str(query or "").strip())), eng, label
 
 
 class CommandHandler:
@@ -42,11 +90,13 @@ class CommandHandler:
         cfg: dict | None = None,
         macro_engine=None,
         tts_engine=None,
+        app_catalog_fn: Callable[[], list[dict[str, str]]] | None = None,
+        app_launcher_fn: Callable[[dict[str, str]], tuple[bool, str]] | None = None,
     ) -> None:
         self.server = server  # StateServer: push_state / push_bubble
         self.ws = ws  # WsServer (set later; broadcasts bubble.notify / pet.state)
         self.on_download_model = on_download_model
-        self.cfg = cfg or {}  # reads update.channel / ws.port (About card)
+        self.cfg = cfg or {}  # reads update.channel / ws.port / time.hour12 / search.engine
         # v0.5.0: window actions are injected by main.py so voice/manual commands
         # can do everything the menu can (open console, hide/show the pet).
         self.on_open_console: Callable[[], object] | None = None
@@ -55,6 +105,9 @@ class CommandHandler:
         # v0.7.0 (Shell 3): Macro Studio, Alias Table, Voice History, and offline TTS.
         self.macro_engine = macro_engine
         self.tts_engine = tts_engine
+        # v0.8.0 (Shell 3): Injectable catalog/launcher for pure-logic app launching tests (#41).
+        self.app_catalog_fn = app_catalog_fn
+        self.app_launcher_fn = app_launcher_fn
         self.record_history = True
         self._last_matched_id: str = ""
         self._listening = False
@@ -330,11 +383,11 @@ class CommandHandler:
             return "This command is Windows-only"
 
         if re.search(r"幾點|几点|什麼時間|什么时间|几点了|what time|current time|時間是|时间是", low):
-            now = time.strftime("%H:%M")
+            now = format_time_string(hour12=is_hour12(self.cfg))
             return f"🕐 It's {now}"
 
         if re.search(r"幾號|几号|日期|今天是|what(?:'?s| is) (?:the |today'?s )?date|today'?s date", low):
-            today = time.strftime("%Y-%m-%d (%a)")
+            today = format_date_string(hour12=is_hour12(self.cfg))
             return f"📅 Today is {today}"
 
         # Check for updates (runs in background; result arrives as a bubble)
@@ -405,7 +458,8 @@ class CommandHandler:
                 "👻 PhantomShade guide:\n"
                 "· Single-click me -> quick menu (Settings / About / History / DND / Console)\n"
                 "· Double-click me -> type a command, e.g.:\n"
-                "    notepad / calculator / browser · good night · find phone · note <text>\n"
+                "    notepad / calculator / browser · open <app> · search <query>\n"
+                "    good night · find phone · note <text> · clipboard\n"
                 "    volume up / down / mute / unmute · next track / play pause · lock screen\n"
                 "    battery · what time / what date · my ip · open console\n"
                 "    check update · update now · cancel update\n"
@@ -456,18 +510,110 @@ class CommandHandler:
         if re.search(r"測試氣泡|测试气泡|test (?:bubble|notification)", low):
             return "✅ Test notification: if you can read this, bubbles are working!"
 
-        # #35: Custom Macro Studio (matched after all built-in intents, before unknown command)
+        # v0.8.0 (#41): Bilingual web search ("搜尋 天氣", "search google python", "search duckduckgo weather")
+        search_reply = self._handle_web_search(text)
+        if search_reply is not None:
+            return search_reply
+
+        # #35: Custom Macro Studio (matched after built-in intents, before generic open-app/unknown)
         engine = self._get_macro_engine()
         macro = engine.match(text)
         if macro is not None:
             self._last_matched_id = f"macro:{macro.get('id', '')}"
             return engine.execute(macro)
 
+        # v0.8.0 (#41): Open any Start Menu / App Paths app ("開啟 chrome", "open chrome", "打開 vscode")
+        app_reply = self._handle_open_app(text)
+        if app_reply is not None:
+            return app_reply
+
         self._last_matched_id = "unknown"
         return (
             f'🤔 Unknown command: {text}\n'
             'Type "help" to see everything I can do.'
         )
+
+    def _handle_web_search(self, raw_text: str) -> str | None:
+        m = re.match(
+            r"^(?:"
+            r"(?:(?:用\s*)?(google|duckduckgo|ddg)\s+)?(?:搜尋|搜索|上網查|上网查|查一下)\s*(\S.*)"
+            r"|search\s+(google|duckduckgo|ddg|the\s+web|web)\s+(\S.*)"
+            r"|(search|google|duckduckgo|ddg)\s+(\S.*)"
+            r")$",
+            raw_text.strip(),
+            re.IGNORECASE,
+        )
+        if not m:
+            return None
+
+        explicit_eng = ""
+        query = ""
+        if m.group(2):
+            explicit_eng = m.group(1) or ""
+            query = m.group(2)
+        elif m.group(4):
+            explicit_eng = m.group(3) or ""
+            query = m.group(4)
+        elif m.group(6):
+            explicit_eng = m.group(5) or ""
+            query = m.group(6)
+
+        query = query.strip()
+        if not query:
+            return None
+
+        default_eng = "google"
+        search_cfg = self.cfg.get("search")
+        if isinstance(search_cfg, dict) and search_cfg.get("engine"):
+            default_eng = str(search_cfg["engine"])
+        low_exp = explicit_eng.strip().lower()
+        chosen_eng = low_exp if low_exp in ("google", "duckduckgo", "ddg") else default_eng
+
+        url, _norm_eng, label = build_search_url(query, chosen_eng)
+        try:
+            webbrowser.open(url)
+        except Exception:
+            log.exception("web search open failed")
+        return f'🔍 Searching {label} for "{query}"'
+
+    def _handle_open_app(self, raw_text: str) -> str | None:
+        m = re.match(
+            r"^(?:(?:開啟|打開|开启|打开|啟動|启动)\s*(\S.*)|(?:open|launch|start)\s+(\S.*))$",
+            raw_text.strip(),
+            re.IGNORECASE,
+        )
+        if not m:
+            return None
+        target = (m.group(1) or m.group(2) or "").strip()
+        if not target:
+            return None
+
+        from . import pet_win32_ext
+
+        candidates = (
+            self.app_catalog_fn()
+            if callable(self.app_catalog_fn)
+            else pet_win32_ext.collect_installed_apps()
+        )
+        match_res = pet_win32_ext.fuzzy_match_app(target, candidates)
+        matched = match_res.get("matched")
+        if matched is not None:
+            ok, err = (
+                self.app_launcher_fn(matched)
+                if callable(self.app_launcher_fn)
+                else pet_win32_ext.launch_app_entry(matched)
+            )
+            if ok:
+                return f"🚀 Opened {matched['name']}"
+            if err == "Windows-only":
+                return "This command is Windows-only"
+            return f"⚠ Could not open {matched['name']}: {err}"
+
+        suggestions = match_res.get("suggestions") or []
+        if suggestions:
+            names = ", ".join(str(s["name"]) for s in suggestions[:4])
+            return f'🔍 Couldn\'t find "{target}". Did you mean: {names}?'
+        return f'🔍 Couldn\'t find an installed app matching "{target}".'
 
     def _toggle_dnd(self) -> str:
         """Toggle Do Not Disturb and persist it."""

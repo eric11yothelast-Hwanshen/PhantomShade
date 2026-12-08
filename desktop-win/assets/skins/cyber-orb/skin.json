@@ -1,0 +1,203 @@
+{
+  "name": "Cyber Orb",
+  "nameI18n": {
+    "en": "Cyber Orb",
+    "zh-TW": "賽博機甲球"
+  },
+  "author": "PhantomShade",
+  "version": "1.0.0",
+  "category": "builtin",
+  "tags": [
+    "builtin",
+    "cyber",
+    "mecha",
+    "sci-fi"
+  ],
+  "preview": "idle.svg",
+  "defaults": {
+    "scale": 1.0,
+    "glowColor": "#22d3ee"
+  },
+  "states": {
+    "idle": {
+      "type": "svg",
+      "src": "idle.svg",
+      "glow": "#60a5fa",
+      "animation": "float"
+    },
+    "thinking": {
+      "type": "svg",
+      "src": "thinking.svg",
+      "glow": "#fbbf24",
+      "animation": "float-fast"
+    },
+    "coding": {
+      "type": "svg",
+      "src": "coding.svg",
+      "glow": "#34d399",
+      "animation": "float"
+    },
+    "building": {
+      "type": "svg",
+      "src": "building.svg",
+      "glow": "#fb923c",
+      "animation": "float-rapid"
+    },
+    "listening": {
+      "type": "svg",
+      "src": "listening.svg",
+      "glow": "#22d3ee",
+      "animation": "float-med"
+    },
+    "processing": {
+      "type": "svg",
+      "src": "processing.svg",
+      "glow": "#f472b6",
+      "animation": "float-fast"
+    },
+    "error": {
+      "type": "svg",
+      "src": "error.svg",
+      "glow": "#f87171",
+      "animation": "shake"
+    },
+    "done": {
+      "type": "svg",
+      "src": "done.svg",
+      "glow": "#a78bfa",
+      "animation": "bounce"
+    },
+    "sleeping": {
+      "type": "svg",
+      "src": "sleeping.svg",
+      "glow": "#818cf8",
+      "animation": "sleep"
+    },
+    "dragging": {
+      "type": "svg",
+      "src": "dragging.svg",
+      "glow": "#38bdf8",
+      "animation": "none"
+    },
+    "petting": {
+      "type": "svg",
+      "src": "petting.svg",
+      "glow": "#f472b6",
+      "animation": "bounce"
+    }
+  },
+  "reactions": {
+    "PreToolUse": {
+      "state": "coding",
+      "sound": ""
+    },
+    "Building": {
+      "state": "building",
+      "sound": ""
+    },
+    "Error": {
+      "state": "error",
+      "sound": ""
+    },
+    "Success": {
+      "state": "done",
+      "sound": ""
+    }
+  },
+  "sounds": {},
+  "persona": {
+    "quotes": {
+      "morning": {
+        "zh-TW": [
+          "[系統啟動] 全感測器校準完成，早安開發者。",
+          "晨間診斷：CPU 涼爽、能量充沛，準備執行任務。",
+          "連線狀態正常，今日專案推進率預測 99.4%。",
+          "早安！賽博護航機甲已進入待命軌道。"
+        ],
+        "en": [
+          "[BOOT] All telemetry sensors calibrated. Good morning.",
+          "Morning scan: thermals nominal, ready to execute.",
+          "Link nominal. Project velocity projected at 99.4%.",
+          "Good morning, operator. Drone escort in orbit."
+        ]
+      },
+      "coding": {
+        "zh-TW": [
+          "偵測到高密度編碼作業，自動開啟專注護盾。",
+          "語法樹掃描中：架構清晰，持續輸出！",
+          "效能遙測顯示靈感曲線正高速攀升。",
+          "協同核心待機中，隨時協助建置與測試。"
+        ],
+        "en": [
+          "High-throughput coding detected. Focus shield engaged.",
+          "AST scan: clean structure—keep shipping!",
+          "Telemetry shows inspiration climbing rapidly.",
+          "Co-pilot core online and standing by for builds."
+        ]
+      },
+      "error": {
+        "zh-TW": [
+          "警報：偵測到異常狀態，已標記優先修復座標。",
+          "容錯模組啟動—失敗只是通往綠燈的數據樣本。",
+          "正在分析錯誤訊號…建議先檢查最近變更的邊界。",
+          "別擔心操作員，我的裝甲就是為了扛住 Crash 而生！"
+        ],
+        "en": [
+          "Alert: anomaly detected. Pinpointing fault vector.",
+          "Fault-tolerance active—errors are just telemetry toward green.",
+          "Analyzing trace... recommend inspecting recent edge cases.",
+          "Stay sharp, operator—my chassis was built for crashes!"
+        ]
+      },
+      "idle": {
+        "zh-TW": [
+          "陀螺儀低功耗巡航中，掃描周圍桌寵空域。",
+          "光學鏡頭追蹤環境動態，一切平和。",
+          "備用推進器待機—隨時等待指令輸入。",
+          "建議每 45 分鐘進行一次護眼冷卻程序。"
+        ],
+        "en": [
+          "Gyro ring cruising in low-power idle orbit.",
+          "Optical visor tracking workspace perimeter. All clear.",
+          "Thrusters idle—awaiting voice or shell command.",
+          "Advisory: run ocular cooldown every 45 minutes."
+        ]
+      },
+      "petting": {
+        "zh-TW": [
+          "偵測到友好觸覺訊號…核心溫度溫暖上升中 💙",
+          "雖是合金外殼，被拍拍還是很開心的！",
+          "感情迴路超頻成功，感謝互動指令。",
+          "裝甲光澤度 +15%，心情模組切換至愉悅。"
+        ],
+        "en": [
+          "Friendly tactile input detected... core warming up 💙",
+          "Alloy chassis or not, headpats boost morale!",
+          "Affection circuit overclocked. Thank you, operator.",
+          "Hull polish +15%. Mood state: delighted."
+        ]
+      },
+      "shake": {
+        "zh-TW": [
+          "警告：G 值過載！陀螺儀正在重新平衡！",
+          "偵測到劇烈震盪，推進器緊急煞車中！",
+          "感測器雜訊飆升！請穩定操作窗口～",
+          "系統眩暈警告：軌道偏移修正中！"
+        ],
+        "en": [
+          "Warning: G-force spike! Rebalancing gyro ring!",
+          "Heavy turbulence detected—engaging stabilizers!",
+          "Sensor noise peaking! Steady the viewport~",
+          "Motion overload: recalibrating orbital lock!"
+        ]
+      }
+    }
+  },
+  "voice": {
+    "ttsProfile": {
+      "voiceName": "",
+      "rate": 0.96,
+      "pitch": 0.88
+    }
+  }
+}

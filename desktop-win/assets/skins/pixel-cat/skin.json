@@ -1,0 +1,203 @@
+{
+  "name": "Pixel Cat",
+  "nameI18n": {
+    "en": "Pixel Cat",
+    "zh-TW": "像素小貓"
+  },
+  "author": "PhantomShade",
+  "version": "1.0.0",
+  "category": "builtin",
+  "tags": [
+    "builtin",
+    "pixel",
+    "cat",
+    "retro"
+  ],
+  "preview": "idle.svg",
+  "defaults": {
+    "scale": 1.0,
+    "glowColor": "#fb923c"
+  },
+  "states": {
+    "idle": {
+      "type": "svg",
+      "src": "idle.svg",
+      "glow": "#60a5fa",
+      "animation": "float"
+    },
+    "thinking": {
+      "type": "svg",
+      "src": "thinking.svg",
+      "glow": "#fbbf24",
+      "animation": "float-fast"
+    },
+    "coding": {
+      "type": "svg",
+      "src": "coding.svg",
+      "glow": "#34d399",
+      "animation": "float"
+    },
+    "building": {
+      "type": "svg",
+      "src": "building.svg",
+      "glow": "#fb923c",
+      "animation": "float-rapid"
+    },
+    "listening": {
+      "type": "svg",
+      "src": "listening.svg",
+      "glow": "#22d3ee",
+      "animation": "float-med"
+    },
+    "processing": {
+      "type": "svg",
+      "src": "processing.svg",
+      "glow": "#f472b6",
+      "animation": "float-fast"
+    },
+    "error": {
+      "type": "svg",
+      "src": "error.svg",
+      "glow": "#f87171",
+      "animation": "shake"
+    },
+    "done": {
+      "type": "svg",
+      "src": "done.svg",
+      "glow": "#a78bfa",
+      "animation": "bounce"
+    },
+    "sleeping": {
+      "type": "svg",
+      "src": "sleeping.svg",
+      "glow": "#818cf8",
+      "animation": "sleep"
+    },
+    "dragging": {
+      "type": "svg",
+      "src": "dragging.svg",
+      "glow": "#38bdf8",
+      "animation": "none"
+    },
+    "petting": {
+      "type": "svg",
+      "src": "petting.svg",
+      "glow": "#f472b6",
+      "animation": "bounce"
+    }
+  },
+  "reactions": {
+    "PreToolUse": {
+      "state": "coding",
+      "sound": ""
+    },
+    "Building": {
+      "state": "building",
+      "sound": ""
+    },
+    "Error": {
+      "state": "error",
+      "sound": ""
+    },
+    "Success": {
+      "state": "done",
+      "sound": ""
+    }
+  },
+  "sounds": {},
+  "persona": {
+    "quotes": {
+      "morning": {
+        "zh-TW": [
+          "喵早安！小魚乾跟程式碼今天都要滿滿的！",
+          "早安～伸個大懶腰就準備上工囉！",
+          "喵嗚，太陽公公已經叫你起床寫扣了！",
+          "早安鏟屎官，今天也記得準時喝水喔～"
+        ],
+        "en": [
+          "Meow morning! Ready for treats and clean commits!",
+          "Morning~ big stretch before we start coding!",
+          "Mrrrow, time to boot up the keyboard!",
+          "Morning human! Don't forget to hydrate today~"
+        ]
+      },
+      "coding": {
+        "zh-TW": [
+          "喵！打字聲音聽起來很專業喔，本喵認可！",
+          "鍵盤好暖和，但本喵乖乖在旁邊陪你不踩鍵盤～",
+          "這行寫得漂亮！獎勵你一個貓掌印！",
+          "喀噠喀噠，今天一定順利通過測試！"
+        ],
+        "en": [
+          "Meow! Crisp keystrokes—cat-approved!",
+          "Your keyboard looks cozy, I'll sit politely right here~",
+          "Clean refactor! Earning one golden paw stamp!",
+          "Clack clack—green tests are coming right up!"
+        ]
+      },
+      "error": {
+        "zh-TW": [
+          "喵嗚…這個紅字有點兇，我們一起撲倒它！",
+          "別氣餒喵～編譯器只是在撒嬌提醒細節。",
+          "踩到地雷了嗎？舔舔毛我們再重編一次！",
+          "呼嚕呼嚕安慰你，Bug 很快就會投降的～"
+        ],
+        "en": [
+          "Mrrrow... gnarly error, let's pounce on it together!",
+          "Don't worry meow~ the compiler just wants a tiny tweak.",
+          "Stepped on a bug? Shake it off and rebuild!",
+          "Purring to boost your debugging luck~"
+        ]
+      },
+      "idle": {
+        "zh-TW": [
+          "甩甩尾巴發呆中…喵。",
+          "在桌面上曬虛擬太陽好舒服喔～",
+          "如果看到滑鼠游標，本喵可能會忍不住想追喔！",
+          "呼嚕…有人要來摸摸貓耳朵嗎？"
+        ],
+        "en": [
+          "Swishing my pixel tail on standby... meow.",
+          "Basking in virtual monitor sunshine~",
+          "Careful, that cursor looks very pounceable!",
+          "Purr... anyone up for scratching behind my ears?"
+        ]
+      },
+      "petting": {
+        "zh-TW": [
+          "呼嚕嚕嚕嚕～就是這裡，最喜歡摸下巴了！",
+          "喵～幸福指數突破 8-bit 上限啦！",
+          "尾巴開心到搖成螺旋槳了！",
+          "本喵決定今天對你的 Bug 特別寬容～"
+        ],
+        "en": [
+          "Purrrrrr~ right behind the ears, perfection!",
+          "Meow~ happiness overflowed 8-bit bounds!",
+          "Tail wagging at maximum framerate!",
+          "You've unlocked the lucky cat buff!"
+        ]
+      },
+      "shake": {
+        "zh-TW": [
+          "喵？！差點把本喵的鈴鐺晃飛出去！",
+          "頭昏眼花了啦，不要這樣搖貓咪！",
+          "嗚喵～九條命都要被你搖暈一條了！",
+          "停下來停下來，小魚乾都要吐出來了喵！"
+        ],
+        "en": [
+          "Meow?! Almost shook my collar bell off!",
+          "Dizzy kitty! Please stop shaking me!",
+          "Mrrrow~ that rattled one of my nine lives!",
+          "Whoa, hold on—my pixel equilibrium is spinning!"
+        ]
+      }
+    }
+  },
+  "voice": {
+    "ttsProfile": {
+      "voiceName": "",
+      "rate": 1.1,
+      "pitch": 1.2
+    }
+  }
+}
