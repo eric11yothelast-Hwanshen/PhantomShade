@@ -1,5 +1,227 @@
 # Changelog
 
+## v0.8.0 (2026-12-08)
+
+Six-shell parallel wave (planned & audited by Vibe, implemented by Antigravity with OpenCode finishing touches): a full-screen SPA main shell replaces the small-window desktop-first layout, a bilingual searchable settings center, a vector skin-pack ecosystem with rich pet interactions, an AI assistant with notes/clipboard/stats/tools hubs, a PhantomCheck-grade Android architecture, and engineering governance (protocol v2, bilingual installer, CI quality gates). All 105 tracked items (#01-#105) landed across six conflict-free shells.
+
+本輪為六殼平行大改輪（Vibe 規劃與驗審、Antigravity 實作、OpenCode 收尾）：以全螢幕 SPA 主殼取代小視窗主介面、雙語可搜尋設定中心、向量皮膚包生態與桌寵互動、AI 助手與筆記/剪貼簿/統計/工具中心、幻訊級 Android 架構，以及工程治理收尾（協議 v2、雙語安裝包、CI 品質閘門）。105 項追蹤項目（#01-#105）全數落地，六殼零衝突合併。
+
+## Shell 1 — 全螢幕 SPA 主殼、視覺系統與六殼共用契約 / Full-Screen SPA Main Shell, Visual System & Six-Shell Shared Contracts (v0.8.0)
+
+### 新增功能 / Added
+- **#01/#12 主從啟動反轉**: 啟動直接建立最大化無邊框 SPA 主視窗 (`ui/app.html`)，桌寵改由 `pet.residentEnabled` 獨立控制；`ui.closeBehavior` 預設縮小至系統匣並保持桌寵與連線駐守。 **#01/#12 Startup Inversion**: maximized frameless SPA main window on launch; floating pet gated by `pet.residentEnabled`; close defaults to minimize-to-tray with pet & link kept alive.
+- **#02 自訂無邊框標題列**: Logo、連線膠囊、桌寵駐守開關、繁中/EN 即時切換、深淵快切與 Win32 6px 邊緣拖曳縮放。 **#02 Custom frameless titlebar** with connection capsule, resident toggle, live locale switch and 6px Win32 edge-resize.
+- **#03/#04 單一 WebView2 SPA**: 可收合側欄（64px 窄軌/120-320px，Ctrl+B）；pairing/skin_studio/voice_studio 七個 820x600 彈窗檔全部遷入 SPA 並刪除，杜絕子視窗空白。 **#03/#04 single-WebView2 SPA**: collapsible sidebar; all legacy popup windows removed and migrated into SPA pages.
+- **#05 Home Bento 總覽頁**（連線遙測、桌寵駐守、語音 VU、統計、快捷巨集）與 **#06-#11 外觀主題系統**（4 背景主題＋自訂桌布、6 強調色＋HEX、3 密度檔、全域字體縮放、玻璃/扁平、轉場樣式）。 **#05 Bento home overview; #06-#11 theme system** (backgrounds, custom wallpaper, accents, density, font scaling, glass/flat, transitions).
+- **#13/#91/#93/#95 全介面繁中/EN 即時切換**: 主視窗、SPA 分頁、托盤選單 14 項、Command Palette，切換即廣播 `i18n.changed` 至全部存活視窗並重建托盤。 **#13/#91/#93/#95 full zh-TW/EN live switch** across all windows, tray and palette with `i18n.changed` broadcast + tray rebuild.
+- **#14/#97 全域熱鍵升級 Ctrl+K**（4 組預設＋衝突氣泡提示）與視窗內快捷鍵（Ctrl+B/1..8/,/R）。 **#14/#97 global hotkey re-defaulted to Ctrl+K** with 4 presets and conflict bubble, plus in-window shortcuts.
+- **#15 視覺無障礙**: 288 組主題x明暗x高對比x強調色組合通過 WCAG AA (>=4.5:1) 與高對比 AAA (>=7.0:1) 自動對比修復。 **#15 WCAG AA/AAA contrast auto-repair across 288 combos.**
+- **#89/#90/#96 防空白三重修復**: `pywebviewready` 事件＋輪詢雙保險等待、ext 彈窗建立競態路徑移除、skin_studio 雙重初始化消除（SPA 骨架屏＋錯誤重試卡＋unmount 清理）。 **#89/#90/#96 triple blank-window fixes** (bridge readiness, race removal, init dedupe).
+
+### 契約與架構 / Contracts & Architecture
+- **C1** `config_schema.py`: 118 鍵統一宣告、型別/上下限/Enum 驗證與 v0.7.0 自動遷移（petScale->appearance.scale 單一真相、dnd.schedule*->dndSchedule.*、ws.port<->link.port）。 **C1 unified config schema + auto migration.**
+- **C2** `ui/shared/bridge.js`: `safeBridgeCall/safeBridgeJson`（100ms 輪詢 10s 上限＋pywebviewready、8s timeout、3 次重試、前端錯誤回寫 PhantomShade.log）。 **C2 safe bridge with readiness guard, timeout, retries and front-end error logging.**
+- **C3** `api.py` facade 化（`register_method`/`load_api_fragments` 註冊制，build.spec 已補 hiddenimports）。 **C3 API facade + fragment registry.**
+- **C4** `PhantomApp.registerPage` 8 分頁註冊表＋`PhantomPalette.registerProvider` 供應者註冊表。 **C4 SPA page registry + palette provider registry.**
+- **C5** `PetWindowManager` slot 1..3＋`AUX_WINDOW_SPECS` 5 輔助視窗（palette/mini_dock/widget_card/toast/floating_chat）＋`window_state.json` 大小/最大化持久化。 **C5 pet window factory + aux window registry + window state persistence.**
+- **C6** `ws_server` handler 註冊表化（11 個 v1 handler 行為不變）、link ping/timeout/backoff 參數化；shared-protocol 凍結 v2 六型別（notes.sync/todo.sync/macro.list/skin.thumb.sync/approval.push/clipboard.history）。 **C6 WS handler registry, parameterized link timings, protocol v2 freeze (6 types).**
+- **C7** i18n 命名空間化（app/pet/settings/studio/link/notif/common 100% en/zh-TW parity）。 **C7 namespaced i18n with full parity.**
+- **C8** `tests/test_shell1_v080.py` 六殼測試骨架（16 tests，CI Windows runner 全綠）。 **C8 test skeleton for all six shells.**
+
+## Shell 2 — 可搜尋設定中心、懸浮桌寵互動與通知系統 / Searchable Settings Center, Floating Pet Interactions & Notification System (v0.8.0)
+
+### 新增功能 / Added
+- **#16 六大分類雙語可搜尋設定中心**：新增 `ui/pages/settings.js`，頂部即時雙語搜尋框（中英標題＋keywords 三欄模糊比對）、左側六分類（連線與安全／桌寵與懸浮／語音與巨集／通知與氣泡／外觀與個人化／系統與關於），搜尋命中可自動切換分類、平滑捲動並高亮該設定卡；無結果時顯示「無符合設定」空狀態。  **#16 Six-Category Bilingual Searchable Settings Center**: Added `ui/pages/settings.js` with live bilingual search (zh/en title + keywords), six category rails, scroll-to-and-highlight navigation, and a "No matching settings" empty state.
+- **#17 懸浮桌寵六種懸停資訊卡**：支援手機連線與電量、最新通知、今日指令統計、AI Agent 即時狀態、時鐘與日期、自訂座右銘；懸停 1.5 秒顯示毛玻璃資訊卡，設定即改即生效（`pet.hoverAction`）。  **#17 Six Hover Actions**: Connection/battery, latest notification, today's stats, live agent status, clock/date, and custom motto with a 1.5 s frosted info card, applied instantly via `pet.hoverAction`.
+- **#18 單擊／雙擊／中鍵動作自訂**：三種滑鼠手勢各自可選環形選單、開啟主視窗、快速指令、語音聆聽、滑鼠穿透、勿擾、摸頭互動等動作；C1 未涵蓋的擴充值以 shell2 sidecar 保存。  **#18 Per-Gesture Click Actions**: Single, double and middle click can independently trigger the radial menu, main window, quick command, voice listening, click-through, DND, petting, and more.
+- **#19 半圓環形快捷選單**：`pet.html`/`pet.js`/`pet.css` 將長條按鈕改為環繞桌寵的毛玻璃半圓選單（預設六項：主視窗／指令／勿擾／穿透／歷史／隱藏），可自訂 4–6 項（`pet.radialActions`），Esc 或點空白收合，並依螢幕邊緣自動翻轉方向。  **#19 Semi-Circular Radial Menu**: Replaced the long button column with an edge-aware frosted radial menu (default six actions, 4–6 configurable via `pet.radialActions`, Esc/outside-click to dismiss).
+- **#20 滾輪無段縮放與多螢幕拖曳夾限**：Ctrl+滾輪（可切換為直接滾輪）於 50%–250% 無段縮放並寫入 C1 `appearance.scale`；拖曳以 `EnumDisplayMonitors` 的 rcWork 聯集夾限，絕不把桌寵拖出可視範圍。  **#20 Wheel Zoom & Monitor-Safe Dragging**: Ctrl+wheel (or direct wheel) zoom across 50%–250% writes the unified `appearance.scale`; dragging is clamped to the union of active monitor work areas via `EnumDisplayMonitors`.
+- **#21 通知目標螢幕與拔除回主屏**：新增 `notify.screenMode`（主螢幕／跟隨滑鼠／跟隨桌寵／指定第 N 螢幕），桌寵與 toast 共用目標螢幕解析；`display_guard` 監聽顯示拓撲變化，指定螢幕拔除時自動回主屏並把 C1 模式還原為 primary。  **#21 Target Monitor & Unplug Fallback**: Added `notify.screenMode` (primary / follow mouse / follow pet / explicit monitor), shared monitor resolution for pet and toast, and automatic primary fallback on display-topology changes.
+- **#22 右下角毛玻璃彈窗與氣泡自訂**：新增 `ui/toast.html`，可選小／中／大三尺寸、來源／標題預覽／完整內容三種詳細度、自訂背景色、3–30 秒自動關閉、四角或桌寵上方定位；設定頁提供「發送測試通知」並回報是否被 DND 抑制。  **#22 Corner Frosted Toast & Bubble Customization**: Added `ui/toast.html` with three sizes, three content levels, custom background, 3–30 s dismissal, corner/above-pet anchors, and a DND-aware test-notification button.
+- **#23 四種通知鏡像模式與原生 Windows Toast**：支援桌寵氣泡／Windows 原生 Toast／自訂毛玻璃彈窗／同步顯示四模式；原生路徑優先 `win10toast`，失敗改用 PowerShell Toast，最終靜默降級回氣泡。  **#23 Four Mirror Modes & Native Windows Toast**: Bubble / native Windows toast / custom frosted toast / synced display, with best-effort `win10toast` → PowerShell → silent bubble fallback.
+- **#24 勿擾模式與自動排程**：新增 `phantomshade/dnd.py`，保留手動 DND，支援跨午夜時段（如 23:00–08:00）、全螢幕自動勿擾、可編輯程序白名單與可注入時鐘／前景偵測；氣泡與 toast 被抑制時仍完整寫入歷史。  **#24 DND, Quiet Hours & Fullscreen Rules**: Added `phantomshade/dnd.py` with manual DND, cross-midnight schedules, fullscreen auto-DND, editable process whitelist, injectable clock/probes, and history-only suppression.
+- **#25 桌面今日快覽小卡**：新增 `ui/widget_card.html`，顯示手機電量／連線狀態、待辦提醒數、今日通知與 Agent 任務數；支援拖曳、鎖定位置、置頂與位置記憶，經 C5 `create_aux_window("widget_card")` 開啟。  **#25 Today Overview Widget Card**: Added `ui/widget_card.html` with phone battery/link, todo reminders, notification and agent-task counts, drag/lock/pin state, position memory, and C5 aux-window registration.
+- **#26／#98 迷你停靠工具列升級**：`ui/mini_dock.html` 支援貼邊吸附自動收合（12px 把手、hover 滑出）、位置記憶與常用巨集；按鈕涵蓋桌寵顯示切換、麥克風靜音、滑鼠穿透、主視窗與巨集觸發，修復固定居中與無法貼邊的問題。  **#26 / #98 Upgraded Mini Dock**: Edge snapping with a 12 px auto-collapse handle, hover reveal, position memory, and pet/mic/click-through/main-window/macro buttons; fixes the old fixed-center behavior.
+- **#27 網路心跳、重連退避與埠號設定**：設定頁開放 Ping 間隔 10–60 秒、Ping 逾時、最大重連退避、mDNS 廣播名稱、WebSocket／HTTP 監聽埠；改埠前以 `check_port_in_use` 檢測衝突並提示，需重啟的欄位明確標示，HTTP 埠會在下次啟動時真正套用。  **#27 Heartbeat, Backoff & Port Settings**: Ping 10–60 s, timeout, max backoff, mDNS name, WS/HTTP ports, conflict probing via `check_port_in_use`, explicit restart badges, and the requested HTTP port is honored on next start.
+- **#28 12／24 小時制與通知摘要長度**：新增 `time.hour12` 與 `time.previewLength`（40–1000 字），設定頁即時預覽時間格式；桌寵歷史、懸停時鐘、toast、widget 與通知摘要皆消費同一組鍵。  **#28 Time Format & Preview Length**: Added `time.hour12` and `time.previewLength`, live time preview, and shared consumption by pet history, hover clock, toast, widget and notification summaries.
+- **#29 設定備份、還原與分區重設**：一鍵匯出完整設定（含巨集與外觀，token／secret／API key 自動脫敏）為 JSON、檔案選取匯入、schema 驗證失敗即拒絕且原設定不變、開啟設定／日誌資料夾，以及「僅重設外觀／重設全部」雙重確認對話框。  **#29 Settings Backup, Restore & Section Reset**: Full JSON export (macros + appearance, secrets redacted), file-picker import with schema rejection before any write, config/log folder shortcuts, and double-confirm appearance/all resets.
+- **#30 首次啟動四步引導精靈**：新增 `ui/pages/onboarding.js` 覆蓋層：語言與主題、懸浮桌寵與開機自啟、防火牆與掃碼配對、離線語音模型與喚醒測試；可略過，完成狀態寫入 `hints.welcomeShown`，設定頁可重新播放。  **#30 Four-Step Onboarding Wizard**: Added a first-launch overlay for language/theme, resident pet/autostart, firewall/QR pairing, and offline voice wake test; skippable, persisted in `hints.welcomeShown`, replayable from Settings.
+- **#91 托盤選單完整 i18n**：托盤所有 pystray 文字改讀 `tray.*` 詞庫，語言切換時透過 `on_tray_rebuild` 即時重建，Tools 子選單同步在地化。  **#91 Fully Localized Tray Menu**: Every pystray item reads `tray.*`, with live menu rebuild on locale change including the dynamic Tools submenu.
+- **#92 桌寵／mini_dock／palette 詞庫接線**：pet.html 選單、pet.js 全部面板（About／History／Settings／引導氣泡）、mini_dock tooltip、懸停資訊卡與 palette 文案全數走 `pet.*`／`notify.*` 命名空間，`i18n.changed` 時即時重繪。  **#92 Pet / Mini Dock / Palette i18n Wiring**: All pet menus and panels, mini-dock tooltips, hover cards and palette strings now read `pet.*` / `notify.*` and repaint live on `i18n.changed`.
+- **#99 連線進階設定介面**：設定中心「連線與安全」接入 C1 已預留的 `link.pingIntervalSec` / `link.pingTimeoutSec` / `link.maxBackoffSec` / `link.mdnsName` / `link.port` 與 `ws.*`，包含埠衝突檢測、重啟提示與 mDNS 名稱編輯。  **#99 Link Advanced Settings UI**: The Connection category now wires the reserved C1 `link.*` and `ws.*` keys with port-conflict checks, restart hints and mDNS name editing.
+
+### 修正 / Fixed
+- **備份匯出 AttributeError**：`settings_center_api.export_settings_backup()` 誤以 `self._build_backup_payload()` 呼叫 region 內的區域函式，導致 #29 匯出一律失敗；改為 `_build_backup_payload(self)` 並以測試鎖定。  **Backup Export AttributeError**: `export_settings_backup()` called a closure as if it were a bound method; switched to the local function and covered it with a regression test.
+- **指定螢幕拔除後 UI 與執行期不一致**：`notify.screenMode` 以 `all` + `monitorIndex` 儲存 explicit 模式，螢幕拔除時僅清 index，UI 仍顯示未定義的 `all`；現在同步還原為 `primary`。  **Explicit-monitor Fallback Consistency**: Unplugging the chosen monitor now resets both the stored index and `notify.screenMode` to `primary`.
+- **HTTP 監聽埠只存不用**：`httpPortRequested` 原先只寫入 sidecar，`StateServer.start()` 仍固定綁 47825；現在啟動時會讀取請求埠（預設不變），設定頁的 `activeHttpPort` 也回報實際綁定埠。  **HTTP Port Was Persisted but Ignored**: `StateServer.start()` now honors `httpPortRequested` on next launch and reports the live bound port.
+
+### 測試 / Tests
+- **Shell 2 驗收測試套件**：新增 `desktop-win/tests/test_shell2_v080.py`（152 項），涵蓋 C1 `link.*`／`time.*` 鍵與夾限、#21 多螢幕目標與拔除回退、#22/#23 toast 詳細度與四種鏡像、#24 跨午夜排程／全屏／白名單、#27 埠衝突與重啟標記、#28 12/24 小時制與摘要長度、#29 匯出脫敏／匯入拒絕回滾／分區重設、#30 引導狀態、#16 六分類搜尋與 #17–#20 桌寵純函式（Node）、以及 `settings.*`／`pet.*`／`notify.*` 的 en/zh-TW key parity。  **Shell 2 Acceptance Suite**: Added `desktop-win/tests/test_shell2_v080.py` (152 checks) covering C1 `link.*`/`time.*` keys, multi-monitor targeting/fallback, toast content and mirror modes, cross-midnight DND, port conflicts, 12/24-hour formatting, backup redaction/import rollback, onboarding state, settings search, pet pure functions via Node, and i18n parity.
+- **既有測試維持全綠**：`test_logic.py`（127）、`test_shell1_v080.py`（16）、`test_shell2_skins.py`（86）、`test_shell1_link.py`（33）、`test_shell1_security.py`（25）全數通過。  **Existing Suites Stay Green**: `test_logic.py` (127), `test_shell1_v080.py` (16), `test_shell2_skins.py` (86), `test_shell1_link.py` (33), `test_shell1_security.py` (25) all pass.
+
+
+## Shell 3 — 桌寵角色包生態、皮膚工坊與互動進化 / Pet Character Ecosystem, Skin Studio & Interactive Evolution (v0.8.0)
+
+### 新增功能 / Added
+- **#31 內建多套精選預設角色包**：於 `desktop-win/assets/skins/` 新增 4 套開箱即用向量 SVG 動畫角色包（幽靈幻影 `phantom-ghost`、像素小貓 `pixel-cat`、賽博機甲球 `cyber-orb`、極簡光球 `light-spirit`）與 `manifest.json`（單包 ≤ 60 KB、總計約 232 KB），每套具備 `idle`/`thinking`/`coding`/`building`/`listening`/`processing`/`error`/`done`/`sleeping`/`dragging`/`petting` 全狀態 CSS/SMIL 動效與游標注視瞳孔結構，`skin_engine.py` 自動載入並於工坊一鍵套用。
+  **#31 Four Built-In Animated SVG Character Packs**: Added `phantom-ghost`, `pixel-cat`, `cyber-orb`, and `light-spirit` plus `manifest.json` under `desktop-win/assets/skins/` (total ~232 KB, all CSS/SMIL animated with gaze-ready pupils and 11-state coverage), auto-discovered by `skin_engine.py` for one-click apply.
+- **#32 角色庫搜尋、分類標籤與收藏**：`skin_engine.py` 與重寫之 `ui/pages/skin-studio.js` 支援全部/內建/自訂匯入/收藏分類篩選、中英名稱與標籤搜尋、收藏星號、一鍵設為預設、角色命名與標籤編輯、內建包僅可停用不可刪除、自訂包可安全刪除。
+  **#32 Character Gallery Search, Filters, Tags & Favorites**: Added category filtering (All/Built-in/Custom/Favorites), bilingual search, tag filtering, favorites, default selection, name/tag metadata editing, disable/enable for built-in packs, and custom-only deletion.
+- **#33 上傳與匯入即時動作預覽器**：新增共用舞台元件 `ui/pages/pet-preview.js` 與 `skin_engine.inspect_image_asset()`，支援 PNG/GIF/APNG/WebP/SVG/Sprite Sheet 驗證與 OOM 安全降採樣（毀損或無效檔案顯示行內錯誤卡），右側舞台支援 10 狀態切換、50–250% 與 `Ctrl+滾輪` 縮放及缺檔佔位幽靈 fallback。
+  **#33 Live Motion Preview Stage & Asset Inspector**: Added shared `ui/pages/pet-preview.js` and `skin_engine.inspect_image_asset()` supporting PNG/GIF/APNG/WebP/SVG/Sprite Sheets with inline corrupt-file error cards, 10-state preview switching, 50–250% / `Ctrl+Wheel` zoom, and ghost placeholder fallback.
+- **#34 動作與 Agent 反應自由映射表**：支援針對每個角色自訂 `PreToolUse` / `Building` / `Error` / `Success` 對應之動畫狀態與 `sounds/` 相對音效（缺檔自動靜音），並提供「一鍵還原預設映射」。
+  **#34 Agent Reaction Mapping**: Added per-skin customizable mappings from `PreToolUse` / `Building` / `Error` / `Success` to animation state + optional `sounds/` audio (silent skip when missing) and one-click restore defaults.
+- **#35 游標注視與物理互動升級**：`pet_behavior.py` 新增 `compute_cursor_gaze`（最大 ±12°）、`compute_proximity_behavior`（關閉/迴避/招手）、`detect_shake_gesture` 與 `InteractionHookEngine`，點擊/摸頭/搖晃觸發對應台詞與愛心粒子（上限 20 顆、離開舞台即清）。
+  **#35 Cursor Gaze & Physical Interactions**: Added bounded ±12° cursor eye tracking, proximity avoid/wave reactions, shake gesture detection, and interaction events triggering persona quotes and heart particles (capped at 20, cleared on pointer leave).
+- **#36 多隻桌寵同屏（Slot 1–3）**：擴充 `pet_windows.py` 支援 1–3 隻槽位（Slot 1 主寵負責 AI 狀態與語音；Slot 2/3 為獨立座標、角色、縮放與低功耗漫步的陪伴寵），搭配 `pet_win32_ext.py` 處理多視窗透明度與 DPI 尺寸調整。
+  **#36 Multi-Pet Desktop Slots (1–3)**: Extended `pet_windows.py` for 1–3 pet slots (Slot 1 primary AI & voice; Slots 2–3 independent companion roaming with separate skin/scale/position) and per-slot DPI/transparency helpers in `pet_win32_ext.py`.
+- **#37 健康提醒與番茄鐘整合**：`pet_behavior.HealthReminderScheduler` 與 `CompanionMonitor` 整合可調間隔喝水提醒、伸展護眼提醒與 25/5 番茄鐘（消費 `focusMin`/`breakMin`），以 `bypassDnd=False` 發送溫和氣泡並提供「稍後提醒 5 分鐘」與忽略按鈕。
+  **#37 Health Reminders & Pomodoro Integration**: Integrated configurable hydration and stretch/eye-rest reminders alongside `focusMin`/`breakMin` Pomodoro scheduling with non-intrusive `bypassDnd=False` prompts and 5-minute snooze.
+- **#38 螢幕邊緣探頭隱藏模式**：新增 `EdgeProbeController` 與 `pet_win32_ext.smooth_move_window`，支援貼近左右邊緣半身縮進探頭，滑鼠靠近或新通知到達時自動滑出、冷卻後自動縮回（透過 fragment 合約同步，未修改 `ui/pet.*`）。
+  **#38 Screen-Edge Probe Hide Mode**: Added `EdgeProbeController` and smooth easing move helpers for left/right edge half-body tucking with cursor/notification auto-reveal and cooldown re-hide via fragment hooks.
+- **#39 專屬角色性格台詞庫**：`skin.json` 支援 `persona.quotes`（早安/寫碼鼓勵/錯誤安慰/閒置自言自語/摸頭/搖晃六類，每套內建包各具 4 句繁中與 4 句英文台詞），工坊可即時新增、刪除與試抽台詞。
+  **#39 Character Persona Quotes**: Added bilingual `persona.quotes` support in `skin.json` (4+ quotes per category in zh-TW and en for all 4 built-in packs) with live add/remove/preview in Skin Studio.
+- **#40 音樂節奏律動模式（可選）**：新增 `pet_win32_ext.WasapiLoopbackSampler` 與 `AudioRhythmController`（預設關閉，僅每 500ms 輕量讀取 RMS，不錄音不存檔、失敗靜默降級），開啟後隨音樂節拍輕微搖擺與顯示耳機徽章。
+  **#40 Opt-In Music Beat Rhythm Mode**: Added read-only 500ms `WasapiLoopbackSampler` and `AudioRhythmController` (off by default, zero recording/disk writes, silent fallback on error) driving beat sway and headphone indicator.
+- **#41 指令列開啟任意程式與網頁搜尋**：`pet_win32_ext.py` 掃描開始選單 `.lnk` 與 Windows `App Paths` 登錄檔並模糊比對，`commands.py` 新增「開啟 [名稱]」（找不到時提供建議清單）與「搜尋 [關鍵字]」（Google / DuckDuckGo 可設），完整保留既有全部中英指令正則。
+  **#41 Command Bar App Launcher & Web Search**: Added Start Menu `.lnk` + App Paths discovery and fuzzy matching (`open <app>` with did-you-mean suggestions) and configurable Google/DuckDuckGo `search <query>` intents while preserving all existing bilingual patterns.
+- **#42 角色獨立語音音色與語速**：`tts_engine.py` 新增 `voice.ttsProfile`（`voiceName`/`rate`/`pitch`）與系統語音列舉，切換角色時由 `SkinEngine` 同步套用至 `TtsEngine`，無指定時自動還原全域預設。
+  **#42 Character-Specific TTS Voice Profile**: Added `voice.ttsProfile` normalization and `TtsEngine.apply_profile()` auto-synced on skin switch with automatic fallback to global defaults.
+- **#43 互動特效開關**：新增 `effects.*`（點擊愛心粒子開關、狀態外發光強度、底部投影）持久化與預覽連動，粒子動畫鎖定 30fps 上限與 20 顆上限。
+  **#43 Interaction Effects Toggles**: Added `effects.*` settings (`particles`, `glowIntensity`, `dropShadow`) with 30fps / 20-particle low-power cap.
+- **#44 皮膚包範本一鍵匯出**：`skin_engine.export_skin_template()` 一鍵產出含逐欄註解之 `skin.json`、範例 SVG 與 4 格精靈圖 `sample_sprite.png` 的空白皮膚包範本資料夾，並可直接重新匯入。
+  **#44 One-Click Blank Skin Template Export**: Added `skin_engine.export_skin_template()` generating an annotated `skin.json`, sample SVGs, valid 4-frame `sample_sprite.png`, and bilingual README ready for immediate re-import.
+- **#105 時制格式對齊**：`commands.py` 的 `what time` / `幾點` 與日期查詢正式消費 C1 `time.hour12` 設定（24 小時制與 12 小時 AM/PM 制一致輸出）。
+  **#105 12/24-Hour Command Time Formatting**: `commands.py` time/date responses now honor C1 `time.hour12`.
+
+### 測試 / Tests
+- **Shell 3 測試套件**：新增 `desktop-win/tests/test_shell3_v080.py`，涵蓋 4 套內建 SVG 角色包驗證、圖庫篩選、圖片損毀攔截、反應映射與無聲降級、游標 ±12° 注視與粒子上限/離場清除、多寵 Slot 1–3、健康提醒 5 分鐘延後、邊緣探頭、台詞庫、WASAPI stub、Start Menu / App Paths 模糊啟動與全量雙語指令回歸、TTS 音色切換、範本匯出重匯、JS Bridge 與 Node DOM 預覽測試，以及 `studio.*` 雙語鍵對齊。
+  **Shell 3 Test Suite**: Added `desktop-win/tests/test_shell3_v080.py` covering all `#31–#44` + `#105` unit, bridge, Node DOM, legacy regex regression, and `studio.*` i18n parity checks.
+
+
+# Shell 4 Changelog Fragment (v0.8.0)
+
+## 新增功能 / Added
+
+- **#45 內建 AI 助手對話分頁（BYOK 零預設上雲） / Built-in AI Assistant Page (Opt-in BYOK)**:
+  - 新增 `phantomshade/ai_chat.py`、`api_fragments/assistant_api.py` 與 `ui/pages/assistant.js`；支援 OpenAI-compatible、DeepSeek、Mistral 與本機 Ollama 預設範本，未設定時顯示引導設定卡（防空白）。
+  - API 金鑰僅於本機 `%LOCALAPPDATA%\PhantomShade\ai_byok.json` 以 Windows DPAPI（`CryptProtectData`／`CryptUnprotectData`）加密儲存，永不入庫或寫入診斷匯出；支援 SSE 串流回覆、防 XSS Markdown 程式碼高亮渲染與一鍵複製。
+- **#46 懸浮快速對話小窗 / Floating Quick AI Chat Window**:
+  - 新增 `ui/floating_chat.html`，支援 `SMALL`（320×420）／`MEDIUM`（420×560）／`LARGE`（560×720）三種尺寸記憶切換，與 `#45` 共用會話狀態，並提供 `handle_pet_double_click` 與 C5 `floating_chat` 輔助視窗對接。
+- **#47 跨端雙向筆記與待辦同步 / Cross-Device Bidirectional Notes & Todos**:
+  - 新增 `phantomshade/notes_sync.py`、`api_fragments/notes_api.py` 與 `ui/pages/notes.js`；資料存於 `%LOCALAPPDATA%\PhantomShade\notes.db`（SQLite WAL），註冊 C6 `notes.sync`／`todo.sync` 與增強版 `note.push` WS 處理器，支援 LWW 合併、離線佇列重連補發、拖曳排序與勾選完成。
+- **#48 跨端剪貼簿歷史與圖片互傳 / Clipboard History & Image Transfer**:
+  - 新增 `phantomshade/clipboard_history.py`（預設 30 筆、可調 `clipboard.historyMax`、OTP 驗證碼防護），圖片壓縮與縮圖於記憶體＋臨時資料夾暫存並在程式結束時自動清除，註冊 C6 `clipboard.history` 雙向處理器。
+- **#49 視覺化 7 日統計儀表板 / Visual 7-Day Statistics Dashboard**:
+  - 新增 `phantomshade/stats_store.py`、`api_fragments/stats_api.py` 與 `ui/pages/stats.js`（純手繪 SVG 圖表，零外部套件），唯讀彙整 `history.db`、`audit_log.jsonl`、`voice_history.jsonl`、Agent 狀態耗時與番茄鐘專注時長，無資料時顯示空狀態插圖。
+- **#50 擴充式 AI Agent 鉤子管理中心 / Extensible AI Agent Hooks Hub**:
+  - 升級 `phantomshade/hooks_wizard.py` 為可擴充 `AgentSpec` 註冊表（內建 OpenCode、Claude Code、Cursor、Windsurf、Pi、Antigravity），支援統一 Diff 預覽、`.bak` 自動備份安裝／移除、以及 `document.hidden` 自動暫停的 5 秒 `127.0.0.1:47825/health` 即時心跳燈。
+- **#51 遠端控制手機工具箱 / Remote Phone Toolbox**:
+  - 於 `api_fragments/tools_api.py` 與 `ui/pages/tools.js` 實作一鍵響鈴找手機、推送 HTTP(S) 連結、發送推播提醒、電量／RTT 狀態刷新與遠端切換手機懸浮精靈顯示／隱藏（優雅處理離線或未支援回應）。
+- **#52 語音與巨集熱重載穩定化 / Non-blocking Voice & Macro Hot-Reload**:
+  - 升級 `voice_wake.py`（無麥克風時靜默降級回傳 `REASON_NO_MIC` 不拋例外、`VoiceController.restart_async()` 背景合併重載）、`keywords_editor.py`、`macro_engine.py`（C6 `macro.list` v2 payload）、`voice_config.py`、新增 `api_fragments/voice_macro_api.py` 與重寫 `ui/pages/voice-macros.js`（修正巨集 action schema 與即時套用提示）。
+- **#53 全域快速搜尋面板升級 / Multi-Module Command Palette Providers**:
+  - 新增 `ui/palette_providers.js` 掛載 `PhantomPalette.registerProvider`，納入 C1 設定項、皮膚包、筆記與待辦、最近通知及 Shell 4 頁面／快捷動作並分組顯示。
+- **#54 / #100 通知與審計中心進階過濾 / Notification & Audit Center Filtering & Export**:
+  - 新增 `phantomshade/notif_center.py` 唯讀查詢 `history.db`，支援起訖日期區間、來源、等級三維組合篩選、單筆複製／刪除、批次刪除與 N 天清理，並另提供 `utf-8-sig` Excel 友善 CSV 與 JSON 雙格式匯出。
+- **#55 高風險審批歷史與黑白名單規則 / Approval History & Blacklist/Whitelist Rules**:
+  - 於 `notif_center.py` 實作 `ApprovalRuleEngine`（`approval_rules.json` 黑／白名單＋重啟即清的本會話白名單＋`approval_history.jsonl`＋`AuditLog` 紀錄），並於 `hooks/phantom_hook.py` 與 `tools_api.py` 串接自動放行／攔截與規則命中原因提示。
+- **#56 Windows 開機自啟「靜默駐守」模式 / Windows Silent Resident Autostart**:
+  - 於 `tools_api.py` 實作 `build_autostart_command` 與 `apply_autostart_mode`，支援關閉／一般啟動／`--resident` 靜默駐守系統匣模式設定與 HKCU Run 參數寫入。
+- **#57 更新中心對話框整合 / Update Center Dialog Integration**:
+  - 於 `tools_api.py` 與 `ui/pages/tools.js` 提供 `PhantomUpdateDialog` 與更新卡片，整合 Stable/Beta 通道切換、進度條、防 XSS Markdown 更新日誌與 `self_update.apply_update` 安全重啟更新。
+- **雙語詞庫與驗證套件 / Locale Bundles & Verification Suite**:
+  - 新增 `ui/locales/{chat,notes,stats,tools,voice,macro}.{en,zh-TW}.json`（100% key 對齊）與 `desktop-win/tests/test_shell4_v080.py`。
+
+
+# Shell 5 — Android 端架構、視覺美學與深度自訂 (v0.8.0) / Android Architecture, Aesthetics & Deep Customization
+
+## 繁體中文（台灣）
+
+### 新增（Added）
+- **#58 液態毛玻璃膠囊導覽列（`LiquidGlassTabBar`）**：升級底部導覽列為懸浮膠囊毛玻璃設計，結合 Canvas 貝茲曲線水滴指示器、`Animatable` 水平拖曳 `snapTo` 直接跟隨與 `CONTEXT_CLICK` 觸覺回饋，支援四個分頁（精靈／筆記／連線／設定）。
+- **#59 幻訊 8 大分類可搜尋設定中心（`SettingsHomeScreen` / `SettingsCategoryRegistry`）**：重構設定頁為「頂部搜尋欄＋分組卡片入口」（快速設定、桌寵外觀、語音與模型、跨端連線、保活與權限、通知與勿擾、資料與備份、關於與更新），進階群組預設折疊並持久化記憶，搜尋點入自動展開並以主色外框高亮目標設定。
+- **#60 首頁 2×2 Bento 資訊儀表板（`BentoSummaryGrid`）**：主頁頂部展示懸浮精靈狀態、電腦連線與延遲、今日語音指令數與未完成待辦／筆記數，點擊格塊直達對應工作流程。
+- **#61 全域搜尋浮層（`GlobalSearchOverlay` / `GlobalSearchEngine`）**：TopAppBar 新增全域搜尋按鈕，支援跨設定項（含預設折疊項）、同步筆記待辦、指令紀錄、已配對電腦與巨集一次搜尋並提供最近搜尋與範圍篩選。
+- **#62 自訂 App 背景圖、6 組強調色與 WCAG AAA 高對比（`BackgroundImageHelper` / `WallpaperPaletteExtractor` / `AccentPalette`）**：支援自訂 App 背景圖（EXIF 安全轉正、`inSampleSize` 降採樣、OOM fallback、原子寫入、Android 12+ 模糊度與自適應對比遮罩）、6 組與桌面端同步之強調色切換及 WCAG AAA 7:1+ 高對比模式。
+- **#63 內建向量角色與頭像裁切工具（`AssistantAvatarHelper` / `PetCharacterPreset`）**：移除懸浮精靈預設 `"👽"` 表情符號，改為 4 套內建向量角色（幽靈／賽博貓／機甲／脈衝史萊姆），自訂頭像支援正方形／圓形預覽手勢縮放裁切並一鍵還原向量預設。
+- **#64 統一彈簧物理動效、流體開關與左滑操作列（`PhantomMotion` / `FluidSwitch` / `SwipeToRevealRow`）**：統一畫面轉場 `PageEnter` / `PagePopExit`、`phantom_*.xml` 視窗動畫資源、流體物理開關與待辦／筆記左滑動作列。
+- **#65 5 步驟互動式首次啟動導覽（`OnboardingScreen`）**：升級為歡迎介紹 → 語言與視覺主題 → 一站式權限授權與廠牌（MIUI/One UI/ColorOS/Funtouch/EMUI）受限設定引導 → 嵌入式 `QrScanActivity` 掃碼配對 → 離線語音模型下載導引。
+- **#66 跨端雙向同步筆記與待辦分頁（`NotesTodoScreen` / `NotesTodoSyncManager`）**：Room 升級至 Schema v2（新增 `notes` / `todos` 資料表與 `MIGRATION_1_2`），接入 Protocol v2 `notes.sync` / `todo.sync` 雙向即時同步、斷線離線佇列與重連自動補發（LWW `updatedAt` 衝突解決），並於懸浮精靈扇形選單加入「速記」動作。
+- **#67 Shizuku 選用進階保活（`ShizukuManager` / `ShizukuKeepAlive` / `ShizukuWatchdogService`）**：於「權限中心」與「設定 → 保活與權限」提供 Shizuku 權限偵測、指令白名單防護、`applyKeepAliveEnhancements` 殼級保活加速與 daemon 看門狗；未安裝 Shizuku 時完全隱藏入口且不影響一般保活。
+- **#68 資料庫降級保護與備份維護（`DbDowngradeHelper` / `DbMaintenance`）**：導入非破壞性降級保護（降版僅清快取表並完整保留筆記／待辦主表）、歷史紀錄保留天數設定（30–180 天）、SQLite `.db` 空間統計及 SAF 匯出／還原驗證。
+- **#69 Android Keystore 加密 BYOK 與手機端輕量 AI 對話（`EncryptedByokStore` / `ByokAiClient` / `AiChatSheet`）**：以 `AES256_GCM` MasterKey 加密保存使用者自備 OpenAI 相容端點與金鑰（零預設值＋Keystore 損毀自癒），未連電腦時可透過懸浮精靈或主頁直接對話並將回覆存為筆記。
+- **#70 桌面小工具擴充與 Android 12+ 預覽補齊（`MacroLauncherWidgetProvider` / `TodoRingWidgetProvider` / `WidgetRingRenderer`）**：新增可長按設定 4 槽位巨集的「快速巨集發射台」與 Canvas 繪製完成環的「今日待辦／連線環形小工具」，並補齊全 5 款小工具之選擇器預覽圖與 `previewLayout`。
+- **#71 前景服務通知列快速操作（`FloatingPetService` / `PetNotificationActionReceiver`）**：常駐通知直接提供「顯示／隱藏精靈」「觸發語音」「中斷連線」三顆 `FLAG_IMMUTABLE` 快速操作按鈕。
+- **#72 遠端桌面審批互動通知（`ApprovalManager` / `ApprovalActionReceiver` / `ApprovalPromptActivity`）**：接收 `approval.push` 後發出高優先級互動通知（「允許／拒絕」直接回傳 `approval.response`），僅於鎖屏時啟用全螢幕提醒並於逾時自動回傳 `ask` 收合。
+- **#73 更新中心體驗升級（`UpdateCenterSection` / `UpdateInstaller`）**：支援 Stable／Beta 頻道切換、下載百分比進度、完整雙語 Markdown 更新日誌渲染與 `sha256Url` 持久化快取異步雜湊驗證（失敗自動刪檔警示）。
+- **#74 懸浮精靈鎖定位置、長按暫時隱藏與全螢幕自動隱藏（`PetInteractionLogic` / `ScreenStateReceiver`）**：支援點擊鎖定座標防誤拖（鎖定狀態長按 2 秒震動解鎖）、未鎖定長按 600ms 暫時隱藏、橫屏全螢幕影片／遊戲自動隱藏與桌面端 `pet.state` 遠端顯隱同步。
+- **#104 `AppStateViewModel` 生命週期化（`AppStateViewModel` / `LifecyclePollingController`）**：將狀態管理與輪詢遷移至 Android `ViewModel` 與 `StateFlow`，旋轉不重建 `LinkClient`，並於 `ON_STOP` 取消輪詢、`ON_START` 自動重掛。
+- **#65 測試強化**：新增 `Shell5V080UnitTests` 與 5 項 UI Smoke Tests（`BentoHomeSmokeTest`、`SearchOverlaySmokeTest`、`NotesTodoSmokeTest`、`ThemeAndLocaleSmokeTest`、`HighContrastSmokeTest`）。
+
+---
+
+## English
+
+### Added & Upgraded
+- **#58 Floating Liquid-Glass Navigation Bar (`LiquidGlassTabBar`)**: Upgraded bottom navigation to a translucent capsule pill with Canvas Bézier droplet stretch, `Animatable` direct `snapTo` drag tracking, `CONTEXT_CLICK` haptics, and 4 tabs (Pet / Notes / Link / Settings).
+- **#59 8-Category Searchable Settings Hub (`SettingsHomeScreen` / `SettingsCategoryRegistry`)**: Replaced single-scroll settings with top search bar + 4 core / 4 collapsible advanced category cards (persisted collapsed state, auto-expand & highlight border on search deep-link).
+- **#60 Home 2×2 Bento Dashboard (`BentoSummaryGrid`)**: Interactive top dashboard showing Floating Pet state, PC link + RTT latency, today's voice count, and open tasks/notes count with direct tap navigation.
+- **#61 Global Search Overlay (`GlobalSearchOverlay` / `GlobalSearchEngine`)**: TopAppBar global search entry indexing settings (including folded items), notes, todos, voice/link commands, paired PCs, and macros with recent history and scope filters.
+- **#62 Custom App Background, 6 Accent Presets & WCAG AAA Contrast (`BackgroundImageHelper` / `WallpaperPaletteExtractor` / `AccentPalette`)**: EXIF-safe downsampled background picker with atomic write, API 31+ blur & contrast-verified scrim sliders, 6 desktop-aligned accent presets, and 7:1+ high-contrast mode.
+- **#63 Built-in Vector Characters & Avatar Cropper (`AssistantAvatarHelper` / `PetCharacterPreset`)**: Replaced `"👽"` fallback with 4 vector characters (Ghost / Neko / Bot / Slime) and added gesture square/circle avatar cropping with one-tap vector reset.
+- **#64 Unified Motion, FluidSwitch & Swipe-to-Reveal (`PhantomMotion` / `FluidSwitch` / `SwipeToRevealRow`)**: Spring physics transitions (`PageEnter`/`PagePopExit`, `phantom_*.xml`), spring switch, and swipe-to-reveal action rows for Notes/Todos.
+- **#65 5-Step Interactive Onboarding (`OnboardingScreen`)**: Guided flow covering Welcome, Language & Theme/Accent, One-Stop Permissions + Android 13+ Restricted Settings / OEM tips, embedded QR scanner pairing, and Offline Voice Models setup.
+- **#66 Bidirectional Synced Notes & Todos (`NotesTodoScreen` / `NotesTodoSyncManager`)**: Room Schema v2 (`notes`, `todos`, `MIGRATION_1_2`) wired to Protocol v2 `notes.sync` / `todo.sync` with offline queuing, reconnect flush, LWW conflict resolution, and radial quick-note capture.
+- **#67 Optional Shizuku Keep-Alive (`ShizukuManager` / `ShizukuKeepAlive` / `ShizukuWatchdogService`)**: Strictly hidden when Shizuku is absent; exposes binder/permission checks, allowlisted self-package shell optimizations, diagnostics, and daemon watchdog when installed.
+- **#68 Non-Destructive DB Downgrade & Backup (`DbDowngradeHelper` / `DbMaintenance`)**: Pre-open SQLite downgrade protection preserving user tables (`notes`, `todos`, `pushed_items`), configurable retention pruning, DB size display, and SAF `.db` export/restore.
+- **#69 Encrypted BYOK Key Store & Phone AI Chat (`EncryptedByokStore` / `ByokAiClient` / `AiChatSheet`)**: Hardware-backed Keystore AES256_GCM credential store with zero defaults, corruption recovery, OpenAI-compatible streaming chat sheet, and save-reply-to-notes.
+- **#70 Home-Screen Widgets Expansion (`MacroLauncherWidgetProvider` / `TodoRingWidgetProvider` / `WidgetRingRenderer`)**: Added 4-slot reconfigurable Macro Launcher widget and Canvas Tasks/Link Progress Ring widget plus picker previews and Android 12+ rounded layouts for all 5 widgets.
+- **#71 Persistent Notification Quick Controls (`FloatingPetService` / `PetNotificationActionReceiver`)**: Added Show/Hide Pet, Trigger Voice, and Disconnect PC notification actions (`FLAG_IMMUTABLE`).
+- **#72 Remote Agent Approval Notifications (`ApprovalManager` / `ApprovalActionReceiver` / `ApprovalPromptActivity`)**: High-priority `approval.push` notifications with direct Allow/Deny actions, lock-screen-only full-screen prompt, and automatic timeout `"ask"` fallback.
+- **#73 Update Center Upgrade (`UpdateCenterSection` / `UpdateInstaller`)**: Stable/Beta switcher, download % progress bar, scrollable Markdown release notes, and persistent `sha256Url` cache with off-main-thread verification and auto-delete on mismatch.
+- **#74 Pet Position Lock, Long-Press Hide & Fullscreen Auto-Hide (`PetInteractionLogic` / `ScreenStateReceiver`)**: Coordinate drag lock (2s long-press unlock), 600ms hold temporary hide, landscape fullscreen auto-hide, and desktop `pet.state` remote visibility sync.
+- **#104 ViewModel Lifecycle Migration (`AppStateViewModel` / `LifecyclePollingController`)**: Process-stable `AndroidViewModel` owning `AppStateHolder` and Room `StateFlow`s while bounding background polling strictly to `ON_START`–`ON_STOP`.
+- **#65 Test Coverage**: Added `Shell5V080UnitTests` plus 5 Android UI Smoke Tests (`BentoHomeSmokeTest`, `SearchOverlaySmokeTest`, `NotesTodoSmokeTest`, `ThemeAndLocaleSmokeTest`, `HighContrastSmokeTest`).
+
+
+## Shell 6 — 底層測試矩陣、協議 v2、雙語安裝包、CI 快取與工程化收尾（v0.8.0）
+## Shell 6 — Core Test Matrices, Protocol v2, Bilingual Installer, CI Caching & Engineering Hardening (v0.8.0)
+
+> 本片段涵蓋 `#75–#88` 與 `#101–#103`；未修改版號、未修改 `CHANGELOG.md`，且未改動任何禁改殼檔案（`desktop-win/phantomshade/**`、`desktop-win/main.py`、`desktop-win/build.spec`、`desktop-win/ui/**`、`android-app/**`、`shared-protocol/types/**`、`shared-protocol/schema/message-v1.json`）。
+> This fragment covers `#75–#88` and `#101–#103`; repository version numbers and `CHANGELOG.md` remain untouched, and no forbidden shell-owned files (`desktop-win/phantomshade/**`, `desktop-win/main.py`, `desktop-win/build.spec`, `desktop-win/ui/**`, `android-app/**`, `shared-protocol/types/**`, `shared-protocol/schema/message-v1.json`) were modified.
+
+### 測試與契約守護 / Tests & Contract Guards (`#75`, `#76`, `#77`, `#78`, `#79`, `#82`, `#85`, `#86`)
+- **設定遷移與讀鍵收斂 (`#75`)**：於 `desktop-win/tests/test_shell6_v080.py` 建立 v0.5.0 / v0.6.0 / v0.7.0 三代設定檔樣本遷移矩陣測試與 `ui/**/*.js` 前端讀取設定鍵收斂測試，並記錄 `config_schema.py` 在 `load_config()` 路徑中的 `raw_stored` 交接觀察。
+  *(Config migration matrix across v0.5.0/v0.6.0/v0.7.0 samples and static `ui/**/*.js` config-key convergence guard in `desktop-win/tests/test_shell6_v080.py`, with handoff notes for `config_schema.py`.)*
+- **`safeBridgeCall` 契約測試 (`#76`)**：於 `desktop-win/tests/test_shell6_v080.py` 透過 Node.js 實測模擬 `window.pywebview` 延遲、斷流與超時三情境（重試、錯誤 Toast、`log_front_error` 呼叫）並驗證 `PhantomShade.log` 前端錯誤紀錄格式。
+  *(Node.js contract verification in `desktop-win/tests/test_shell6_v080.py` covering `window.pywebview` delay, disconnect, and timeout retries, toast errors, `log_front_error`, and `PhantomShade.log` formatting.)*
+- **PyInstaller 資源靜態檢查 (`#77`)**：靜態解析 `desktop-win/build.spec` `_MEIPASS` 打包清單與規則，驗證所有 `ui/` 頁面／共用腳本／語系與 `assets/` 圖示／hook 資源存在。
+  *(Static `desktop-win/build.spec` verification for `ui/` assets, locales, icons, hooks, and skin-pack rules.)*
+- **WebView2 背景節流與 idle 量測 (`#78`)**：新增 `docs/WEBVIEW_THROTTLE_SPEC.md` 與 `scripts/measure_idle_cpu.py`（支援 `--mock-samples` 跨平台取樣檢查 `< 1%` CPU 與 `< 250 MB` RAM），並建立 `ui/**/*.js` `setInterval` visibility 守護測試。
+  *(Added `docs/WEBVIEW_THROTTLE_SPEC.md`, `scripts/measure_idle_cpu.py`, and static `setInterval` visibility-guard test for `< 1%` CPU / `< 250 MB` RAM targets.)*
+- **託盤狀態與多語系 (`#79`, `#82`)**：新增 `desktop-win/tests/test_i18n_parity.py` 與 `scripts/check_i18n_parity.py`（8 個語系命名空間、`{placeholder}`、系統匣 `tray.*` 鍵值與未用孤立鍵檢查），補充四狀態（`normal` / `listening` / `dnd` / `disconnected`）圖示像素與 SPA 8 分頁 / `Ctrl+1..8` 路由靜態檢查，並擴充 `desktop-win/tests/test_logic.py`。
+  *(Added `desktop-win/tests/test_i18n_parity.py`, `scripts/check_i18n_parity.py`, tray 4-state icon & SPA 8-tab/`Ctrl+1..8` route tests, and extended `desktop-win/tests/test_logic.py` without removing existing assertions.)*
+- **診斷報告規格與遮罩規則 (`#86`)**：新增 `docs/DIAGNOSTICS_SPEC.md` 與 `desktop-win/tests/redact_rules.py`（Token、IP、API Key 遮罩規則與精簡診斷摘要格式），供桌面 `api.py` 與 Android 端實作對齊。
+  *(Added `docs/DIAGNOSTICS_SPEC.md` and `desktop-win/tests/redact_rules.py` for standardized compact diagnostics and token/IP/API-key redaction rules.)*
+
+### 協議 v2 與文件 / Protocol v2 & Documentation (`#83`, `#85`, `#87`, `#88`, `#102`, `#103`)
+- **跨端協議 v2 Schema 與補遺 (`#85`, `#102`)**：新增 `shared-protocol/schema/message-v2.json`（涵蓋既有 20 個 v1 訊息型別與 6 個 v2 訊息型別：`notes.sync`、`todo.sync`、`macro.list`、`skin.thumb.sync`、`approval.push`、`clipboard.history`，保留未知 `type` 向前相容）與 `desktop-win/tests/test_protocol_v2_compat.py`；更新 `shared-protocol/PROTOCOL.md` 補齊 `§2.9`（`link.rtt`、`command.ack`、`error`、`macros.sync`）與 `§2.10`（v2 欄位表與時序圖）。
+  *(Added `shared-protocol/schema/message-v2.json` and `desktop-win/tests/test_protocol_v2_compat.py` with backward/forward compatibility coverage; updated `shared-protocol/PROTOCOL.md` with §2.9 and §2.10.)*
+- **Android E2E 規格與 Smoke 骨架 (`#83`)**：新增 `docs/E2E_TEST_PLAN.md`（`BentoHome`、`SearchOverlay`、`NotesTodo`、`ThemeAndLocale`、`HighContrast` 五份 smoke 規格）與 `scripts/smoke_android.sh`（支援 `--dry-run`，預設不於 CI 自動執行）。
+  *(Added `docs/E2E_TEST_PLAN.md` for 5 v0.8.0 Android smoke suites and `scripts/smoke_android.sh` ADB smoke skeleton with `--dry-run`.)*
+- **雙語文件與協作治理同步 (`#87`, `#88`, `#103`)**：同步更新 `README.md`、`README.zh-TW.md`、`ARCHITECTURE.md`、`docs/SKIN_PACK_GUIDE.md`（補充 `persona.quotes`、`voice.ttsProfile`、`reactions`）、新增 `docs/RELEASE_CHECKLIST_v0.8.0.md`（Windows + Poco F7 實機冒煙清單），並更新 `AGENTS.md`、`AGENT_REVIEW_BRIEF.md` 與 `CONTRIBUTING.md` 為六殼協作架構。
+  *(Synchronized bilingual `README.md` and `README.zh-TW.md`, updated `ARCHITECTURE.md` and `docs/SKIN_PACK_GUIDE.md`, added `docs/RELEASE_CHECKLIST_v0.8.0.md`, and updated `AGENTS.md`, `AGENT_REVIEW_BRIEF.md`, and `CONTRIBUTING.md`.)*
+
+### 安裝包、版號檢查與 CI/CD / Installer, Version Check & CI/CD (`#80`, `#81`, `#84`, `#101`)
+- **版號檢查腳本擴充 (`#80`, `#101`)**：更新 `scripts/check_versions.py`，從 5 處擴展為 8 處版本一致性檢查（涵蓋 `PhantomShade.iss`、`__init__.py` 與前端 `get_about` / `get_shell_state` 版本來源），維持 `--tag` 相容性。
+  *(Extended `scripts/check_versions.py` from 5 to 8 consistency checks including `PhantomShade.iss`, `__init__.py`, and frontend `get_about`/`get_shell_state` while keeping `--tag` compatibility.)*
+- **Windows Inno Setup 雙語安裝包 (`#81`)**：新增 `desktop-win/packaging/Languages/ChineseTraditional.isl`（UTF-8 BOM）並更新 `desktop-win/packaging/PhantomShade.iss`，加入中英文 `[Languages]` 切換、同步 `MyAppVersion` 為 `0.7.0`、`PrepareToInstall` 視窗優雅關閉機制、可選桌面捷徑／開機自啟任務，以及解除安裝保留 `%LOCALAPPDATA%\PhantomShade` 資料預設選項。
+  *(Added `desktop-win/packaging/Languages/ChineseTraditional.isl` and updated `desktop-win/packaging/PhantomShade.iss` with EN/zh-TW `[Languages]`, `MyAppVersion` sync to `0.7.0`, graceful `PrepareToInstall` shutdown, optional tasks, and uninstall user-data preservation prompt.)*
+- **CI 快取與品質門檻 (`#84`)**：新增 `scripts/py_compile_all.py`，並更新 `.github/workflows/build.yml`、`.github/workflows/release.yml` 與 `.github/workflows/security.yml`（全數維持 YAML block scalar `run: |`、新增 `quality-gates` job、pip 與 Gradle 快取、`RELEASE_DEFAULT_PRERELEASE` 變數支援）。
+  *(Added `scripts/py_compile_all.py` and updated `.github/workflows/{build,release,security}.yml` with block scalar `run: |`, `quality-gates` job, pip/Gradle caching, and `RELEASE_DEFAULT_PRERELEASE` support.)*
+
+
 ## v0.7.0 (2026-12-08)
 
 Five-shell parallel feature round (planned by Vibe, implemented by Antigravity): cross-device security (TLS/WSS + pairing + QR), a full pet customization engine, an offline voice closed loop (KWS + VAD + ASR + TTS) with Macro Studio, desktop experience & packaging with modular CI/CD governance, and Android engineering maturity (permissions hub, keep-alive, Room, widgets, E2E smoke tests). All 94 tracked items plus 22 newly-audited defects (#73–#94) landed; file-ownership discipline kept the five PRs conflict-free except three architect-resolved integrations (LinkClient three-way merge, SettingsScreen [S3] wiring, ext loader `__init__`).

@@ -5,7 +5,7 @@
 ; optional desktop/autostart shortcuts, and user-data retention prompt on uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.7.0"
+  #define MyAppVersion "0.8.0"
 #endif
 
 #ifndef DistDir

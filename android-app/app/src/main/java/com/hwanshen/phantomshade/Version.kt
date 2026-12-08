@@ -3,7 +3,7 @@
 package com.hwanshen.phantomshade
 
 object Version {
-    const val APP_VERSION = "0.7.0"
+    const val APP_VERSION = "0.8.0"
     const val REPO_OWNER = "eric11yothelast-Hwanshen"
     const val REPO_NAME = "PhantomShade"
     const val REPO_URL = "https://github.com/$REPO_OWNER/$REPO_NAME"
