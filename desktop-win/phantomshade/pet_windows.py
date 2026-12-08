@@ -329,10 +329,17 @@ class PetWindowManager:
                     )
                 except Exception:
                     pass
-            if ("x" in patch or "y" in patch) and IS_WINDOWS:
-                hwnd = hwnd_of(win)
-                if hwnd:
-                    move_window_to(hwnd, scfg["x"], scfg["y"])
+            if "x" in patch or "y" in patch:
+                if IS_WINDOWS:
+                    hwnd = hwnd_of(win)
+                    if hwnd:
+                        move_window_to(hwnd, scfg["x"], scfg["y"])
+                if hasattr(win, "x") and hasattr(win, "y"):
+                    try:
+                        win.x = scfg["x"]
+                        win.y = scfg["y"]
+                    except Exception:
+                        pass
 
         if any(self.slot_configs[idx]["enabled"] for idx in range(2, MAX_SLOTS + 1)):
             self._ensure_companion_roam_thread()

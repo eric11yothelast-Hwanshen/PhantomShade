@@ -5,6 +5,7 @@ deterministically without Windows APIs, timers, or a running GUI.
 """
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import random
