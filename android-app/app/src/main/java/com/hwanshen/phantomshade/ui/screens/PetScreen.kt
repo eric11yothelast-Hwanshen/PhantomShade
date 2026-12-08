@@ -1,5 +1,6 @@
 package com.hwanshen.phantomshade.ui.screens
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +10,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,10 +19,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,9 +32,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,36 +60,62 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.overlay.PetCharacterPreset
 import com.hwanshen.phantomshade.overlay.PetOverlayPrefs
 import com.hwanshen.phantomshade.overlay.PetSyncBus
 import com.hwanshen.phantomshade.ui.AppStateHolder
+import com.hwanshen.phantomshade.ui.BentoSummaryData
 import com.hwanshen.phantomshade.ui.components.GlassCard
 import com.hwanshen.phantomshade.ui.components.GlassTier
 import com.hwanshen.phantomshade.ui.components.SectionHeader
 import com.hwanshen.phantomshade.ui.components.SegmentedSelector
+import com.hwanshen.phantomshade.ui.components.SettingsSwitchRow
+import com.hwanshen.phantomshade.ui.components.ShadeIcons
 import com.hwanshen.phantomshade.ui.components.StatusPill
 import com.hwanshen.phantomshade.ui.components.StatusTone
+import com.hwanshen.phantomshade.ui.home.BentoSummaryGrid
+import com.hwanshen.phantomshade.ui.theme.ShadeTokens
+import com.hwanshen.phantomshade.ui.theme.shadeSemantic
+import com.hwanshen.phantomshade.util.AssistantAvatarCropDialog
+import com.hwanshen.phantomshade.util.AssistantAvatarHelper
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Tab 1: Floating Pet control, custom PNG/GIF avatar & frame mode (#26),
- * continuous size/opacity/edge-peek controls (#27, #92), desktop state sync pill (#28),
- * and quick gesture tips (#79).
+ * Tab 1 (#60/#63/#69/#74):
+ * - 2x2 Bento summary dashboard at top
+ * - Floating Pet start/stop hero card + Ask Phone AI shortcut (#69)
+ * - 4 built-in vector characters + AssistantAvatarCropDialog image/GIF cropper (#63)
+ * - Continuous size/opacity/edge-peek sliders + position lock + fullscreen auto-hide (#74)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PetScreen(
     state: AppStateHolder,
     onRequestAudioPermission: () -> Unit,
+    bentoData: BentoSummaryData = BentoSummaryData(
+        petRunning = state.serviceRunning,
+        linkConnected = state.connected,
+    ),
+    onNavigateLink: () -> Unit = {},
+    onNavigateNotes: () -> Unit = {},
+    onOpenVoiceModels: () -> Unit = {},
+    onOpenAiChat: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val semantic = MaterialTheme.colorScheme.shadeSemantic
 
     var scaleSlider by remember { mutableFloatStateOf(PetOverlayPrefs.getScale(context)) }
     var idleAlphaSlider by remember { mutableFloatStateOf(PetOverlayPrefs.getIdleAlpha(context)) }
     var edgePeekRatio by remember { mutableFloatStateOf(PetOverlayPrefs.getEdgePeekRatio(context)) }
     var avatarShape by remember { mutableStateOf(PetOverlayPrefs.getAvatarShape(context)) }
     var hasCustomAvatar by remember { mutableStateOf(PetOverlayPrefs.getAvatarPath(context) != null) }
+    var selectedCharacter by remember { mutableStateOf(PetOverlayPrefs.getBuiltinCharacter(context)) }
+    var lockPosition by remember { mutableStateOf(PetOverlayPrefs.isPositionLocked(context)) }
+    var autoHideFullscreen by remember { mutableStateOf(PetOverlayPrefs.isAutoHideFullscreen(context)) }
+    var pendingCropUri by remember { mutableStateOf<Uri?>(null) }
 
     var desktopState by remember { mutableStateOf(PetSyncBus.desktopState) }
     var desktopSkin by remember { mutableStateOf(PetSyncBus.desktopSkinName) }
@@ -91,8 +125,18 @@ fun PetScreen(
             desktopState = st
             desktopSkin = skin
         }
+        val settingsListener: () -> Unit = {
+            lockPosition = PetOverlayPrefs.isPositionLocked(context)
+            autoHideFullscreen = PetOverlayPrefs.isAutoHideFullscreen(context)
+            selectedCharacter = PetOverlayPrefs.getBuiltinCharacter(context)
+            hasCustomAvatar = PetOverlayPrefs.getAvatarPath(context) != null
+        }
         PetSyncBus.addStateListener(listener)
-        onDispose { PetSyncBus.removeStateListener(listener) }
+        PetSyncBus.addSettingsListener(settingsListener)
+        onDispose {
+            PetSyncBus.removeStateListener(listener)
+            PetSyncBus.removeSettingsListener(settingsListener)
+        }
     }
 
     val avatarSavedMsg = stringResource(R.string.pet_avatar_saved)
@@ -103,13 +147,7 @@ fun PetScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val saved = PetOverlayPrefs.copyUriToInternalAvatar(context, uri)
-            if (saved != null) {
-                hasCustomAvatar = true
-                Toast.makeText(context, avatarSavedMsg, Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, avatarFailedMsg, Toast.LENGTH_SHORT).show()
-            }
+            pendingCropUri = uri
         }
     }
 
@@ -138,9 +176,24 @@ fun PetScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // ── #60 Home 2x2 Bento Summary Dashboard ────────────
+        BentoSummaryGrid(
+            data = bentoData,
+            onPetClick = {
+                if (state.serviceRunning) {
+                    state.stopFloatingPet()
+                } else {
+                    state.startFloatingPet(onRequestAudioPermission)
+                }
+            },
+            onLinkClick = onNavigateLink,
+            onVoiceClick = onOpenVoiceModels,
+            onNotesClick = onNavigateNotes,
+        )
+
         // ── Hero Card ───────────────────────────────────────
         GlassCard(tier = GlassTier.FLOATING) {
             Row(
@@ -156,7 +209,7 @@ fun PetScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_pet_ghost),
+                        painter = painterResource(selectedCharacter.drawableRes),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(36.dp),
@@ -190,6 +243,12 @@ fun PetScreen(
                             ),
                             tone = if (state.overlayGranted) StatusTone.OK else StatusTone.ERROR,
                         )
+                        if (lockPosition) {
+                            StatusPill(
+                                text = stringResource(R.string.bento_pet_locked),
+                                tone = StatusTone.PENDING,
+                            )
+                        }
                         if (state.connected) {
                             StatusPill(
                                 text = stringResource(R.string.pet_sync_desktop_badge, desktopState),
@@ -232,6 +291,19 @@ fun PetScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = onOpenAiChat,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = ShadeIcons.Sparkles,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.byok_open_chat_btn))
             }
         }
 
@@ -283,8 +355,64 @@ fun PetScreen(
             }
         }
 
-        // ── Custom Avatar & GIF (#26) ────────────────────────
+        // ── #63 Built-in Vector Characters & Custom Cropper ──
         GlassCard {
+            SectionHeader(title = stringResource(R.string.pet_character_title))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PetCharacterPreset.entries.forEach { preset ->
+                    val isSelected = selectedCharacter == preset && !hasCustomAvatar
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            )
+                            .then(
+                                if (isSelected) {
+                                    Modifier.border(
+                                        width = 1.5.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable {
+                                selectedCharacter = preset
+                                PetOverlayPrefs.setBuiltinCharacter(context, preset)
+                                if (hasCustomAvatar) {
+                                    PetOverlayPrefs.clearCustomAvatar(context)
+                                    hasCustomAvatar = false
+                                }
+                            }
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(preset.drawableRes),
+                            contentDescription = stringResource(preset.labelRes),
+                            tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text(
+                            text = stringResource(preset.labelRes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = semantic.cardBorder)
             SectionHeader(title = stringResource(R.string.pet_avatar_section_title))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -313,7 +441,7 @@ fun PetScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.pet_avatar_reset_btn),
+                        text = stringResource(R.string.pet_avatar_reset_vector),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -336,7 +464,7 @@ fun PetScreen(
             )
         }
 
-        // ── Appearance: Continuous Scale, Idle Alpha & Edge Peek (#27, #92) ─
+        // ── #27 / #74 Appearance, Position Lock & Fullscreen Auto-Hide ─
         GlassCard {
             SectionHeader(title = stringResource(R.string.pet_appearance_title))
 
@@ -392,9 +520,30 @@ fun PetScreen(
                     PetOverlayPrefs.setEdgePeekRatio(context, chosen)
                 },
             )
+
+            HorizontalDivider(color = semantic.cardBorder)
+            SettingsSwitchRow(
+                title = stringResource(R.string.pet_lock_position_title),
+                subtitle = stringResource(R.string.pet_lock_position_subtitle),
+                checked = lockPosition,
+                onCheckedChange = { locked ->
+                    lockPosition = locked
+                    PetOverlayPrefs.setPositionLocked(context, locked)
+                },
+            )
+            HorizontalDivider(color = semantic.cardBorder)
+            SettingsSwitchRow(
+                title = stringResource(R.string.pet_fullscreen_hide_title),
+                subtitle = stringResource(R.string.pet_fullscreen_hide_subtitle),
+                checked = autoHideFullscreen,
+                onCheckedChange = { enabled ->
+                    autoHideFullscreen = enabled
+                    PetOverlayPrefs.setAutoHideFullscreen(context, enabled)
+                },
+            )
         }
 
-        // ── Quick Gestures Card (#79) ───────────────────────
+        // ── Quick Gestures Card (#79, #74) ──────────────────
         GlassCard {
             SectionHeader(title = stringResource(R.string.pet_tips_title))
             PetGestureRow(
@@ -413,7 +562,43 @@ fun PetScreen(
                 icon = Icons.Rounded.Check,
                 text = stringResource(R.string.pet_tip_double_tap),
             )
+            PetGestureRow(
+                icon = Icons.Rounded.Lock,
+                text = stringResource(R.string.pet_tip_long_press),
+            )
         }
+    }
+
+    pendingCropUri?.let { uri ->
+        AssistantAvatarCropDialog(
+            uri = uri,
+            initialShape = avatarShape,
+            onDismiss = { pendingCropUri = null },
+            onLoadError = { errMsg ->
+                pendingCropUri = null
+                Toast.makeText(context, errMsg, Toast.LENGTH_SHORT).show()
+            },
+            onConfirmCrop = { zoom, ox, oy, chosenShape ->
+                pendingCropUri = null
+                scope.launch {
+                    val res = AssistantAvatarHelper.savePetAvatarFromUri(
+                        ctx = context,
+                        uri = uri,
+                        zoomScale = zoom,
+                        offsetXNorm = ox,
+                        offsetYNorm = oy,
+                        preferredShape = chosenShape,
+                    )
+                    res.onSuccess {
+                        avatarShape = chosenShape
+                        hasCustomAvatar = true
+                        Toast.makeText(context, avatarSavedMsg, Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, avatarFailedMsg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
     }
 }
 
