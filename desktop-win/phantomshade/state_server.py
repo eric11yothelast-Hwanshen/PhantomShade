@@ -175,6 +175,73 @@ class NotificationStore:
             for r in reversed(rows)
         ]
 
+    def query_advanced(
+        self,
+        *,
+        query: str = "",
+        source: str = "",
+        level: str = "",
+        since_ms: int = 0,
+        until_ms: int = 0,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        """Newest-first paginated history search with source, level, and time-range filters."""
+        lim = max(1, min(HISTORY_MAX_ROWS, int(limit or 50)))
+        off = max(0, int(offset or 0))
+        clauses: list[str] = []
+        params: list[Any] = []
+
+        q = str(query or "").strip()
+        if q:
+            clauses.append("LOWER(text) LIKE ?")
+            params.append(f"%{q.lower()}%")
+        src = str(source or "").strip()
+        if src and src != "all":
+            clauses.append("source = ?")
+            params.append(src)
+        lvl = str(level or "").strip().lower()
+        if lvl and lvl != "all":
+            clauses.append("LOWER(level) = ?")
+            params.append(lvl)
+        if int(since_ms or 0) > 0:
+            clauses.append("ts >= ?")
+            params.append(int(since_ms))
+        if int(until_ms or 0) > 0:
+            clauses.append("ts <= ?")
+            params.append(int(until_ms))
+
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        count_sql = f"SELECT COUNT(*) AS c FROM notifications {where}"
+        list_sql = (
+            f"SELECT id, ts, text, level, source FROM notifications {where} "
+            "ORDER BY id DESC LIMIT ? OFFSET ?"
+        )
+        with self._lock:
+            total_row = self._conn.execute(count_sql, params).fetchone()
+            total = int(total_row["c"]) if total_row else 0
+            rows = self._conn.execute(list_sql, params + [lim, off]).fetchall()
+
+        items = [
+            {
+                "id": int(r["id"]),
+                "ts": int(r["ts"]),
+                "text": str(r["text"]),
+                "level": str(r["level"]),
+                "source": str(r["source"]),
+            }
+            for r in rows
+        ]
+        return {"items": items, "total": total}
+
+    def count_since(self, since_ms: int) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS c FROM notifications WHERE ts >= ?",
+                (int(since_ms),),
+            ).fetchone()
+            return int(row["c"]) if row else 0
+
     def count(self) -> int:
         with self._lock:
             row = self._conn.execute("SELECT COUNT(*) AS c FROM notifications").fetchone()
@@ -198,7 +265,7 @@ class StateServer:
     ) -> None:
         self.token = token
         self.on_message = on_message  # reserved: forward to the WebSocket cross-device channel
-        self.cfg = cfg or {}  # the shared config dict (api changes take effect immediately)
+        self.cfg = cfg if cfg is not None else {}  # the shared config dict (api changes take effect immediately)
         self.window = None  # webview.Window (pet window)
         self.approvals = ApprovalRegistry()
         # #42: SQLite-backed persistent notification center
@@ -209,6 +276,21 @@ class StateServer:
         self._js_lock = threading.Lock()
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+        # v0.8.0 Shell 2: DND schedule/fullscreen probes, toast dispatcher & live stats
+        self.dnd_clock: Callable[[], datetime] | None = None
+        self.dnd_fullscreen_fn: Callable[[], bool] | None = None
+        self.dnd_fg_process_fn: Callable[[], str] | None = None
+        self.on_toast_dispatch: Callable[[dict[str, Any]], bool | dict[str, Any] | None] | None = None
+        self._last_bubble: dict[str, Any] | None = None
+        self._last_state: dict[str, Any] = {
+            "state": "idle",
+            "toolPhase": "",
+            "message": "",
+            "title": "",
+            "ts": 0,
+        }
+        self._agent_task_date: str = ""
+        self._today_agent_tasks: int = 0
 
     # ── lifecycle ───────────────────────────────────────────
     def attach(self, window) -> None:
@@ -216,6 +298,9 @@ class StateServer:
 
     def get_history(self, limit: int = 20, query: str = "", source: str = "") -> list[dict]:
         return self._store.query(query=query, source=source, limit=limit)
+
+    def query_history_advanced(self, **kwargs: Any) -> dict[str, Any]:
+        return self._store.query_advanced(**kwargs)
 
     def history_count(self) -> int:
         return self._store.count()
@@ -234,6 +319,35 @@ class StateServer:
         items = self._store.query(limit=HISTORY_MAX_ROWS)
         out_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
         return str(out_path)
+
+    def get_dnd_status(self, now: datetime | None = None) -> dict[str, Any]:
+        """Evaluate manual, scheduled, and fullscreen auto-DND state (#24)."""
+        from .dnd import evaluate_dnd
+
+        eff_now = now
+        if eff_now is None and callable(self.dnd_clock):
+            try:
+                eff_now = self.dnd_clock()
+            except Exception:
+                eff_now = None
+        return evaluate_dnd(
+            self.cfg,
+            now=eff_now,
+            is_fullscreen_fn=self.dnd_fullscreen_fn,
+            fg_process_fn=self.dnd_fg_process_fn,
+        )
+
+    def get_last_state(self) -> dict[str, Any]:
+        return dict(self._last_state)
+
+    def get_last_bubble(self) -> dict[str, Any] | None:
+        return dict(self._last_bubble) if isinstance(self._last_bubble, dict) else None
+
+    def get_today_agent_tasks(self) -> int:
+        today_key = datetime.now().strftime("%Y-%m-%d")
+        if self._agent_task_date != today_key:
+            return 0
+        return int(self._today_agent_tasks)
 
     def start(self, port: int = PORT) -> int:
         server_ref = self
@@ -305,6 +419,7 @@ class StateServer:
                         level=str(body.get("level", "info")),
                         ttl_ms=int(raw_ttl) if raw_ttl is not None else None,
                         source=str(body.get("source", "agent-hook")),
+                        title=str(body.get("title", ""))[:120],
                     )
                     self._json(200, {"ok": True})
                 elif self.path == "/approval":
@@ -355,12 +470,41 @@ class StateServer:
                 log.exception("evaluate_js failed")
 
     def push_state(self, payload: dict) -> None:
+        st_name = str((payload or {}).get("state", "idle")).lower()
+        today_key = datetime.now().strftime("%Y-%m-%d")
+        if self._agent_task_date != today_key:
+            self._agent_task_date = today_key
+            self._today_agent_tasks = 0
+        if st_name in ("thinking", "coding", "building", "done"):
+            self._today_agent_tasks += 1
+        self._last_state = {
+            "state": st_name,
+            "toolPhase": str((payload or {}).get("toolPhase", "")),
+            "message": str((payload or {}).get("message", "")),
+            "messageEn": str((payload or {}).get("messageEn", "")),
+            "title": str((payload or {}).get("title", "")),
+            "ts": int((payload or {}).get("ts") or int(time.time() * 1000)),
+        }
         if self.on_message:
             try:
                 self.on_message({"type": "state.sync", "data": payload})
             except Exception:
                 pass
         self._eval(f"window.Phantom && window.Phantom.onState({json.dumps(payload, ensure_ascii=False)})")
+
+    def _preview_limit(self) -> int:
+        try:
+            time_cfg = self.cfg.get("time", {}) if isinstance(self.cfg, dict) else {}
+            val = int(time_cfg.get("previewLength", 200))
+            return max(40, min(1000, val))
+        except (TypeError, ValueError):
+            return 200
+
+    def _truncate_preview(self, text: str) -> str:
+        limit = self._preview_limit()
+        if len(text) <= limit:
+            return text
+        return text[: max(1, limit - 1)].rstrip() + "…"
 
     def push_bubble(
         self,
@@ -369,11 +513,13 @@ class StateServer:
         ttl_ms: int | None = None,
         bypass_dnd: bool = False,
         source: str = "system",
+        *,
+        title: str = "",
+        mirror_mode: str | None = None,
     ) -> None:
         """Show a bubble + record history in SQLite.
 
-        Backward-compatible signature with optional `source` parameter
-        (`agent-hook` | `voice` | `phone` | `system`).
+        Backward-compatible signature with optional `source`, `title`, and `mirror_mode`.
         """
         text = (text or "").strip()
         if text:
@@ -382,27 +528,73 @@ class StateServer:
             except Exception:
                 log.exception("notification store write failed")
 
-        # Do Not Disturb: never show the bubble (and never ring the phone),
-        # history only. bypass_dnd=True is reserved for critical update notices.
-        if self.cfg.get("dnd") and text and not bypass_dnd:
-            log.info("bubble suppressed by DND: %s", text[:60])
+        # Do Not Disturb (manual / scheduled / fullscreen auto-DND):
+        # never show the bubble (and never ring the phone), history only.
+        # bypass_dnd=True is reserved for critical update notices.
+        dnd_info = self.get_dnd_status()
+        if dnd_info.get("active") and text and not bypass_dnd:
+            log.info("bubble suppressed by DND (%s): %s", dnd_info.get("reason"), text[:60])
             return
 
         if ttl_ms is None:
             try:
-                ttl_ms = max(3, min(20, int(self.cfg.get("bubble", {}).get("ttlSec", 8)))) * 1000
+                ttl_ms = max(3, min(30, int(self.cfg.get("bubble", {}).get("ttlSec", 8)))) * 1000
             except (TypeError, ValueError):
                 ttl_ms = 8000
 
+        display_text = self._truncate_preview(text) if text else ""
+        if display_text:
+            self._last_bubble = {
+                "text": display_text,
+                "fullText": text,
+                "level": level,
+                "source": source,
+                "title": title,
+                "ts": int(time.time() * 1000),
+            }
+
         if self.on_message:
             try:
-                self.on_message({"type": "bubble.notify", "data": {"text": text, "level": level, "ttlMs": ttl_ms}})
+                self.on_message({"type": "bubble.notify", "data": {"text": display_text, "level": level, "ttlMs": ttl_ms}})
             except Exception:
                 pass
-        self._eval(
-            "window.Phantom && window.Phantom.onSay(%s)"
-            % json.dumps({"text": text, "level": level, "ttlMs": ttl_ms}, ensure_ascii=False)
+
+        from .dnd import VALID_MIRROR_MODES, resolve_mirror_mode
+
+        eff_mode = str(mirror_mode or "").strip().lower()
+        if eff_mode not in VALID_MIRROR_MODES:
+            eff_mode = resolve_mirror_mode(self.cfg)
+
+        dispatched_ok = False
+        if display_text and callable(self.on_toast_dispatch) and eff_mode in ("toast", "native", "both"):
+            try:
+                res = self.on_toast_dispatch(
+                    {
+                        "text": display_text,
+                        "fullText": text,
+                        "level": level,
+                        "ttlMs": ttl_ms,
+                        "source": source,
+                        "title": title,
+                        "mirrorMode": eff_mode,
+                        "bypassDnd": bypass_dnd,
+                    }
+                )
+                dispatched_ok = bool(res.get("ok")) if isinstance(res, dict) else bool(res)
+            except Exception:
+                log.debug("on_toast_dispatch failed; falling back silently", exc_info=True)
+                dispatched_ok = False
+
+        should_show_bubble = (
+            not display_text
+            or eff_mode in ("bubble", "both")
+            or (eff_mode in ("native", "toast") and not dispatched_ok)
         )
+        if should_show_bubble:
+            self._eval(
+                "window.Phantom && window.Phantom.onSay(%s)"
+                % json.dumps({"text": display_text, "level": level, "ttlMs": ttl_ms}, ensure_ascii=False)
+            )
 
     def push_approval(self, payload: dict) -> None:
         self._eval(
