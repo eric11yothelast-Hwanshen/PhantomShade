@@ -177,8 +177,10 @@ class BridgeFacadeTests(unittest.TestCase):
         with self.assertLogs("phantomshade.bridge_facade", level="WARNING") as captured:
             facade = build_bridge_facade(hostile)
         self.assertTrue(any("boom" in line for line in captured.output))
-        self.assertEqual(_public_names(facade), ["ping"])
+        # The v0.8.1 `get_settings` compat alias ships on every facade, hostile or not.
+        self.assertEqual(_public_names(facade), ["get_settings", "ping"])
         self.assertEqual(facade.ping(), "pong")
+        self.assertEqual(json.loads(facade.get_settings()), {})
         # The raw object would raise; the facade scan must not.
         with self.assertRaises(RuntimeError):
             getattr(hostile, "boom")
