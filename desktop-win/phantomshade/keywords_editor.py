@@ -329,3 +329,37 @@ def write_keywords_file(path: Path, entries: list[dict[str, Any]]) -> list[dict[
             tmp.unlink(missing_ok=True)
 
     return normalized
+
+
+def validate_keyword_entry(entry: dict[str, Any]) -> tuple[bool, str]:
+    """Validate one keyword entry before saving & hot-reloading keywords.txt (#52)."""
+    if not isinstance(entry, dict):
+        return False, "Entry must be an object"
+    tokens = str(entry.get("tokens") or "").strip()
+    phrase = str(entry.get("phrase") or "").strip()
+    if not tokens and not phrase:
+        return False, "Either tokens or phrase is required"
+    if not tokens and phrase:
+        conv = phrase_to_tokens(phrase)
+        if not conv.get("ok"):
+            return False, str(conv.get("hint") or "Cannot derive tokens")
+
+    boost_raw = entry.get("boost")
+    if boost_raw not in (None, ""):
+        try:
+            b = float(boost_raw)
+        except (TypeError, ValueError):
+            return False, "Boost must be a number"
+        if not (0.1 <= b <= 10.0):
+            return False, "Boost must be between 0.1 and 10.0"
+
+    thresh_raw = entry.get("threshold")
+    if thresh_raw not in (None, ""):
+        try:
+            t = float(thresh_raw)
+        except (TypeError, ValueError):
+            return False, "Threshold must be a number"
+        if not (0.05 <= t <= 0.95):
+            return False, "Threshold must be between 0.05 and 0.95"
+
+    return True, ""

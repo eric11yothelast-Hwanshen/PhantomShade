@@ -91,3 +91,38 @@ def save_voice_config(cfg: dict[str, Any], path: Path | None = None) -> None:
                     tmp.unlink(missing_ok=True)
                 except OSError:
                     pass
+
+
+def sanitize_voice_patch(patch: dict[str, Any]) -> dict[str, Any]:
+    """Validate and clamp a partial voice.json update (#52)."""
+    if not isinstance(patch, dict):
+        raise ValueError("Voice settings patch must be an object")
+    clean: dict[str, Any] = {}
+    if "deviceIndex" in patch:
+        raw_dev = patch["deviceIndex"]
+        if raw_dev in (None, "", "default", -1, "-1"):
+            clean["deviceIndex"] = None
+        else:
+            clean["deviceIndex"] = max(0, int(raw_dev))
+    if "keywordsThreshold" in patch:
+        clean["keywordsThreshold"] = round(max(0.1, min(0.6, float(patch["keywordsThreshold"]))), 3)
+    if "asrEnabled" in patch:
+        clean["asrEnabled"] = bool(patch["asrEnabled"])
+    if "asrModel" in patch:
+        clean["asrModel"] = str(patch["asrModel"] or "sensevoice-int8").strip() or "sensevoice-int8"
+    if "vadThreshold" in patch:
+        clean["vadThreshold"] = round(max(0.1, min(0.95, float(patch["vadThreshold"]))), 3)
+    if "vadMinSilenceSec" in patch:
+        clean["vadMinSilenceSec"] = round(max(0.1, min(3.0, float(patch["vadMinSilenceSec"]))), 2)
+    if "vadMinSpeechSec" in patch:
+        clean["vadMinSpeechSec"] = round(max(0.1, min(2.0, float(patch["vadMinSpeechSec"]))), 2)
+    if "vadMaxSpeechSec" in patch:
+        clean["vadMaxSpeechSec"] = round(max(2.0, min(60.0, float(patch["vadMaxSpeechSec"]))), 1)
+    if "ttsEnabled" in patch:
+        clean["ttsEnabled"] = bool(patch["ttsEnabled"])
+    if "ttsVolume" in patch:
+        clean["ttsVolume"] = round(max(0.0, min(1.0, float(patch["ttsVolume"]))), 2)
+    for bkey in ("ttsOnCommandDone", "ttsOnError", "ttsOnRemoteNotify"):
+        if bkey in patch:
+            clean[bkey] = bool(patch[bkey])
+    return clean

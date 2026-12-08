@@ -239,6 +239,25 @@ def broadcast_macros_sync(ws, macros: list[dict[str, Any]]) -> bool:
         return False
 
 
+def build_macro_list_v2_payload(macros: list[dict[str, Any]], *, updated_at: int | None = None) -> dict[str, Any]:
+    """Build C6 frozen `macro.list` payload: `{macros: [{id, label, trigger}], updatedAt}` (#52)."""
+    base = build_macros_sync_payload(macros)
+    base["updatedAt"] = int(updated_at if updated_at is not None else time.time() * 1000)
+    return base
+
+
+def broadcast_macro_list_v2(ws, macros: list[dict[str, Any]]) -> bool:
+    """Broadcast C6 `macro.list` to connected Android devices."""
+    if ws is None or not hasattr(ws, "broadcast"):
+        return False
+    try:
+        ws.broadcast("macro.list", build_macro_list_v2_payload(macros))
+        return True
+    except Exception:
+        log.debug("broadcast macro.list failed", exc_info=True)
+        return False
+
+
 class MacroStore:
     """Thread-safe atomic storage for macros.json and voice_history.jsonl."""
 
