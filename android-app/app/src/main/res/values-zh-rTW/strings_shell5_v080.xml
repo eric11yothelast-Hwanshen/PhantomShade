@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #58 導覽與 #66 筆記待辦分頁 -->
+    <string name="nav_notes">筆記待辦</string>
+
+    <!-- #60 首頁 Bento 資訊儀表板 -->
+    <string name="bento_pet_title">懸浮精靈</string>
+    <string name="bento_pet_active">執行中</string>
+    <string name="bento_pet_locked">位置已鎖定</string>
+    <string name="bento_pet_paused">已停止</string>
+    <string name="bento_link_title">電腦連線</string>
+    <string name="bento_link_online">已連線 · %1$d ms</string>
+    <string name="bento_link_online_pending">已連線</string>
+    <string name="bento_link_offline">未連線</string>
+    <string name="bento_voice_title">今日語音指令</string>
+    <string name="bento_voice_sub">%1$d 次指令</string>
+    <string name="bento_notes_title">待辦與速記</string>
+    <string name="bento_notes_sub">%1$d 待辦 · %2$d 筆記</string>
+
+    <!-- #61 全域搜尋浮層 -->
+    <string name="search_global_cd">全域搜尋</string>
+    <string name="search_global_placeholder">搜尋設定、筆記待辦、指令紀錄、已配對電腦…</string>
+    <string name="search_scope_all">全部</string>
+    <string name="search_scope_settings">設定</string>
+    <string name="search_scope_notes">筆記待辦</string>
+    <string name="search_scope_commands">指令紀錄</string>
+    <string name="search_scope_hosts">電腦與巨集</string>
+    <string name="search_recent_title">最近搜尋</string>
+    <string name="search_quick_actions">常用直達</string>
+    <string name="search_quick_open_settings">開啟設定中心</string>
+    <string name="search_quick_open_notes">開啟筆記待辦</string>
+    <string name="search_quick_open_perm_hub">權限與保活中心</string>
+    <string name="search_group_settings">設定項目（%1$d）</string>
+    <string name="search_group_notes">同步筆記（%1$d）</string>
+    <string name="search_group_todos">待辦事項（%1$d）</string>
+    <string name="search_group_commands">指令與語音紀錄（%1$d）</string>
+    <string name="search_group_hosts">已配對電腦與巨集（%1$d）</string>
+    <string name="search_view_all">查看全部（%1$d）</string>
+    <string name="search_empty_title">找不到「%1$s」的相關結果</string>
+    <string name="search_empty_hint">可試著搜尋主題色、Shizuku、BYOK、備份或筆記關鍵字。</string>
+    <string name="search_clear_all">全部清除</string>
+    <string name="search_folded_badge">進階</string>
+
+    <!-- #59 8 大分類可搜尋設定首頁 -->
+    <string name="settings_cat_quick_title">快速設定</string>
+    <string name="settings_cat_quick_sub">懸浮精靈、自動重連與高頻開關</string>
+    <string name="settings_cat_pet_title">桌寵外觀</string>
+    <string name="settings_cat_pet_sub">自訂頭像、角色造型、主題強調色與背景圖</string>
+    <string name="settings_cat_voice_title">語音與模型</string>
+    <string name="settings_cat_voice_sub">離線喚醒與辨識、語音播報、巨集與 BYOK AI</string>
+    <string name="settings_cat_link_title">跨端連線</string>
+    <string name="settings_cat_link_sub">電腦配對、剪貼簿同步與啟動重連</string>
+    <string name="settings_cat_keepalive_title">保活與權限</string>
+    <string name="settings_cat_keepalive_sub">開機自啟、看門狗、權限中心與 Shizuku</string>
+    <string name="settings_cat_notif_title">通知與勿擾</string>
+    <string name="settings_cat_notif_sub">語音勿擾、遠端審批與狀態列快控</string>
+    <string name="settings_cat_data_title">資料與備份</string>
+    <string name="settings_cat_data_sub">保留天數、自動清理與 .db 匯出還原</string>
+    <string name="settings_cat_about_title">關於與更新</string>
+    <string name="settings_cat_about_sub">發佈頻道、SHA-256 校驗與完整更新日誌</string>
+    <string name="settings_primary_section">常用設定分類</string>
+    <string name="settings_advanced_group_title">進階與系統</string>
+    <string name="settings_advanced_group_desc">權限保活、Shizuku、資料庫維護與版本更新</string>
+    <string name="settings_back_cd">返回設定分類</string>
+    <string name="settings_highlighted_hint">已由搜尋自動展開並高亮定位</string>
+
+    <!-- #62 主題、強調色、高對比與自訂背景 -->
+    <string name="settings_accent_title">強調色系統</string>
+    <string name="settings_accent_subtitle">與 Windows 桌面端 6 組品牌強調色完全同步</string>
+    <string name="accent_purple">極光紫</string>
+    <string name="accent_blue">晴空藍</string>
+    <string name="accent_green">翡翠綠</string>
+    <string name="accent_orange">琥珀橘</string>
+    <string name="accent_pink">櫻花粉</string>
+    <string name="accent_cyan">電光青</string>
+    <string name="settings_high_contrast_title">高對比模式（WCAG AAA）</string>
+    <string name="settings_high_contrast_subtitle">強化邊框並將文字對比度提升至 7:1 以上</string>
+    <string name="settings_motion_mode_title">全域動效模式</string>
+    <string name="settings_motion_balanced">平衡物理彈簧</string>
+    <string name="settings_motion_power_saver">省電精簡動效</string>
+    <string name="settings_custom_bg_title">自訂 App 背景圖片</string>
+    <string name="settings_custom_bg_subtitle">支援 EXIF 轉向與自動對比遮罩護眼渲染</string>
+    <string name="settings_custom_bg_pick">選擇圖片</string>
+    <string name="settings_custom_bg_clear">移除背景圖</string>
+    <string name="settings_custom_bg_saved">已套用自訂背景圖片</string>
+    <string name="settings_custom_bg_cleared">已移除自訂背景圖片</string>
+    <string name="settings_custom_bg_failed">無法載入圖片：%1$s</string>
+    <string name="settings_bg_blur_label">背景模糊度（%1$d dp）</string>
+    <string name="settings_bg_scrim_label">背景遮罩暗度（%1$d%%）</string>
+    <string name="img_open_failed">無法開啟所選圖片</string>
+    <string name="img_invalid_bounds">無效或不支援的圖片格式</string>
+    <string name="img_decode_failed">圖片解碼失敗</string>
+    <string name="img_oom_failed">圖片尺寸過大導致記憶體不足（%1$s）</string>
+    <string name="img_write_failed">無法寫入處理後的圖片</string>
+
+    <!-- #63 內建向量角色與頭像裁切工具 -->
+    <string name="pet_character_title">內建向量角色造型</string>
+    <string name="pet_char_ghost">幽靈幻影</string>
+    <string name="pet_char_neko">賽博貓娘</string>
+    <string name="pet_char_bot">幻影機甲</string>
+    <string name="pet_char_slime">脈衝史萊姆</string>
+    <string name="pet_avatar_crop_title">裁切懸浮精靈頭像</string>
+    <string name="pet_avatar_crop_hint">雙指縮放與拖曳位置，切換圓形或正方形裁切預覽</string>
+    <string name="pet_avatar_crop_circle">圓形</string>
+    <string name="pet_avatar_crop_square">正方形</string>
+    <string name="pet_avatar_crop_zoom">縮放</string>
+    <string name="pet_avatar_crop_reset">重設</string>
+    <string name="pet_avatar_crop_apply">套用</string>
+    <string name="pet_avatar_reset_vector">恢復內建角色</string>
+
+    <!-- #74 位置鎖定、全螢幕隱藏與長按 -->
+    <string name="pet_lock_position_title">鎖定懸浮精靈位置</string>
+    <string name="pet_lock_position_subtitle">停用拖曳避免看片或遊戲誤觸（長按精靈 2 秒可解鎖）</string>
+    <string name="pet_fullscreen_hide_title">全螢幕橫向自動隱藏</string>
+    <string name="pet_fullscreen_hide_subtitle">進入橫屏全螢幕影片或遊戲時自動隱藏懸浮精靈</string>
+    <string name="pet_tip_long_press">長按精靈可臨時隱藏；位置鎖定時長按 2 秒可解除鎖定</string>
+    <string name="pet_toast_locked">已鎖定位置，長按精靈 2 秒即可解鎖</string>
+    <string name="pet_toast_unlocked">已解除精靈位置鎖定</string>
+    <string name="pet_toast_temp_hidden">已臨時隱藏懸浮精靈，點擊狀態列通知可隨時恢復</string>
+    <string name="pet_radial_note">速記</string>
+    <string name="pet_radial_lock">鎖定</string>
+    <string name="pet_radial_unlock">解鎖</string>
+    <string name="pet_quick_note_hint">快速記一筆（自動同步電腦）…</string>
+    <string name="pet_quick_note_save">儲存</string>
+    <string name="pet_quick_note_saved">已儲存速記</string>
+    <string name="pet_cmd_hint">向手機 AI 提問或傳送電腦指令…</string>
+    <string name="pet_cmd_run">送出</string>
+
+    <!-- #65 五步驟互動新手導覽 -->
+    <string name="onboarding_5step_indicator">步驟 %1$d / %2$d</string>
+    <string name="onboarding_welcome_title">歡迎來到 PhantomShade 幻影</string>
+    <string name="onboarding_welcome_body">手機懸浮 AI 精靈 × 離線語音喚醒 × 跨端筆記待辦雙向同步 × 遠端工具安全審批。</string>
+    <string name="onboarding_appearance_title">語言與視覺主題</string>
+    <string name="onboarding_appearance_body">先選擇習慣的顯示語言、深淺色模式與品牌強調色。</string>
+    <string name="onboarding_permissions_title">一站式系統權限</string>
+    <string name="onboarding_permissions_body">開啟懸浮窗、通知、麥克風與電池不受限，確保精靈與語音隨時待命。</string>
+    <string name="onboarding_perm_granted_badge">已授權</string>
+    <string name="onboarding_perm_needed_badge">待開啟</string>
+    <string name="onboarding_restricted_expand">受限設定與廠牌自啟引導</string>
+    <string name="onboarding_restricted_collapse">收合廠牌引導</string>
+    <string name="onboarding_restricted_steps">1. 點擊下方按鈕前往應用程式資訊。\n2. 點擊右上角「⋮」選單 → 允許受限設定。\n3. 返回授權懸浮窗或通知權限。</string>
+    <string name="onboarding_oem_xiaomi">小米 / MIUI / HyperOS：請於應用程式資訊開啟「自啟動」與「後台彈出介面」。</string>
+    <string name="onboarding_oem_samsung">三星 One UI：將電池設為「不受限制」並移出休眠應用程式。</string>
+    <string name="onboarding_oem_oppo">OPPO / realme / OnePlus：請開啟「允許背景活動」與「自啟動」。</string>
+    <string name="onboarding_oem_vivo">vivo / iQOO：請開啟「允許自啟動」與「允許高耗電背景執行」。</string>
+    <string name="onboarding_oem_huawei">華為 / 榮耀：將應用程式啟動管理改為「手動管理」並全開。</string>
+    <string name="onboarding_pair_title">掃碼配對電腦端</string>
+    <string name="onboarding_pair_body">掃描 Windows 桌面端「配對精靈」顯示的 QR Code 或貼上配對碼，也可先跳過稍後再連。</string>
+    <string name="onboarding_pair_status_done">已配對電腦：%1$s</string>
+    <string name="onboarding_voice_title">離線語音模型下載</string>
+    <string name="onboarding_voice_body">下載輕量離線 KWS 喚醒詞與 ASR 語音辨識模型，無網路也能秒喚指令。</string>
+    <string name="onboarding_voice_models_count">已安裝 %1$d / %2$d 套模型</string>
+    <string name="onboarding_voice_open_sheet">管理語音模型</string>
+    <string name="onboarding_btn_prev">上一步</string>
+    <string name="onboarding_replay_title">重播首次啟動導覽</string>
+    <string name="onboarding_replay_subtitle">重新檢視語言、權限引導、掃碼配對與語音模型設定</string>
+
+    <!-- #66 跨端同步筆記與待辦 -->
+    <string name="notes_tab_todos">待辦（%1$d）</string>
+    <string name="notes_tab_notes">筆記（%1$d）</string>
+    <string name="notes_sync_connected">電腦即時同步中</string>
+    <string name="notes_sync_offline_queued">離線 · %1$d 筆待補發</string>
+    <string name="notes_sync_btn">立即同步</string>
+    <string name="notes_filter_all">全部</string>
+    <string name="notes_filter_pending">未完成</string>
+    <string name="notes_filter_done">已完成</string>
+    <string name="notes_add_todo">新增待辦</string>
+    <string name="notes_add_note">新增筆記</string>
+    <string name="notes_empty_todos_title">目前沒有待辦事項</string>
+    <string name="notes_empty_todos_desc">在手機或電腦端新增任務後，兩端會自動雙向同步。</string>
+    <string name="notes_empty_notes_title">目前沒有同步筆記</string>
+    <string name="notes_empty_notes_desc">可在此記錄靈感，或透過懸浮精靈選單一鍵快速記一筆。</string>
+    <string name="notes_dialog_note_title">編輯速記</string>
+    <string name="notes_dialog_note_hint">輸入筆記內容…</string>
+    <string name="notes_dialog_todo_title">編輯待辦</string>
+    <string name="notes_dialog_todo_hint">輸入待辦事項標題…</string>
+    <string name="notes_priority_label">優先級</string>
+    <string name="notes_priority_low">低</string>
+    <string name="notes_priority_normal">一般</string>
+    <string name="notes_priority_high">高</string>
+    <string name="notes_action_pin">釘選</string>
+    <string name="notes_action_unpin">取消釘選</string>
+    <string name="notes_action_delete">刪除</string>
+    <string name="notes_action_done">完成</string>
+    <string name="notes_action_reopen">重開</string>
+    <string name="notes_btn_save">儲存</string>
+    <string name="notes_pinned_badge">已釘選</string>
+
+    <!-- #67 Shizuku 選用進階保活 -->
+    <string name="shizuku_section_title">進階保活（Shizuku）</string>
+    <string name="shizuku_status_ready">Shizuku 已就緒（UID %1$d）</string>
+    <string name="shizuku_status_perm_needed">等待授權 Shizuku 權限</string>
+    <string name="shizuku_status_stopped">已安裝 Shizuku（服務未啟動）</string>
+    <string name="shizuku_btn_grant">請求 Shizuku 授權</string>
+    <string name="shizuku_btn_apply">套用殼級保活強化</string>
+    <string name="shizuku_btn_diag">執行保活診斷</string>
+    <string name="shizuku_watchdog_title">Shizuku 跨行程看門狗</string>
+    <string name="shizuku_watchdog_subtitle">由 Shizuku 獨立特權行程定期檢查並喚醒懸浮精靈服務</string>
+    <string name="shizuku_diag_whitelist">電池休眠白名單</string>
+    <string name="shizuku_diag_appops">AppOps 背景常駐</string>
+    <string name="shizuku_diag_bucket">Standby Bucket 活躍</string>
+    <string name="shizuku_diag_notif_perm">通知權限自癒</string>
+    <string name="shizuku_diag_watchdog">Shizuku 看門狗</string>
+    <string name="shizuku_diag_ok">正常</string>
+    <string name="shizuku_diag_fail">異常</string>
+
+    <!-- #68 資料庫維護、降級保護與備份還原 -->
+    <string name="db_size_title">本機資料庫體積</string>
+    <string name="db_retention_title">歷史紀錄保留天數</string>
+    <string name="db_retention_value">%1$d 天</string>
+    <string name="db_prune_now_title">立即清理過期紀錄</string>
+    <string name="db_prune_now_subtitle">清除超過保留天數的歷史指令與語音紀錄</string>
+    <string name="db_prune_now_btn">清理</string>
+    <string name="db_prune_done">已清理 %1$d 筆過期紀錄</string>
+    <string name="db_export_title">匯出 .db 資料庫備份</string>
+    <string name="db_export_subtitle">透過系統檔案選擇器安全匯出完整 SQLite 備份</string>
+    <string name="db_export_btn">匯出</string>
+    <string name="db_restore_title">從 .db 備份還原</string>
+    <string name="db_restore_subtitle">選取先前匯出的 PhantomShade .db 檔案並校驗還原</string>
+    <string name="db_restore_btn">還原</string>
+    <string name="db_export_ok">資料庫備份匯出成功</string>
+    <string name="db_restore_ok">資料庫還原完成，筆記與待辦已更新</string>
+    <string name="db_backup_failed">資料庫操作失敗：%1$s</string>
+
+    <!-- #69 跨端 BYOK 金鑰與手機端 AI 對話 -->
+    <string name="byok_section_title">手機端 AI 助手（BYOK）</string>
+    <string name="byok_status_ready">已設定 · %1$s</string>
+    <string name="byok_status_empty">尚未設定（零預設金鑰）</string>
+    <string name="byok_base_url_label">API Base URL</string>
+    <string name="byok_base_url_placeholder">https://api.openai.com/v1</string>
+    <string name="byok_model_label">模型名稱</string>
+    <string name="byok_model_placeholder">gpt-4o-mini</string>
+    <string name="byok_api_key_label">API Key（以 Android Keystore 加密儲存）</string>
+    <string name="byok_save_btn">儲存加密設定</string>
+    <string name="byok_clear_btn">清除金鑰</string>
+    <string name="byok_saved_toast">已加密儲存 AI 金鑰設定</string>
+    <string name="byok_cleared_toast">已清除 AI 金鑰設定</string>
+    <string name="byok_open_chat_btn">手機直接問 AI</string>
+    <string name="byok_chat_title">幻影手機端 AI 對話</string>
+    <string name="byok_chat_empty_title">未連電腦也能隨時問 AI</string>
+    <string name="byok_chat_empty_guide">請先至「設定 → 語音與模型」填入你自己的 OpenAI 相容端點與 API Key。本 App 不內建任何預設金鑰且零遙測。</string>
+    <string name="byok_chat_go_settings">前往設定 BYOK</string>
+    <string name="byok_chat_input_hint">輸入想問的問題…</string>
+    <string name="byok_chat_send">傳送</string>
+    <string name="byok_chat_clear">清空對話</string>
+    <string name="byok_chat_save_note">存成同步筆記</string>
+    <string name="byok_chat_thinking">思考中…</string>
+    <string name="byok_chat_error">AI 請求失敗：%1$s</string>
+    <string name="byok_keystore_recovered">偵測到 Keystore 異常並已自動重置加密儲存區</string>
+
+    <!-- #70 桌面小工具擴充 -->
+    <string name="widget_macro_launcher_label">巨集發射台</string>
+    <string name="widget_macro_launcher_desc">在桌面釘選最多 4 組自訂巨集一鍵觸發</string>
+    <string name="widget_macro_config_title">設定小工具綁定巨集</string>
+    <string name="widget_macro_config_empty">請先連線電腦同步巨集，或直接儲存預設槽位。</string>
+    <string name="widget_macro_config_save">儲存小工具</string>
+    <string name="widget_macro_slot_unassigned">點擊設定巨集</string>
+    <string name="widget_todo_ring_label">待辦與連線進度環</string>
+    <string name="widget_todo_ring_desc">顯示今日待辦完成率進度環與電腦連線狀態</string>
+    <string name="widget_todo_ring_title">今日待辦</string>
+    <string name="widget_todo_ring_summary">已完成 %1$d / %2$d</string>
+    <string name="widget_todo_ring_empty">待辦已全數完成</string>
+
+    <!-- #71 狀態列前景常駐快控通知 -->
+    <string name="fg_notif_title_running">懸浮精靈執行中</string>
+    <string name="fg_notif_title_hidden">懸浮精靈已暫時隱藏</string>
+    <string name="fg_notif_subtitle_linked">電腦已連線 · 可直接使用下方快控按鈕</string>
+    <string name="fg_notif_subtitle_offline">單機模式 · 點擊開啟幻影控制台</string>
+    <string name="fg_action_toggle_hide">隱藏精靈</string>
+    <string name="fg_action_toggle_show">顯示精靈</string>
+    <string name="fg_action_voice">觸發語音</string>
+    <string name="fg_action_disconnect">中斷連線</string>
+
+    <!-- #72 手機端遠端審批互動通知 -->
+    <string name="approval_channel_name">電腦 Agent 遠端審批</string>
+    <string name="approval_notif_title">需要審批：%1$s</string>
+    <string name="approval_btn_allow">允許</string>
+    <string name="approval_btn_deny">拒絕</string>
+    <string name="approval_prompt_source">來源：%1$s</string>
+    <string name="approval_prompt_expires">將於 %1$d 秒後自動交由 Agent 詢問</string>
+    <string name="approval_lockscreen_title">鎖屏彈出審批視窗</string>
+    <string name="approval_lockscreen_subtitle">僅在螢幕鎖定時以高優先全螢幕視窗提示緊急審批</string>
+    <string name="approval_event_sent">已送出審批結果：%1$s（%2$s）</string>
+
+    <!-- #73 手機端更新中心升級 -->
+    <string name="update_verifying_sha256">正在驗證 APK SHA-256 雜湊值…</string>
+    <string name="update_sha256_verified">SHA-256 雜湊校驗通過</string>
+    <string name="update_sha256_mismatch">SHA-256 校驗失敗！已刪除損毀的 APK 檔案以確保安全。</string>
+    <string name="update_sha256_skipped">此版本未附帶 .sha256 校驗檔，已略過雜湊驗證</string>
+    <string name="update_sha256_badge_ok">含 SHA-256 校驗</string>
+    <string name="update_sha256_badge_none">無校驗檔</string>
+    <string name="update_progress_label">下載進度 %1$d%%</string>
+</resources>

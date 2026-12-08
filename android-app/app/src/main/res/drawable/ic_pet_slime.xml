@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Slime companion silhouette -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,3.5 C13.2,3.5 14.3,5.6 15.8,7.2 C18.6,9.4 21,11.8 21,15.2 C21,19.1 17.2,21 12,21 C6.8,21 3,19.1 3,15.2 C3,11.8 5.4,9.4 8.2,7.2 C9.7,5.6 10.8,3.5 12,3.5 Z M8.8,13.5 A1.2,1.2 0 1,0 8.8,15.9 A1.2,1.2 0 1,0 8.8,13.5 Z M15.2,13.5 A1.2,1.2 0 1,0 15.2,15.9 A1.2,1.2 0 1,0 15.2,13.5 Z" />
+</vector>

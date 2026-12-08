@@ -28,6 +28,9 @@ import android.os.VibratorManager
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.overlay.PetSyncBus
+import com.hwanshen.phantomshade.widget.LinkStatusWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +43,8 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.SSLContext
@@ -68,7 +73,7 @@ data class SyncedMacro(
 )
 
 /**
- * Pure-JVM parser for the shared-protocol `macros.sync` payload (#36, #64).
+ * Pure-JVM parser for the shared-protocol `macros.sync` / `macro.list` payload (#36, #64).
  * Contract: {"macros": [{"id": "...", "label": "...", "trigger": "..."}]}
  * Safely skips malformed entries or invalid types without throwing.
  */
@@ -98,7 +103,6 @@ object MacroSyncParser {
         } catch (_: Throwable) {
             return emptyList()
         }
-        // Accept either full envelope {"type":"macros.sync","data":{"macros":[...]}} or bare data {"macros":[...]}
         val data = obj.optJSONObject("data") ?: obj
         return parseData(data)
     }
@@ -119,6 +123,8 @@ class LinkClient(
         .build()
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val customHandlers = ConcurrentHashMap<String, (ParsedEnvelope) -> Unit>()
+    @Volatile private var onReconnectedCallback: (() -> Unit)? = null
 
     @Volatile private var webSocket: WebSocket? = null
     @Volatile private var state = State.DISCONNECTED
@@ -143,6 +149,21 @@ class LinkClient(
     init {
         ensureNotificationChannel()
         updateSnapshot { it.copy(recentSent = LinkSecurityStore.getSentAudit(context)) }
+        ApprovalManager.bindSender { requestId, decision, replyTo ->
+            sendApprovalResponse(requestId, decision, replyTo)
+        }
+    }
+
+    fun registerHandler(type: String, handler: (ParsedEnvelope) -> Unit) {
+        customHandlers[type] = handler
+    }
+
+    fun unregisterHandler(type: String) {
+        customHandlers.remove(type)
+    }
+
+    fun setOnReconnected(callback: (() -> Unit)?) {
+        onReconnectedCallback = callback
     }
 
     fun connect(url: String): Boolean {
@@ -268,20 +289,23 @@ class LinkClient(
         }
     }
 
-    // ── receiving features (cross-device pack) ───────────────
+    // ── receiving features (cross-device pack + v2) ───────────
     private fun handleIncoming(text: String) {
-        val msg = try {
-            JSONObject(text)
-        } catch (t: Throwable) {
+        val env = ProtocolParser.parseEnvelope(text)
+        if (env == null) {
             onEvent("Received: $text")
             return
         }
-        when (msg.optString("type")) {
+        val msgType = env.type
+        val data = env.data
+        customHandlers[msgType]?.let { handler ->
+            runCatching { handler(env) }
+        }
+        when (msgType) {
             "hello.ack" -> {
-                val data = msg.optJSONObject("data")
-                val ok = data?.optBoolean("ok", true) ?: true
+                val ok = data.optBoolean("ok", true)
                 if (!ok) {
-                    val err = data?.optString("error", "unauthorized") ?: "unauthorized"
+                    val err = data.optString("error", "unauthorized")
                     wantConnected = false
                     updateSnapshot { it.copy(disconnectReason = DisconnectReason.AUTH_REJECTED) }
                     onEvent("Auth rejected: $err")
@@ -290,7 +314,7 @@ class LinkClient(
                 if (targetHost.isNotBlank()) {
                     LinkSecurityStore.markHostSuccess(context, targetHost, targetPort)
                 }
-                val permsObj = data?.optJSONObject("permissions")
+                val permsObj = data.optJSONObject("permissions")
                 if (permsObj != null) {
                     val granted = GrantedPermissions(
                         allowUrlOpen = permsObj.optBoolean("allowUrlOpen", true),
@@ -301,10 +325,10 @@ class LinkClient(
                     updateSnapshot { it.copy(permissions = granted) }
                 }
                 onEvent("Handshake complete (desktop replied)")
+                onReconnectedCallback?.invoke()
             }
             "pong" -> Unit
             "link.rtt" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val payload = ProtocolParser.parseLinkRtt(data)
                 if (payload.clientTs > 0L) {
                     val rtt = (System.currentTimeMillis() - payload.clientTs).coerceAtLeast(0L)
@@ -312,7 +336,6 @@ class LinkClient(
                 }
             }
             "command.ack" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val ack = ProtocolParser.parseCommandAck(data)
                 val statusStr = if (ack.ok) "ok" else "failed"
                 LinkSecurityStore.updateLatestSentResult(context, statusStr)
@@ -321,7 +344,6 @@ class LinkClient(
                 onEvent("Command ack: $statusStr$detail")
             }
             "error" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val code = data.optString("code", "error")
                 val message = data.optString("message", "")
                 if (code == "permission_denied") {
@@ -331,14 +353,12 @@ class LinkClient(
                 onEvent("Server error [$code]: $message")
             }
             "state.sync" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val state = data.optString("state", "")
                 val message = data.optString("message", "")
-                com.hwanshen.phantomshade.overlay.PetSyncBus.updateDesktopState(state, message)
+                PetSyncBus.updateDesktopState(state, message)
                 onEvent("Desktop state: $state${if (message.isNotEmpty()) " · $message" else ""}")
             }
             "bubble.notify" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val bubbleText = data.optString("text", "")
                 if (bubbleText.isNotEmpty()) {
                     onEvent("Pet bubble: $bubbleText")
@@ -346,15 +366,14 @@ class LinkClient(
                 }
             }
             "findmyphone.ring" -> {
-                onEvent("📞 The desktop is looking for this phone!")
+                onEvent("The desktop is looking for this phone")
                 ringAndVibrate()
             }
             "note.push" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val note = data.optString("text", "")
                 if (note.isNotEmpty()) {
-                    onEvent("📝 Quick note: $note")
-                    showToast("📝 $note")
+                    onEvent("Quick note: $note")
+                    showToast(note)
                     notify("Quick note", note, 1002)
                 }
             }
@@ -363,45 +382,73 @@ class LinkClient(
                     onEvent("Clipboard sync received but disabled (Settings -> Clipboard sync)")
                     return
                 }
-                val data = msg.optJSONObject("data") ?: return
                 val clipText = data.optString("text", "")
                 if (clipText.isNotEmpty()) {
                     setClipboard(clipText)
-                    onEvent("📋 Desktop clipboard received (${clipText.length} chars)")
-                    showToast("📋 Desktop clipboard received")
+                    onEvent("Desktop clipboard received (${clipText.length} chars)")
+                    showToast("Desktop clipboard received")
                 }
             }
+            MsgTypeV2.CLIPBOARD_HISTORY.wire -> {
+                if (!clipboardSyncEnabled) return
+                val hist = ProtocolParser.parseClipboardHistory(data)
+                onEvent("Clipboard history synced (${hist.items.size} items)")
+            }
             "url.open" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val url = data.optString("url", "").trim()
-                // #84: Strict http:// or https:// scheme check (consistent with desktop)
                 if (url.startsWith("http://") || url.startsWith("https://")) {
-                    onEvent("🌐 Opening URL: $url")
+                    onEvent("Opening URL: $url")
                     openUrl(url)
                 }
             }
             "device.status.request" -> sendDeviceStatus()
             "pet.state" -> {
-                val data = msg.optJSONObject("data") ?: return
                 val st = data.optString("state", "")
                 val message = data.optString("message", "")
-                com.hwanshen.phantomshade.overlay.PetSyncBus.updateDesktopState(st, message)
+                PetSyncBus.updateDesktopState(st, message)
+                when {
+                    data.has("visible") -> PetSyncBus.updateRemoteVisibility(data.optBoolean("visible", true))
+                    st.equals("hidden", ignoreCase = true) || st.equals("hide", ignoreCase = true) ->
+                        PetSyncBus.updateRemoteVisibility(false)
+                    st.equals("visible", ignoreCase = true) || st.equals("show", ignoreCase = true) ->
+                        PetSyncBus.updateRemoteVisibility(true)
+                }
                 onEvent("Pet state: $st")
             }
-            "macros.sync" -> {
-                val macros = MacroSyncParser.parseData(msg.optJSONObject("data"))
+            "macros.sync", MsgTypeV2.MACRO_LIST.wire -> {
+                val macros = MacroSyncParser.parseData(data)
                 onMacrosSync(macros)
+                val cachedNames = macros.take(2).joinToString("|") { it.label }
+                context.getSharedPreferences("phantomshade", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(LinkStatusWidgetProvider.KEY_CACHED_MACROS, cachedNames)
+                    .apply()
                 onEvent("Synced ${macros.size} macros from desktop")
             }
-            else -> onEvent("Received: ${msg.optString("type")}")
+            MsgTypeV2.SKIN_THUMB_SYNC.wire -> {
+                val thumb = ProtocolParser.parseSkinThumbSync(data) ?: return
+                PetSyncBus.updateDesktopSkinThumb(thumb.skinId, thumb.name, thumb.thumbBase64)
+                onEvent("Desktop skin thumbnail synced: ${thumb.name}")
+            }
+            MsgTypeV2.APPROVAL_PUSH.wire, MsgType.APPROVAL_REQUEST.wire -> {
+                val push = ProtocolParser.parseApprovalPush(data) ?: return
+                ApprovalManager.onApprovalReceived(context, push, env.id.ifBlank { null })
+                onEvent("Approval requested: ${push.toolName}")
+            }
+            MsgTypeV2.NOTES_SYNC.wire -> {
+                onEvent("Synced notes from desktop")
+            }
+            MsgTypeV2.TODO_SYNC.wire -> {
+                onEvent("Synced todos from desktop")
+            }
+            else -> onEvent("Received: $msgType")
         }
     }
 
     private fun ringAndVibrate() {
         mainHandler.post {
             try {
-                showToast("📞 Your PC is looking for this phone!")
-                // #83: Stop any previous active ringtone and keep strong member reference
+                showToast("Your PC is looking for this phone")
                 runCatching { activeRingtone?.stop() }
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 val ringtone: Ringtone? = RingtoneManager.getRingtone(context, uri)
@@ -419,8 +466,7 @@ class LinkClient(
                         activeRingtone = null
                     }
                 }, 30_000L)
-            } catch (t: Throwable) {
-                // silent mode or no ringtone: at least vibrate
+            } catch (_: Throwable) {
             }
             try {
                 val vibrator = if (Build.VERSION.SDK_INT >= 31) {
@@ -436,9 +482,9 @@ class LinkClient(
                     @Suppress("DEPRECATION")
                     vibrator.vibrate(pattern, -1)
                 }
-            } catch (t: Throwable) {
+            } catch (_: Throwable) {
             }
-            notify("Find my phone", "The desktop is looking for this phone 🔔", 1001)
+            notify("Find my phone", "The desktop is looking for this phone", 1001)
         }
     }
 
@@ -450,7 +496,7 @@ class LinkClient(
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                 )
-            } catch (t: Throwable) {
+            } catch (_: Throwable) {
                 showToast("Cannot open URL: $url")
             }
         }
@@ -460,8 +506,8 @@ class LinkClient(
         mainHandler.post {
             try {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("PhantomShade", text))
-            } catch (t: Throwable) {
+                cm.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), text))
+            } catch (_: Throwable) {
             }
         }
     }
@@ -480,14 +526,14 @@ class LinkClient(
     private fun notify(title: String, text: String, id: Int) {
         try {
             val n = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_stat_shade)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
                 .build()
             NotificationManagerCompat.from(context).notify(id, n)
-        } catch (t: Throwable) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -495,7 +541,7 @@ class LinkClient(
         mainHandler.post {
             try {
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
-            } catch (t: Throwable) {
+            } catch (_: Throwable) {
             }
         }
     }
@@ -503,6 +549,46 @@ class LinkClient(
     // ── sending features ─────────────────────────────────────
     fun send(text: String): Boolean = synchronized(this) {
         webSocket?.send(text) ?: false
+    }
+
+    fun sendEnvelope(
+        type: String,
+        data: JSONObject,
+        replyTo: String? = null,
+        version: Int = LinkProtocolConstants.VERSION,
+    ): Boolean {
+        val msg = JSONObject().apply {
+            put("v", version)
+            put("id", UUID.randomUUID().toString())
+            put("type", type)
+            put("ts", System.currentTimeMillis())
+            put("src", "android-app")
+            put("dst", "desktop-win")
+            if (!replyTo.isNullOrBlank()) put("replyTo", replyTo)
+            put("data", data)
+        }
+        return send(msg.toString())
+    }
+
+    /** #72 approval.response: sends Allow / Deny / Ask back to desktop agent. */
+    fun sendApprovalResponse(requestId: String, decision: String, replyTo: String? = null): Boolean {
+        val cleanDecision = when (decision.trim().lowercase()) {
+            "allow", "deny", "ask" -> decision.trim().lowercase()
+            else -> "ask"
+        }
+        val payload = JSONObject()
+            .put("requestId", requestId)
+            .put("decision", cleanDecision)
+        val sent = sendEnvelope(MsgType.APPROVAL_RESPONSE.wire, payload, replyTo = replyTo)
+        LinkSecurityStore.recordSentCommand(
+            context,
+            type = MsgType.APPROVAL_RESPONSE.wire,
+            summary = "$requestId:$cleanDecision",
+            result = if (sent) "sent" else "failed",
+        )
+        updateSnapshot { it.copy(recentSent = LinkSecurityStore.getSentAudit(context)) }
+        onEvent(context.getString(R.string.approval_event_sent, cleanDecision, requestId))
+        return sent
     }
 
     /** voice.command: forwards a voice/manual command to the Windows desktop for execution. */

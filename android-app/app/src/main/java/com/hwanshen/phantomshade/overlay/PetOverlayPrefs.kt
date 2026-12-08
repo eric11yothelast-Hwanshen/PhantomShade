@@ -3,8 +3,12 @@ package com.hwanshen.phantomshade.overlay
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import com.hwanshen.phantomshade.R
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CopyOnWriteArraySet
@@ -12,9 +16,50 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** #63 Built-in vector character presets for the Android floating pet (matching desktop styles). */
+enum class PetCharacterPreset(
+    val id: String,
+    @DrawableRes val drawableRes: Int,
+    @StringRes val labelRes: Int,
+) {
+    GHOST("ghost", R.drawable.ic_pet_ghost, R.string.pet_char_ghost),
+    NEKO("neko", R.drawable.ic_pet_neko, R.string.pet_char_neko),
+    BOT("bot", R.drawable.ic_pet_bot, R.string.pet_char_bot),
+    SLIME("slime", R.drawable.ic_pet_slime, R.string.pet_char_slime);
+
+    companion object {
+        fun fromId(id: String?): PetCharacterPreset =
+            entries.firstOrNull { it.id == id?.trim()?.lowercase() } ?: GHOST
+    }
+}
+
+enum class LongPressResult {
+    UNLOCK_POSITION,
+    TEMP_HIDE,
+}
+
+/**
+ * Pure-JVM interaction & visibility policy for #74 floating pet gestures & fullscreen auto-hide.
+ */
+object PetInteractionLogic {
+    const val UNLOCK_HOLD_MS = 2_000L
+    const val HIDE_LONG_PRESS_MS = 600L
+
+    fun canStartDrag(positionLocked: Boolean): Boolean = !positionLocked
+
+    fun resolveLongPressAction(positionLocked: Boolean): LongPressResult =
+        if (positionLocked) LongPressResult.UNLOCK_POSITION else LongPressResult.TEMP_HIDE
+
+    fun shouldAutoHideForFullscreen(
+        autoHideEnabled: Boolean,
+        isLandscape: Boolean,
+        isFullscreenMetrics: Boolean,
+    ): Boolean = autoHideEnabled && isLandscape && isFullscreenMetrics
+}
+
 /**
  * SharedPreferences keys, avatar file helpers, radial menu polar math,
- * and cross-component sync bus for Shell 2 (#26, #27, #28, #92).
+ * and cross-component sync bus (#26, #27, #28, #63, #74, #92).
  */
 object PetOverlayPrefs {
     const val PREFS_NAME = "phantomshade"
@@ -25,6 +70,9 @@ object PetOverlayPrefs {
     const val KEY_EDGE_PEEK_RATIO = "petEdgePeekRatio"
     const val KEY_AVATAR_PATH = "petAvatarPath"
     const val KEY_AVATAR_SHAPE = "petAvatarShape"
+    const val KEY_LOCK_POSITION = "petLockPosition"
+    const val KEY_AUTO_HIDE_FULLSCREEN = "petAutoHideFullscreen"
+    const val KEY_BUILTIN_CHARACTER = "petBuiltinCharacter"
 
     const val SHAPE_CIRCLE = "circle"
     const val SHAPE_ROUNDED = "rounded"
@@ -76,6 +124,30 @@ object PetOverlayPrefs {
         notifySettingsChanged(context)
     }
 
+    fun isPositionLocked(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LOCK_POSITION, false)
+
+    fun setPositionLocked(context: Context, locked: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LOCK_POSITION, locked).apply()
+        notifySettingsChanged(context)
+    }
+
+    fun isAutoHideFullscreen(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_HIDE_FULLSCREEN, true)
+
+    fun setAutoHideFullscreen(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_HIDE_FULLSCREEN, enabled).apply()
+        notifySettingsChanged(context)
+    }
+
+    fun getBuiltinCharacter(context: Context): PetCharacterPreset =
+        PetCharacterPreset.fromId(prefs(context).getString(KEY_BUILTIN_CHARACTER, PetCharacterPreset.GHOST.id))
+
+    fun setBuiltinCharacter(context: Context, preset: PetCharacterPreset) {
+        prefs(context).edit().putString(KEY_BUILTIN_CHARACTER, preset.id).apply()
+        notifySettingsChanged(context)
+    }
+
     fun getAvatarPath(context: Context): String? {
         val path = prefs(context).getString(KEY_AVATAR_PATH, null) ?: return null
         return if (path.isNotBlank() && File(path).isFile) path else null
@@ -107,7 +179,6 @@ object PetOverlayPrefs {
                 ?.takeIf { it in setOf("png", "gif", "webp", "jpg", "jpeg") }
                 ?: "png"
             val avatarDir = File(context.filesDir, "pet_avatar").apply { mkdirs() }
-            // Remove older avatar files so only the active one stays on disk
             avatarDir.listFiles()?.forEach { it.delete() }
             val outFile = File(avatarDir, "avatar.$ext")
             resolver.openInputStream(uri)?.use { input ->
@@ -145,11 +216,9 @@ object PetOverlayPrefs {
         PetSyncBus.notifySettingsChanged()
     }
 
-    /**
-     * Pure polar-coordinate layout for the radial/fan quick menu (#27).
-     * When docked on the left edge, items fan rightward (-72° to +72°).
-     * When docked on the right edge, items fan leftward (108° to 252°).
-     */
+    fun isLandscapeConfig(context: Context): Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     fun computeRadialMenuOffsets(
         count: Int,
         radiusPx: Float,
@@ -173,8 +242,7 @@ object PetOverlayPrefs {
 }
 
 /**
- * In-process sync bus bridging LinkClient -> FloatingPetService & PetScreen (#28, #92)
- * without modifying AppStateHolder.kt or shared-protocol.
+ * In-process sync bus bridging LinkClient -> FloatingPetService & PetScreen (#28, #74, #92).
  */
 object PetSyncBus {
     @Volatile
@@ -185,8 +253,17 @@ object PetSyncBus {
     var desktopSkinName: String = ""
         private set
 
+    @Volatile
+    var remoteVisible: Boolean = true
+        private set
+
+    @Volatile
+    var desktopSkinThumbBase64: String = ""
+        private set
+
     private val stateListeners = CopyOnWriteArraySet<(String, String) -> Unit>()
     private val settingsListeners = CopyOnWriteArraySet<() -> Unit>()
+    private val visibilityListeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
 
     fun updateDesktopState(state: String, message: String = "") {
         val cleanState = state.trim().ifEmpty { "idle" }
@@ -200,10 +277,25 @@ object PetSyncBus {
         }
         val skinSnapshot = desktopSkinName
         stateListeners.forEach { listener ->
-            try {
-                listener(cleanState, skinSnapshot)
-            } catch (_: Throwable) {
-            }
+            runCatching { listener(cleanState, skinSnapshot) }
+        }
+    }
+
+    fun updateRemoteVisibility(visible: Boolean) {
+        remoteVisible = visible
+        visibilityListeners.forEach { listener ->
+            runCatching { listener(visible) }
+        }
+    }
+
+    fun updateDesktopSkinThumb(skinId: String, name: String, thumbBase64: String) {
+        if (name.isNotBlank()) desktopSkinName = name
+        else if (skinId.isNotBlank()) desktopSkinName = skinId
+        if (thumbBase64.isNotBlank()) desktopSkinThumbBase64 = thumbBase64
+        val st = desktopState
+        val skin = desktopSkinName
+        stateListeners.forEach { listener ->
+            runCatching { listener(st, skin) }
         }
     }
 
@@ -223,12 +315,17 @@ object PetSyncBus {
         settingsListeners.remove(listener)
     }
 
+    fun addVisibilityListener(listener: (Boolean) -> Unit) {
+        visibilityListeners.add(listener)
+    }
+
+    fun removeVisibilityListener(listener: (Boolean) -> Unit) {
+        visibilityListeners.remove(listener)
+    }
+
     fun notifySettingsChanged() {
         settingsListeners.forEach { listener ->
-            try {
-                listener()
-            } catch (_: Throwable) {
-            }
+            runCatching { listener() }
         }
     }
 }

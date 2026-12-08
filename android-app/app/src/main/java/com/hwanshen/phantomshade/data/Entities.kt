@@ -75,3 +75,52 @@ data class PendingCommandEntity(
     val retryCount: Int = 0,
     val createdAtMs: Long,
 )
+
+/**
+ * Bidirectional synced quick note (#66, Protocol v2 `notes.sync`).
+ */
+@Entity(
+    tableName = "notes",
+    indices = [
+        Index(value = ["updatedAt"]),
+        Index(value = ["pinned", "updatedAt"]),
+    ],
+)
+data class NoteEntity(
+    @PrimaryKey val id: String,
+    val content: String,
+    val pinned: Boolean = false,
+    val deleted: Boolean = false,
+    val updatedAt: Long,
+    val createdAt: Long = updatedAt,
+    val syncedAt: Long = 0L,
+)
+
+/**
+ * Bidirectional synced todo task (#66, Protocol v2 `todo.sync`).
+ */
+@Entity(
+    tableName = "todos",
+    indices = [
+        Index(value = ["done", "updatedAt"]),
+        Index(value = ["updatedAt"]),
+    ],
+)
+data class TodoEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val done: Boolean = false,
+    val dueAt: Long? = null,
+    val priority: Int = PRIORITY_NORMAL,
+    val deleted: Boolean = false,
+    val updatedAt: Long,
+    val createdAt: Long = updatedAt,
+    val syncedAt: Long = 0L,
+) {
+    companion object {
+        const val PRIORITY_LOW = 0
+        const val PRIORITY_NORMAL = 1
+        const val PRIORITY_HIGH = 2
+    }
+}
+
