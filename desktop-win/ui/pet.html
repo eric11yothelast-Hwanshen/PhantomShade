@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,44 +8,40 @@
 </head>
 <body data-state="idle" data-hidden="false" data-clickthrough="false">
   <div id="stage">
-    <div id="pet" title="Single-click: menu · Double-click: command · Drag: move · Rub: pet">
+    <div id="pet" data-i18n-title="pet.tooltip.pet" title="Desktop Pet">
       <div id="pet-renderer" data-mode="emoji">
         <span id="pet-emoji" class="pet-layer">👻</span>
-        <img id="pet-img" class="pet-layer hidden" alt="Pet skin" draggable="false" />
+        <img id="pet-img" class="pet-layer hidden" alt="" draggable="false" />
         <canvas id="pet-canvas" class="pet-layer hidden" width="96" height="96"></canvas>
       </div>
       <span id="badge"></span>
-      <span id="ct-badge" class="hidden" title="Click-through active (hold modifier key to interact)">CT</span>
+      <span id="ct-badge" class="hidden"></span>
+    </div>
+
+    <div id="scale-hud" class="hidden" aria-live="polite">100%</div>
+
+    <div id="hover-card" class="hidden" aria-live="polite">
+      <div id="hover-card-title"></div>
+      <div id="hover-card-body"></div>
     </div>
 
     <div id="bubble" class="hidden">
       <div id="bubble-text"></div>
       <div id="bubble-actions" class="hidden">
-        <button id="btn-allow">Allow</button>
-        <button id="btn-deny">Deny</button>
+        <button id="btn-allow" type="button" data-i18n="pet.approval.allow">Allow</button>
+        <button id="btn-deny" type="button" data-i18n="pet.approval.deny">Deny</button>
       </div>
     </div>
 
-    <!-- Quick menu shown on single-click -->
-    <div id="menu" class="hidden">
-      <button class="menu-btn" data-act="command">⌨️ Command</button>
-      <button class="menu-btn" data-act="settings">⚙️ Settings</button>
-      <button class="menu-btn" data-act="tools">🧰 Tools</button>
-      <button class="menu-btn" data-act="clickthrough">🖱️ Pass-thru</button>
-      <button class="menu-btn" data-act="about">ℹ️ About &amp; Updates</button>
-      <button class="menu-btn" data-act="history">📜 History</button>
-      <button class="menu-btn" data-act="dnd">🔕 Do Not Disturb</button>
-      <button class="menu-btn" data-act="console">🖥 Console</button>
-      <button class="menu-btn" data-act="hide">🙈 Hide</button>
-      <button class="menu-btn" data-act="help">❓ Help</button>
-      <button class="menu-btn danger" data-act="quit">✖ Quit</button>
-    </div>
+    <!-- Semi-circular frosted-glass radial quick menu (#19) -->
+    <div id="radial-backdrop" class="hidden"></div>
+    <div id="radial-menu" class="hidden" role="menu"></div>
 
     <!-- Tools submenu (dynamically populated via api.list_ext_windows) -->
     <div id="tools-menu" class="hidden">
       <div class="submenu-header">
-        <span>🧰 Tools</span>
-        <button id="tools-back" class="submenu-back">← Back</button>
+        <span data-i18n="pet.menu.tools">Tools</span>
+        <button id="tools-back" type="button" class="submenu-back" data-i18n="pet.menu.back">← Back</button>
       </div>
       <div id="tools-list"></div>
     </div>
@@ -54,17 +50,18 @@
     <div id="panel" class="hidden">
       <div id="panel-header">
         <span id="panel-title"></span>
-        <button id="panel-close">✕</button>
+        <button id="panel-close" type="button">✕</button>
       </div>
       <div id="panel-body"></div>
     </div>
 
     <div id="commander" class="hidden">
-      <input id="command-input" type="text" placeholder="Type a command..." />
-      <button id="command-send">Run</button>
+      <input id="command-input" type="text" data-i18n-placeholder="pet.input.placeholder" placeholder="Ask or type a command…" />
+      <button id="command-send" type="button" data-i18n="pet.input.send">Run</button>
     </div>
   </div>
 
+  <script src="shared/bridge.js"></script>
   <script src="pet.js"></script>
 </body>
 </html>
