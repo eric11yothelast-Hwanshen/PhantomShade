@@ -109,7 +109,7 @@ fun GlobalSearchOverlay(
             )
         }
 
-    val pairedHosts = remember { LinkSecurityStore.listHosts(context) }
+    val pairedHosts = remember { LinkSecurityStore.getPairedHosts(context) }
     val commandHits = remember(state.linkEvents.size, voiceHistory) {
         val fromRoom = voiceHistory.map {
             GlobalSearchEngine.CommandHit(
