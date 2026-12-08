@@ -140,7 +140,7 @@ class AppStateViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
-        DbMaintenance.schedulePeriodicMaintenance(appCtx, ShadePrefs.getDbRetentionDays(appCtx))
+        DbMaintenance.ensurePeriodicMaintenanceScheduled(appCtx)
         viewModelScope.launch(Dispatchers.IO) {
             refreshMetricsNow()
         }
