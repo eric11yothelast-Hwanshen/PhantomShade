@@ -113,11 +113,22 @@ jobs:
           PYTHONIOENCODING: "utf-8"
         run: |
           $tests = Get-ChildItem -Path "desktop-win\tests\test_*.py" | Sort-Object Name
+          if (-not $tests) {
+            Write-Error "No test_*.py files found under desktop-win\tests"
+            exit 1
+          }
           foreach ($t in $tests) {
             Write-Host "=== Running $($t.Name) ==="
-            python $t.FullName
-            if ($LASTEXITCODE -ne 0) {
-              exit $LASTEXITCODE
+            $out = & python $t.FullName 2>&1
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              Write-Host "$out"
+              $lines = @($out | ForEach-Object { "$_" }) | Select-Object -Last 45
+              $msg = ($lines -join " | ")
+              if ($msg.Length -gt 1500) { $msg = $msg.Substring($msg.Length - 1500) }
+              $msg = $msg -replace "%", "%25" -replace "`r", "%0D" -replace "`n", "%0A"
+              Write-Host "::error title=TEST FAILURE $($t.Name)::$msg"
+              exit $code
             }
           }
 

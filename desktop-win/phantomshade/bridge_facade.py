@@ -351,9 +351,9 @@ def _compat_get_settings(target: Any) -> types.MethodType:
             safe = json.loads(json.dumps(cfg))
         except Exception:
             safe = {}
-        if isinstance(safe, dict):
-            tok = safe.get("token")
-            safe["token"] = "***REDACTED***" if tok else ""
+        if isinstance(safe, dict) and "token" in safe:
+            safe["tokenSet"] = bool(safe.get("token"))
+            safe["token"] = "***REDACTED***" if safe.get("token") else ""
         return json.dumps(safe, ensure_ascii=False)
 
     get_settings.__name__ = "get_settings"
