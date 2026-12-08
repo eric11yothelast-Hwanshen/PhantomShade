@@ -65,6 +65,8 @@ android {
     }
     buildFeatures {
         compose true
+        aidl true
+        buildConfig true
     }
 
     testOptions {
@@ -86,7 +88,7 @@ ksp {
 }
 
 dependencies {
-    ['deps_shell1.gradle', 'deps_shell2.gradle', 'deps_shell3.gradle'].each { f ->
+    ['deps_shell1.gradle', 'deps_shell2.gradle', 'deps_shell3.gradle', 'deps_shell5.gradle'].each { f ->
         if (file(f).exists()) apply from: f
     }
 

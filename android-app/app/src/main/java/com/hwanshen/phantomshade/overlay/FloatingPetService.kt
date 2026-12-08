@@ -1,13 +1,12 @@
-// PhantomShade - global floating pet service (Shell 2 overhaul)
-// - #26: Custom PNG/WebP/GIF avatar (ImageDecoder + AnimatedImageDrawable on API 28+,
-//        BitmapFactory fallback on API 26-27) with Circle / Rounded / Original clipping,
-//        fallback 👽 Emoji when unset.
-// - #27: Persisted position, continuous 50%-200% scale, idle alpha, edge peek ratio
-//        (40%/60%/80%), and single-tap radial/fan quick menu with spring/overshoot motion.
-// - #28: Live desktop state badge dot & short label synced via PetSyncBus.
-// - #79: Single-tap opens radial menu (no more "Double-tap" Toast spam); double-tap opens input.
-// - #80: onStartCommand returns START_STICKY so the service recovers cleanly when killed.
-// - #92: Live BroadcastReceiver + SharedPreferences listener updates running overlay immediately.
+// PhantomShade - global floating pet service (Shell 2 + Shell 5 v0.8.0 overhaul)
+// - #26/#63: Custom PNG/WebP/GIF avatar with Circle / Rounded / Original clipping,
+//            built-in 4 vector characters (no emoji), accent styling & lock dot.
+// - #27/#79: Persisted position, continuous 50%-200% scale, idle alpha, edge peek ratio
+//            (40%/60%/80%), single-tap radial menu (zero emoji), double-tap command/AI input.
+// - #66: Radial Quick Note trigger & floating quick-note input synced to Room + PC.
+// - #71: Persistent foreground notification with 3 quick action buttons (Show/Hide, Voice, Disconnect).
+// - #74: Position lock (drag disabled, 2s long-press unlock), 600ms hold temp-hide,
+//        fullscreen landscape auto-hide, and desktop remote pet.state visibility.
 package com.hwanshen.phantomshade.overlay
 
 import android.animation.ValueAnimator
@@ -22,11 +21,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.Point
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -37,9 +38,11 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
@@ -49,43 +52,81 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import com.hwanshen.phantomshade.MainActivity
 import com.hwanshen.phantomshade.R
+import com.hwanshen.phantomshade.data.AppDatabaseHolder
+import com.hwanshen.phantomshade.data.NoteEntity
+import com.hwanshen.phantomshade.service.PetNotificationActionReceiver
+import com.hwanshen.phantomshade.ui.theme.AccentPreset
+import com.hwanshen.phantomshade.util.ShadePrefs
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
-/** Command bus: floating pet input -> handler registered by MainActivity (WebSocket forwarding etc.). */
+/** Command bus: floating pet overlay & widgets -> app-scoped handlers. */
 object CommandBus {
     @Volatile
     var handler: ((String) -> Unit)? = null
+
+    @Volatile
+    var disconnectHandler: (() -> Unit)? = null
+
+    @Volatile
+    var quickNoteHandler: ((String) -> Unit)? = null
+
+    @Volatile
+    var openAiChatHandler: ((String) -> Unit)? = null
 }
 
 class FloatingPetService : Service() {
 
     private lateinit var windowManager: WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private var petView: FrameLayout? = null
     private var petParams: WindowManager.LayoutParams? = null
     private var avatarImageView: ImageView? = null
-    private var emojiTextView: TextView? = null
+    private var vectorAvatarView: ImageView? = null
     private var statusBadgeDot: View? = null
+    private var lockBadgeView: ImageView? = null
     private var animatedDrawable: AnimatedImageDrawable? = null
 
     private var radialMenuView: FrameLayout? = null
     private var inputView: LinearLayout? = null
+    private var quickNoteView: LinearLayout? = null
     private var lastTapAt = 0L
     private var isDocked = false
 
+    @Volatile
+    private var userTempHidden = false
+
+    @Volatile
+    private var fullscreenHidden = false
+
+    @Volatile
+    private var remoteHidden = !PetSyncBus.remoteVisible
+
+    private var pendingLongPress: Runnable? = null
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        mainHandler.post { applyLiveAppearance() }
+        mainHandler.post {
+            applyLiveAppearance()
+            evaluateFullscreenAutoHide()
+        }
     }
 
     private val settingsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == PetOverlayPrefs.ACTION_PET_SETTINGS_CHANGED) {
-                mainHandler.post { applyLiveAppearance() }
+                mainHandler.post {
+                    applyLiveAppearance()
+                    evaluateFullscreenAutoHide()
+                }
             }
         }
     }
@@ -95,13 +136,24 @@ class FloatingPetService : Service() {
     }
 
     private val syncSettingsListener: () -> Unit = {
-        mainHandler.post { applyLiveAppearance() }
+        mainHandler.post {
+            applyLiveAppearance()
+            evaluateFullscreenAutoHide()
+        }
+    }
+
+    private val syncVisibilityListener: (Boolean) -> Unit = { visible ->
+        mainHandler.post {
+            remoteHidden = !visible
+            recomputePetVisibility()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         ensureChannel()
         PetOverlayPrefs.prefs(this).registerOnSharedPreferenceChangeListener(prefsListener)
@@ -114,13 +166,14 @@ class FloatingPetService : Service() {
         }
         PetSyncBus.addStateListener(syncStateListener)
         PetSyncBus.addSettingsListener(syncSettingsListener)
+        PetSyncBus.addVisibilityListener(syncVisibilityListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(
                 this,
-                "Please grant the 'Display over other apps' permission first",
+                getString(R.string.pet_overlay_perm_required),
                 Toast.LENGTH_LONG,
             ).show()
             stopSelf()
@@ -131,13 +184,76 @@ class FloatingPetService : Service() {
         } catch (_: Throwable) {
             // Android 13+ without notification permission: service still runs.
         }
+        when (intent?.action) {
+            ACTION_TOGGLE_VISIBILITY -> toggleTemporaryHidden()
+            ACTION_REFRESH_NOTIFICATION -> refreshNotification()
+            ACTION_REEVALUATE_VISIBILITY -> evaluateFullscreenAutoHide()
+        }
         if (petView == null) {
             showPet()
         } else {
             applyLiveAppearance()
+            evaluateFullscreenAutoHide()
         }
-        // #80: START_STICKY so Android automatically recreates the floating pet after process kill.
         return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        mainHandler.post {
+            evaluateFullscreenAutoHide()
+        }
+    }
+
+    private fun toggleTemporaryHidden() {
+        userTempHidden = !userTempHidden
+        if (userTempHidden) {
+            hideRadialMenu()
+            hideCommandInput()
+            hideQuickNoteInput()
+        }
+        recomputePetVisibility()
+    }
+
+    private fun recomputePetVisibility() {
+        val shouldHide = userTempHidden || fullscreenHidden || remoteHidden
+        if (shouldHide) {
+            hideRadialMenu()
+        }
+        petView?.visibility = if (shouldHide) View.GONE else View.VISIBLE
+        refreshNotification()
+    }
+
+    private fun evaluateFullscreenAutoHide() {
+        val autoHide = PetOverlayPrefs.isAutoHideFullscreen(this)
+        val isLandscape = PetOverlayPrefs.isLandscapeConfig(this)
+        val fullscreen = isLandscape && detectFullscreenMetrics()
+        fullscreenHidden = PetInteractionLogic.shouldAutoHideForFullscreen(
+            autoHideEnabled = autoHide,
+            isLandscape = isLandscape,
+            isFullscreenMetrics = fullscreen,
+        )
+        recomputePetVisibility()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun detectFullscreenMetrics(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val insets = windowManager.currentWindowMetrics.windowInsets
+                !insets.isVisible(WindowInsets.Type.statusBars()) ||
+                    !insets.isVisible(WindowInsets.Type.navigationBars())
+            } else {
+                val usable = Point()
+                val real = Point()
+                val disp = windowManager.defaultDisplay
+                disp.getSize(usable)
+                disp.getRealSize(real)
+                usable.x == real.x && usable.y == real.y
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun ensureChannel() {
@@ -145,31 +261,102 @@ class FloatingPetService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(
                 NotificationChannel(
-                    CHANNEL_ID, "Floating pet", NotificationManager.IMPORTANCE_LOW
-                ).apply { setShowBadge(false) }
+                    CHANNEL_ID,
+                    getString(R.string.pet_channel_name),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { setShowBadge(false) },
             )
         }
     }
 
+    private fun refreshNotification() {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(NOTIF_ID, buildNotification())
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun buildNotification(): Notification {
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("PhantomShade floating pet running")
-            .setContentText("Tap to return to PhantomShade")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
+        val linked = PetOverlayPrefs.prefs(this).getBoolean("linkConnected", false)
+        val hidden = userTempHidden || fullscreenHidden || remoteHidden
+        val title = getString(
+            if (hidden) R.string.fg_notif_title_hidden else R.string.fg_notif_title_running,
+        )
+        val subtitle = getString(
+            if (linked) R.string.fg_notif_subtitle_linked else R.string.fg_notif_subtitle_offline,
+        )
+
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val openPending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+            piFlags,
+        )
+
+        val toggleIntent = PendingIntent.getBroadcast(
+            this,
+            101,
+            Intent(this, PetNotificationActionReceiver::class.java).setAction(
+                PetNotificationActionReceiver.ACTION_TOGGLE_HIDE,
+            ),
+            piFlags,
+        )
+        val voiceIntent = PendingIntent.getBroadcast(
+            this,
+            102,
+            Intent(this, PetNotificationActionReceiver::class.java).setAction(
+                PetNotificationActionReceiver.ACTION_TRIGGER_VOICE,
+            ),
+            piFlags,
+        )
+        val disconnectIntent = PendingIntent.getBroadcast(
+            this,
+            103,
+            Intent(this, PetNotificationActionReceiver::class.java).setAction(
+                PetNotificationActionReceiver.ACTION_DISCONNECT_PC,
+            ),
+            piFlags,
+        )
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(title)
+            .setContentText(subtitle)
+            .setSmallIcon(R.drawable.ic_stat_shade)
             .setOngoing(true)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0,
-                )
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPending)
+            .addAction(
+                R.drawable.ic_action_eye,
+                getString(if (hidden) R.string.fg_action_toggle_show else R.string.fg_action_toggle_hide),
+                toggleIntent,
             )
-            .build()
+            .addAction(
+                R.drawable.ic_action_mic,
+                getString(R.string.fg_action_voice),
+                voiceIntent,
+            )
+
+        if (linked) {
+            builder.addAction(
+                R.drawable.ic_action_disconnect,
+                getString(R.string.fg_action_disconnect),
+                disconnectIntent,
+            )
+        }
+        return builder.build()
     }
 
     private fun dp(value: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).roundToInt()
+
+    private fun accentColorArgb(): Int {
+        val preset = AccentPreset.fromId(ShadePrefs.getAccentPresetId(this))
+        return preset.lightPrimary.toArgb()
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showPet() {
@@ -188,9 +375,10 @@ class FloatingPetService : Service() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
         }
-        val emojiView = TextView(this).apply {
-            text = "👽"
-            gravity = Gravity.CENTER
+        val vecView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = dp(10f)
+            setPadding(pad, pad, pad, pad)
             visibility = View.VISIBLE
         }
         val badgeDot = View(this).apply {
@@ -200,15 +388,35 @@ class FloatingPetService : Service() {
                 setStroke(dp(1.5f), Color.WHITE)
             }
         }
+        val lockIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_action_lock)
+            setColorFilter(Color.WHITE)
+            val pad = dp(2.5f)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xD91E293B.toInt())
+                setStroke(dp(1f), accentColorArgb())
+            }
+            visibility = if (PetOverlayPrefs.isPositionLocked(this@FloatingPetService)) View.VISIBLE else View.GONE
+        }
 
         container.addView(imgView, FrameLayout.LayoutParams(petSizePx, petSizePx, Gravity.CENTER))
-        container.addView(emojiView, FrameLayout.LayoutParams(petSizePx, petSizePx, Gravity.CENTER))
+        container.addView(vecView, FrameLayout.LayoutParams(petSizePx, petSizePx, Gravity.CENTER))
         val badgeSize = dp(12f)
         container.addView(
             badgeDot,
             FrameLayout.LayoutParams(badgeSize, badgeSize, Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(2f)
                 marginEnd = dp(2f)
+            },
+        )
+        val lockSize = dp(16f)
+        container.addView(
+            lockIcon,
+            FrameLayout.LayoutParams(lockSize, lockSize, Gravity.TOP or Gravity.START).apply {
+                topMargin = dp(2f)
+                marginStart = dp(2f)
             },
         )
 
@@ -230,8 +438,11 @@ class FloatingPetService : Service() {
         var startPx = 0
         var startPy = 0
         var dragging = false
+        var longPressTriggered = false
+        var lastLockedToastMs = 0L
 
         container.setOnTouchListener { _, event ->
+            val locked = PetOverlayPrefs.isPositionLocked(this@FloatingPetService)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
@@ -239,16 +450,66 @@ class FloatingPetService : Service() {
                     startPx = params.x
                     startPy = params.y
                     dragging = false
+                    longPressTriggered = false
                     isDocked = false
                     container.alpha = 1f
+                    pendingLongPress?.let { mainHandler.removeCallbacks(it) }
+                    val delayMs = if (locked) {
+                        PetInteractionLogic.UNLOCK_HOLD_MS
+                    } else {
+                        PetInteractionLogic.HIDE_LONG_PRESS_MS
+                    }
+                    val task = Runnable {
+                        longPressTriggered = true
+                        container.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        when (PetInteractionLogic.resolveLongPressAction(locked)) {
+                            LongPressResult.UNLOCK_POSITION -> {
+                                PetOverlayPrefs.setPositionLocked(this@FloatingPetService, false)
+                                applyLiveAppearance()
+                                Toast.makeText(
+                                    this@FloatingPetService,
+                                    getString(R.string.pet_toast_unlocked),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                            LongPressResult.TEMP_HIDE -> {
+                                userTempHidden = true
+                                recomputePetVisibility()
+                                Toast.makeText(
+                                    this@FloatingPetService,
+                                    getString(R.string.pet_toast_temp_hidden),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    }
+                    pendingLongPress = task
+                    mainHandler.postDelayed(task, delayMs)
                     true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (!dragging && dx * dx + dy * dy > 81) {
-                        dragging = true
-                        hideRadialMenu()
+                    if (dx * dx + dy * dy > 81f) {
+                        pendingLongPress?.let { mainHandler.removeCallbacks(it) }
+                        pendingLongPress = null
+                        if (!PetInteractionLogic.canStartDrag(locked)) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastLockedToastMs > 2_500L) {
+                                lastLockedToastMs = now
+                                Toast.makeText(
+                                    this@FloatingPetService,
+                                    getString(R.string.pet_toast_locked),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                            return@setOnTouchListener true
+                        }
+                        if (!dragging) {
+                            dragging = true
+                            hideRadialMenu()
+                        }
                     }
                     if (dragging) {
                         val (sw, sh) = screenBounds()
@@ -260,10 +521,16 @@ class FloatingPetService : Service() {
                     }
                     true
                 }
+
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) stickToEdge(container, params) else handleTap()
+                    pendingLongPress?.let { mainHandler.removeCallbacks(it) }
+                    pendingLongPress = null
+                    if (!longPressTriggered) {
+                        if (dragging) stickToEdge(container, params) else handleTap()
+                    }
                     true
                 }
+
                 else -> false
             }
         }
@@ -271,10 +538,12 @@ class FloatingPetService : Service() {
         petView = container
         petParams = params
         avatarImageView = imgView
-        emojiTextView = emojiView
+        vectorAvatarView = vecView
         statusBadgeDot = badgeDot
+        lockBadgeView = lockIcon
         windowManager.addView(container, params)
         applyLiveAppearance()
+        evaluateFullscreenAutoHide()
     }
 
     private fun computePetSizePx(scale: Float): Int {
@@ -282,24 +551,26 @@ class FloatingPetService : Service() {
         return dp(baseDp).coerceAtLeast(dp(32f))
     }
 
-    /** #92: Immediately apply size, opacity, avatar image, shape clipping, and badge without restarting. */
+    /** #92 / #63 / #74: Apply scale, opacity, built-in vector/custom avatar, shape, and lock indicator live. */
     private fun applyLiveAppearance() {
         val container = petView ?: return
         val params = petParams ?: return
         val imgView = avatarImageView ?: return
-        val emojiView = emojiTextView ?: return
+        val vecView = vectorAvatarView ?: return
 
         val scale = PetOverlayPrefs.getScale(this)
         val sizePx = computePetSizePx(scale)
         params.width = sizePx
         params.height = sizePx
         imgView.layoutParams = FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER)
-        emojiView.layoutParams = FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER)
-        emojiView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36f * scale)
+        vecView.layoutParams = FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER)
 
         val avatarPath = PetOverlayPrefs.getAvatarPath(this)
         val shape = PetOverlayPrefs.getAvatarShape(this)
-        bindAvatarImage(imgView, emojiView, avatarPath, shape)
+        bindAvatarImage(imgView, vecView, avatarPath, shape)
+
+        lockBadgeView?.visibility =
+            if (PetOverlayPrefs.isPositionLocked(this)) View.VISIBLE else View.GONE
 
         if (isDocked) {
             container.alpha = PetOverlayPrefs.getIdleAlpha(this)
@@ -311,27 +582,39 @@ class FloatingPetService : Service() {
         }
     }
 
-    /** #26: Render PNG/WebP/GIF from filesDir with Circle / Rounded / Original clipping, or fallback 👽. */
+    /** #26 & #63: Render PNG/WebP/GIF with clipping or crisp tinted vector preset (zero emoji). */
     private fun bindAvatarImage(
         imgView: ImageView,
-        emojiView: TextView,
+        vecView: ImageView,
         avatarPath: String?,
         shape: String,
     ) {
         animatedDrawable?.stop()
         animatedDrawable = null
 
-        if (avatarPath == null) {
+        fun applyBuiltinVector() {
+            val preset = PetOverlayPrefs.getBuiltinCharacter(this)
+            val accent = accentColorArgb()
+            vecView.setImageResource(preset.drawableRes)
+            vecView.setColorFilter(Color.WHITE)
+            vecView.background = GradientDrawable().apply {
+                this.shape = GradientDrawable.OVAL
+                setColor(0xE0121722.toInt())
+                setStroke(dp(2f), accent)
+            }
             imgView.setImageDrawable(null)
             imgView.visibility = View.GONE
-            emojiView.visibility = View.VISIBLE
+            vecView.visibility = View.VISIBLE
+        }
+
+        if (avatarPath == null) {
+            applyBuiltinVector()
             return
         }
 
         val file = File(avatarPath)
         if (!file.isFile) {
-            imgView.visibility = View.GONE
-            emojiView.visibility = View.VISIBLE
+            applyBuiltinVector()
             return
         }
 
@@ -360,8 +643,7 @@ class FloatingPetService : Service() {
         }
 
         if (!loaded) {
-            imgView.visibility = View.GONE
-            emojiView.visibility = View.VISIBLE
+            applyBuiltinVector()
             return
         }
 
@@ -375,6 +657,7 @@ class FloatingPetService : Service() {
                     }
                 }
             }
+
             PetOverlayPrefs.SHAPE_ROUNDED -> {
                 imgView.scaleType = ImageView.ScaleType.CENTER_CROP
                 imgView.clipToOutline = true
@@ -385,8 +668,8 @@ class FloatingPetService : Service() {
                     }
                 }
             }
+
             else -> {
-                // Original aspect ratio with transparent background preserved
                 imgView.scaleType = ImageView.ScaleType.FIT_CENTER
                 imgView.clipToOutline = false
                 imgView.outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -394,7 +677,7 @@ class FloatingPetService : Service() {
         }
         imgView.invalidateOutline()
         imgView.visibility = View.VISIBLE
-        emojiView.visibility = View.GONE
+        vecView.visibility = View.GONE
     }
 
     private fun updateStateBadge(state: String) {
@@ -419,8 +702,7 @@ class FloatingPetService : Service() {
     private fun screenBounds(): Pair<Int, Int> {
         return try {
             if (Build.VERSION.SDK_INT >= 30) {
-                val wm = getSystemService(WindowManager::class.java)
-                val bounds = wm.maximumWindowMetrics.bounds
+                val bounds = windowManager.maximumWindowMetrics.bounds
                 if (bounds.width() > 0 && bounds.height() > 0) {
                     bounds.width() to bounds.height()
                 } else {
@@ -440,10 +722,10 @@ class FloatingPetService : Service() {
         return dm.widthPixels to dm.heightPixels
     }
 
-    /** #79: Single-tap opens radial menu; double-tap opens command input (no Toast spam). */
+    /** #79: Single-tap opens radial menu; double-tap opens command/AI input. */
     private fun handleTap() {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastTapAt < 320) {
+        if (now - lastTapAt < 320L) {
             hideRadialMenu()
             toggleCommandInput()
         } else {
@@ -452,7 +734,7 @@ class FloatingPetService : Service() {
         lastTapAt = now
     }
 
-    /** #27: Snap to nearer left/right edge with configured peek ratio (40%/60%/80%) & idle alpha. */
+    /** #27: Snap to nearer left/right edge with peek ratio (40%/60%/80%) & idle alpha. */
     private fun stickToEdge(view: View, params: WindowManager.LayoutParams) {
         val (screenW, screenH) = screenBounds()
         val w = params.width.coerceAtLeast(dp(48f))
@@ -482,7 +764,13 @@ class FloatingPetService : Service() {
             .apply()
     }
 
-    /** #27 & #79: Radial/fan quick menu with spring-like overshoot animation. */
+    private data class RadialItem(
+        @DrawableRes val iconRes: Int,
+        val label: String,
+        val onClick: () -> Unit,
+    )
+
+    /** #27 / #66 / #74 / #79: Vector-icon radial quick menu (zero emoji). */
     private fun toggleRadialMenu() {
         if (radialMenuView != null) {
             hideRadialMenu()
@@ -495,51 +783,94 @@ class FloatingPetService : Service() {
         val petCenterX = (params.x + petW / 2).coerceIn(dp(24f), screenW - dp(24f))
         val petCenterY = (params.y + petH / 2).coerceIn(dp(48f), screenH - dp(48f))
         val dockedLeft = petCenterX < screenW / 2
+        val locked = PetOverlayPrefs.isPositionLocked(this)
+        val accent = accentColorArgb()
 
         val overlay = FrameLayout(this).apply {
             setOnClickListener { hideRadialMenu() }
         }
 
         val items = listOf(
-            "🎙️\n${getString(R.string.pet_radial_voice)}" to {
-                CommandBus.handler?.invoke("voice")
-                    ?: openMainApp()
+            RadialItem(
+                iconRes = R.drawable.ic_action_mic,
+                label = getString(R.string.pet_radial_voice),
+            ) {
+                CommandBus.handler?.invoke("voice") ?: openMainApp()
             },
-            "⌨️\n${getString(R.string.pet_radial_input)}" to {
+            RadialItem(
+                iconRes = R.drawable.ic_action_chat,
+                label = getString(R.string.pet_radial_input),
+            ) {
                 toggleCommandInput()
             },
-            "📡\n${getString(R.string.pet_radial_find_pc)}" to {
-                openMainApp()
+            RadialItem(
+                iconRes = R.drawable.ic_action_note,
+                label = getString(R.string.pet_radial_note),
+            ) {
+                toggleQuickNoteInput()
             },
-            "📋\n${getString(R.string.pet_radial_clipboard)}" to {
+            RadialItem(
+                iconRes = R.drawable.ic_action_lock,
+                label = getString(if (locked) R.string.pet_radial_unlock else R.string.pet_radial_lock),
+            ) {
+                val nextLocked = !PetOverlayPrefs.isPositionLocked(this)
+                PetOverlayPrefs.setPositionLocked(this, nextLocked)
+                applyLiveAppearance()
+                Toast.makeText(
+                    this,
+                    getString(if (nextLocked) R.string.pet_toast_locked else R.string.pet_toast_unlocked),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            RadialItem(
+                iconRes = R.drawable.ic_action_clip,
+                label = getString(R.string.pet_radial_clipboard),
+            ) {
                 CommandBus.handler?.invoke("sync clipboard")
-                    ?: Toast.makeText(this, "Clipboard sync requested", Toast.LENGTH_SHORT).show()
+                    ?: Toast.makeText(this, getString(R.string.pet_clipboard_requested), Toast.LENGTH_SHORT).show()
             },
-            "🙈\n${getString(R.string.pet_radial_hide)}" to {
-                stopSelf()
+            RadialItem(
+                iconRes = R.drawable.ic_action_eye,
+                label = getString(R.string.pet_radial_hide),
+            ) {
+                userTempHidden = true
+                recomputePetVisibility()
+                Toast.makeText(this, getString(R.string.pet_toast_temp_hidden), Toast.LENGTH_SHORT).show()
             },
         )
 
-        val radiusPx = dp(92f).toFloat()
-        val btnSize = dp(52f)
+        val radiusPx = dp(98f).toFloat()
+        val btnSize = dp(54f)
         val offsets = PetOverlayPrefs.computeRadialMenuOffsets(items.size, radiusPx, dockedLeft)
         val springInterpolator = OvershootInterpolator(1.35f)
 
-        items.forEachIndexed { idx, (label, action) ->
+        items.forEachIndexed { idx, item ->
             val (dx, dy) = offsets[idx]
             val targetX = (petCenterX + dx - btnSize / 2f).coerceIn(dp(8f).toFloat(), (screenW - btnSize - dp(8f)).toFloat())
             val targetY = (petCenterY + dy - btnSize / 2f).coerceIn(dp(24f).toFloat(), (screenH - btnSize - dp(24f)).toFloat())
 
-            val btn = TextView(this).apply {
-                text = label
-                textSize = 10f
-                setTextColor(Color.WHITE)
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(0xEE1E293B.toInt())
-                    setStroke(dp(1.5f), 0xFF60A5FA.toInt())
+                    setColor(0xEE161B28.toInt())
+                    setStroke(dp(1.5f), accent)
                 }
+                val icon = ImageView(this@FloatingPetService).apply {
+                    setImageResource(item.iconRes)
+                    setColorFilter(Color.WHITE)
+                }
+                val labelView = TextView(this@FloatingPetService).apply {
+                    text = item.label
+                    textSize = 9f
+                    setTextColor(Color.WHITE)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                }
+                addView(icon, LinearLayout.LayoutParams(dp(19f), dp(19f)))
+                addView(labelView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
                 alpha = 0f
                 scaleX = 0.4f
                 scaleY = 0.4f
@@ -547,18 +878,18 @@ class FloatingPetService : Service() {
                 y = petCenterY - btnSize / 2f
                 setOnClickListener {
                     hideRadialMenu()
-                    action()
+                    item.onClick()
                 }
             }
-            overlay.addView(btn, FrameLayout.LayoutParams(btnSize, btnSize))
-            btn.animate()
+            overlay.addView(pill, FrameLayout.LayoutParams(btnSize, btnSize))
+            pill.animate()
                 .x(targetX)
                 .y(targetY)
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setStartDelay(idx * 28L)
-                .setDuration(240L)
+                .setStartDelay(idx * 24L)
+                .setDuration(230L)
                 .setInterpolator(springInterpolator)
                 .start()
         }
@@ -592,32 +923,34 @@ class FloatingPetService : Service() {
             startActivity(
                 Intent(this, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                }
+                },
             )
         } catch (_: Throwable) {
         }
     }
 
     private fun toggleCommandInput() {
+        hideQuickNoteInput()
         if (inputView != null) {
             hideCommandInput()
             return
         }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(12, 12, 12, 12)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply {
-                cornerRadius = 16f
+                cornerRadius = dp(16f).toFloat()
                 setColor(0xEE16181D.toInt())
+                setStroke(dp(1f), accentColorArgb())
             }
         }
         val input = EditText(this).apply {
-            hint = "Type a command..."
+            hint = getString(R.string.pet_cmd_hint)
             setTextColor(Color.WHITE)
             setHintTextColor(0x88FFFFFF.toInt())
             background = null
         }
-        val send = Button(this).apply { text = "Run" }
+        val send = Button(this).apply { text = getString(R.string.pet_cmd_run) }
         layout.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         layout.addView(send)
 
@@ -625,11 +958,11 @@ class FloatingPetService : Service() {
             type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             format = PixelFormat.TRANSLUCENT
             flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-            width = resources.displayMetrics.widthPixels - 64
+            width = resources.displayMetrics.widthPixels - dp(32f)
             height = WindowManager.LayoutParams.WRAP_CONTENT
             gravity = Gravity.BOTTOM or Gravity.START
-            x = 32
-            y = 64
+            x = dp(16f)
+            y = dp(48f)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
         }
 
@@ -638,7 +971,7 @@ class FloatingPetService : Service() {
             if (cmd.isNotEmpty()) {
                 val handler = CommandBus.handler
                 if (handler != null) handler(cmd)
-                else Toast.makeText(this, "Command received: $cmd", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, getString(R.string.pet_command_received, cmd), Toast.LENGTH_SHORT).show()
             }
             hideCommandInput()
         }
@@ -657,11 +990,101 @@ class FloatingPetService : Service() {
         inputView = null
     }
 
+    /** #66 Radial Quick Note input bar saving directly to Room + syncing to PC. */
+    private fun toggleQuickNoteInput() {
+        hideCommandInput()
+        if (quickNoteView != null) {
+            hideQuickNoteInput()
+            return
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16f).toFloat()
+                setColor(0xEE16181D.toInt())
+                setStroke(dp(1f), accentColorArgb())
+            }
+        }
+        val input = EditText(this).apply {
+            hint = getString(R.string.pet_quick_note_hint)
+            setTextColor(Color.WHITE)
+            setHintTextColor(0x88FFFFFF.toInt())
+            background = null
+        }
+        val saveBtn = Button(this).apply { text = getString(R.string.pet_quick_note_save) }
+        layout.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        layout.addView(saveBtn)
+
+        val params = WindowManager.LayoutParams().apply {
+            type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            format = PixelFormat.TRANSLUCENT
+            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            width = resources.displayMetrics.widthPixels - dp(32f)
+            height = WindowManager.LayoutParams.WRAP_CONTENT
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = dp(16f)
+            y = dp(48f)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        }
+
+        saveBtn.setOnClickListener {
+            val content = input.text.toString().trim()
+            if (content.isNotEmpty()) {
+                val quickHandler = CommandBus.quickNoteHandler
+                if (quickHandler != null) {
+                    quickHandler(content)
+                } else {
+                    val appCtx = applicationContext
+                    ioExecutor.execute {
+                        runCatching {
+                            val now = System.currentTimeMillis()
+                            val note = NoteEntity(
+                                id = UUID.randomUUID().toString(),
+                                content = content,
+                                pinned = false,
+                                deleted = false,
+                                updatedAt = now,
+                                createdAt = now,
+                                syncedAt = 0L,
+                            )
+                            kotlinx.coroutines.runBlocking {
+                                AppDatabaseHolder.db(appCtx).noteDao().upsert(note)
+                            }
+                        }
+                    }
+                }
+                Toast.makeText(this, getString(R.string.pet_quick_note_saved), Toast.LENGTH_SHORT).show()
+            }
+            hideQuickNoteInput()
+        }
+
+        quickNoteView = layout
+        windowManager.addView(layout, params)
+    }
+
+    private fun hideQuickNoteInput() {
+        quickNoteView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        quickNoteView = null
+    }
+
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        pendingLongPress?.let { mainHandler.removeCallbacks(it) }
+        pendingLongPress = null
         hideRadialMenu()
         hideCommandInput()
+        hideQuickNoteInput()
         animatedDrawable?.stop()
         animatedDrawable = null
+        ioExecutor.shutdownNow()
         try {
             PetOverlayPrefs.prefs(this).unregisterOnSharedPreferenceChangeListener(prefsListener)
         } catch (_: Exception) {
@@ -672,6 +1095,7 @@ class FloatingPetService : Service() {
         }
         PetSyncBus.removeStateListener(syncStateListener)
         PetSyncBus.removeSettingsListener(syncSettingsListener)
+        PetSyncBus.removeVisibilityListener(syncVisibilityListener)
         petView?.let {
             try {
                 windowManager.removeView(it)
@@ -686,5 +1110,28 @@ class FloatingPetService : Service() {
     companion object {
         private const val CHANNEL_ID = "phantomshade_pet"
         private const val NOTIF_ID = 1000
+
+        const val ACTION_TOGGLE_VISIBILITY = "com.hwanshen.phantomshade.overlay.ACTION_TOGGLE_VISIBILITY"
+        const val ACTION_REFRESH_NOTIFICATION = "com.hwanshen.phantomshade.overlay.ACTION_REFRESH_NOTIFICATION"
+        const val ACTION_REEVALUATE_VISIBILITY = "com.hwanshen.phantomshade.overlay.ACTION_REEVALUATE_VISIBILITY"
+
+        @Volatile
+        private var activeInstance: FloatingPetService? = null
+
+        fun toggleVisibilityIfRunning(): Boolean {
+            val svc = activeInstance ?: return false
+            svc.mainHandler.post { svc.toggleTemporaryHidden() }
+            return true
+        }
+
+        fun refreshNotificationIfRunning() {
+            val svc = activeInstance ?: return
+            svc.mainHandler.post { svc.refreshNotification() }
+        }
+
+        fun onConfigurationChangedIfRunning() {
+            val svc = activeInstance ?: return
+            svc.mainHandler.post { svc.evaluateFullscreenAutoHide() }
+        }
     }
 }

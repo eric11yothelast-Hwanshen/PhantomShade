@@ -78,18 +78,30 @@ fun VoiceModelsEntry(
     }
 
     if (showSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSheet = false },
-            sheetState = sheetState,
-            shape = RoundedCornerShape(
-                topStart = ShadeTokens.SheetCorner,
-                topEnd = ShadeTokens.SheetCorner,
-            ),
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            VoiceModelsSheetContent(state = state)
-        }
+        VoiceModelsModalSheet(
+            state = state,
+            onDismiss = { showSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VoiceModelsModalSheet(
+    state: AppStateHolder,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(
+            topStart = ShadeTokens.SheetCorner,
+            topEnd = ShadeTokens.SheetCorner,
+        ),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        VoiceModelsSheetContent(state = state)
     }
 }
 

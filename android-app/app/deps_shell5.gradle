@@ -1,0 +1,14 @@
+// Shell 5 (v0.8.0) dependencies: optional Shizuku advanced keep-alive (#67) & ViewModel lifecycle (#104)
+dependencies {
+    // #67 Optional Shizuku advanced keep-alive (hidden when Shizuku is absent)
+    implementation 'dev.rikka.shizuku:api:13.1.5'
+    implementation 'dev.rikka.shizuku:provider:13.1.5'
+
+    // #104 ViewModel & lifecycle-aware StateFlow/Compose integration
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
+
+    // #69 Hardware-backed EncryptedSharedPreferences BYOK store
+    implementation 'androidx.security:security-crypto:1.1.0'
+}

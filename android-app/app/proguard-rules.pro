@@ -41,3 +41,20 @@
 -keepclassmembers class kotlinx.coroutines.** {
     volatile <fields>;
 }
+
+# 8. Shizuku AIDL & UserService (#67)
+-keep class rikka.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-keep class com.hwanshen.phantomshade.shizuku.** { *; }
+-keep interface com.hwanshen.phantomshade.shizuku.IShizukuShellService { *; }
+-keep class com.hwanshen.phantomshade.shizuku.IShizukuShellService$* { *; }
+
+# 9. ViewModel & AI / Widget components (#69, #70, #104)
+-keep class * extends androidx.lifecycle.ViewModel {
+    public <init>(...);
+}
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keepclassmembers class com.hwanshen.phantomshade.ai.** { *; }
+

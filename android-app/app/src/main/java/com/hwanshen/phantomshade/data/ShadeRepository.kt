@@ -53,6 +53,12 @@ interface ShadeRepository {
     suspend fun peekPendingCommands(limit: Int = 50): List<PendingCommandEntity>
     suspend fun markPendingCommandRetried(id: Long)
     suspend fun removePendingCommand(id: Long): Int
+
+    suspend fun countCommandsAndVoiceSince(sinceMs: Long): Int
+    fun observeNotes(): Flow<List<NoteEntity>>
+    fun observeTodos(): Flow<List<TodoEntity>>
+    fun observeActiveNoteCount(): Flow<Int>
+    fun observeOpenTodoCount(): Flow<Int>
 }
 
 class RoomShadeRepository(
@@ -149,6 +155,17 @@ class RoomShadeRepository(
 
     override suspend fun removePendingCommand(id: Long): Int =
         db.pendingCommandDao().deleteById(id)
+
+    override suspend fun countCommandsAndVoiceSince(sinceMs: Long): Int =
+        db.voiceHistoryDao().countSince(sinceMs) + db.linkCommandDao().countSince(sinceMs)
+
+    override fun observeNotes(): Flow<List<NoteEntity>> = db.noteDao().observeActive()
+
+    override fun observeTodos(): Flow<List<TodoEntity>> = db.todoDao().observeActive()
+
+    override fun observeActiveNoteCount(): Flow<Int> = db.noteDao().observeActiveCount()
+
+    override fun observeOpenTodoCount(): Flow<Int> = db.todoDao().observeOpenCount()
 
     companion object {
         fun from(context: Context): RoomShadeRepository =

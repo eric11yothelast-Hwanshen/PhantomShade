@@ -20,6 +20,13 @@
     <!-- Floating pet foreground service (required for boot autostart on Android 8+; Android 14+ needs the type declared) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- #72 High-priority lockscreen approval prompt -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
+    <!-- #67 Shizuku package visibility on Android 11+ -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
 
     <uses-feature
         android:name="android.hardware.camera"
@@ -135,6 +142,67 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_info_link_status" />
         </receiver>
+
+        <!-- #70 Macro Launcher & Tasks Ring Widgets -->
+        <activity
+            android:name=".widget.MacroWidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.MacroLauncherWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_macro_launcher_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.hwanshen.phantomshade.widget.ACTION_RUN_MACRO_SLOT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_macro_launcher" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TodoRingWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_todo_ring_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info_todo_ring" />
+        </receiver>
+
+        <!-- #71 Persistent notification quick-action buttons -->
+        <receiver
+            android:name=".service.PetNotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- #72 Remote desktop agent approval interactive notification & lock-screen prompt -->
+        <receiver
+            android:name=".link.ApprovalActionReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.ApprovalPromptActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <!-- #67 Optional Shizuku IPC provider -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- v0.4.0: share the downloaded update APK with the system installer -->
         <provider

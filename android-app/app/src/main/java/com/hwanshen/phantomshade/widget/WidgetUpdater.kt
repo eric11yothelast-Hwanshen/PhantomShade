@@ -35,6 +35,8 @@ object WidgetUpdater {
         PetToggleWidgetProvider::class.java,
         VoiceTriggerWidgetProvider::class.java,
         LinkStatusWidgetProvider::class.java,
+        MacroLauncherWidgetProvider::class.java,
+        TodoRingWidgetProvider::class.java,
     )
 
     fun scheduleRefresh(context: Context, immediate: Boolean = false) {

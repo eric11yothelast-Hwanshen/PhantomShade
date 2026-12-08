@@ -169,7 +169,7 @@ class Shell5UnitTests {
         val now = 2_000_000_000_000L
         val expected = now - 90L * 24L * 60L * 60L * 1000L
         assertEquals(expected, DbMaintenance.retentionCutoffMs(now))
-        assertEquals(1, AppDatabase.SCHEMA_VERSION)
+        assertEquals(2, AppDatabase.SCHEMA_VERSION)
         val schemaFile = File("schemas/com.hwanshen.phantomshade.data.AppDatabase/1.json")
         if (schemaFile.exists()) {
             val content = schemaFile.readText()
@@ -177,6 +177,12 @@ class Shell5UnitTests {
             assertTrue(content.contains("voice_history"))
             assertTrue(content.contains("pushed_items"))
             assertTrue(content.contains("pending_commands"))
+        }
+        val schemaV2File = File("schemas/com.hwanshen.phantomshade.data.AppDatabase/2.json")
+        if (schemaV2File.exists()) {
+            val content = schemaV2File.readText()
+            assertTrue(content.contains("\"notes\""))
+            assertTrue(content.contains("\"todos\""))
         }
     }
 
