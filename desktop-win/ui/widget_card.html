@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Today Overview</title>
+  <style>
+    :root {
+      --wc-bg: rgba(15, 23, 42, 0.88);
+      --wc-surface: rgba(30, 41, 59, 0.72);
+      --wc-border: rgba(148, 163, 184, 0.24);
+      --wc-text: #f1f5f9;
+      --wc-sub: #cbd5e1;
+      --wc-muted: #94a3b8;
+      --wc-accent: #818cf8;
+      --wc-online: #34d399;
+      --wc-warn: #fbbf24;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      color: var(--wc-text);
+      font-family: "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    body {
+      padding: 4px;
+    }
+
+    .widget-shell {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 16px;
+      background: var(--wc-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--wc-border);
+      box-shadow: 0 16px 36px rgba(2, 6, 23, 0.56);
+    }
+
+    .wc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: grab;
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    .wc-header.locked {
+      cursor: default;
+    }
+
+    .wc-header:active:not(.locked) {
+      cursor: grabbing;
+    }
+
+    .wc-title-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .wc-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--wc-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .wc-clock {
+      font-size: 11px;
+      color: var(--wc-accent);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .wc-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .hdr-btn {
+      width: 24px;
+      height: 24px;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 7px;
+      background: rgba(30, 41, 59, 0.72);
+      color: var(--wc-sub);
+      font-size: 12px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .hdr-btn:hover {
+      border-color: var(--wc-accent);
+      color: #ffffff;
+    }
+
+    .hdr-btn.active {
+      background: rgba(99, 102, 241, 0.34);
+      border-color: rgba(129, 140, 248, 0.7);
+      color: #ffffff;
+    }
+
+    .hdr-btn.danger:hover {
+      background: rgba(239, 68, 68, 0.3);
+      border-color: rgba(248, 113, 113, 0.6);
+      color: #ffffff;
+    }
+
+    .wc-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .metric-tile {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: var(--wc-surface);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      min-width: 0;
+    }
+
+    .tile-label {
+      font-size: 11px;
+      color: var(--wc-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .tile-value {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--wc-text);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tile-sub {
+      font-size: 10.5px;
+      color: var(--wc-sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--wc-muted);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .status-dot.online {
+      background: var(--wc-online);
+      box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+    }
+
+    .state-pill {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      background: rgba(129, 140, 248, 0.22);
+      color: #c7d2fe;
+      max-width: 82px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .wc-footer {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 9px;
+      border-radius: 9px;
+      background: rgba(30, 41, 59, 0.54);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      min-height: 28px;
+    }
+
+    .wc-footer:hover {
+      border-color: rgba(129, 140, 248, 0.55);
+      background: rgba(30, 41, 59, 0.85);
+    }
+
+    .footer-icon {
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .footer-text {
+      font-size: 11px;
+      color: var(--wc-sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+
+    .skeleton-pulse {
+      opacity: 0.72;
+    }
+  </style>
+</head>
+<body>
+  <div class="widget-shell" id="wc-shell">
+    <div class="wc-header" id="wc-header">
+      <div class="wc-title-group">
+        <span aria-hidden="true">👻</span>
+        <span class="wc-title" id="wc-title">Today Overview</span>
+        <span class="wc-clock" id="wc-clock">--:--</span>
+      </div>
+      <div class="wc-actions">
+        <button class="hdr-btn" id="wc-lock" type="button" title="Lock position">🔓</button>
+        <button class="hdr-btn active" id="wc-pin" type="button" title="Pin on top">📌</button>
+        <button class="hdr-btn danger" id="wc-close" type="button" title="Close card">✕</button>
+      </div>
+    </div>
+
+    <div class="wc-grid skeleton-pulse" id="wc-grid">
+      <div class="metric-tile">
+        <div class="tile-label">
+          <span id="lbl-phone">Phone</span>
+          <span class="status-dot" id="phone-dot"></span>
+        </div>
+        <div class="tile-value" id="val-battery">--%</div>
+        <div class="tile-sub" id="sub-phone">Loading workspace…</div>
+      </div>
+
+      <div class="metric-tile">
+        <div class="tile-label"><span id="lbl-todos">Pending To-dos</span></div>
+        <div class="tile-value" id="val-todos">--</div>
+        <div class="tile-sub" id="sub-todos">--</div>
+      </div>
+
+      <div class="metric-tile">
+        <div class="tile-label"><span id="lbl-notifs">Today's Notices</span></div>
+        <div class="tile-value" id="val-notifs">--</div>
+        <div class="tile-sub" id="sub-notifs">0 unread</div>
+      </div>
+
+      <div class="metric-tile">
+        <div class="tile-label">
+          <span id="lbl-agent">Agent Tasks</span>
+          <span class="state-pill" id="agent-pill">Idle</span>
+        </div>
+        <div class="tile-value" id="val-agent">--</div>
+        <div class="tile-sub" id="sub-agent">--</div>
+      </div>
+    </div>
+
+    <div class="wc-footer" id="wc-footer" role="button" tabindex="0">
+      <span class="footer-icon" aria-hidden="true">🔔</span>
+      <span class="footer-text" id="wc-latest">Loading workspace…</span>
+    </div>
+  </div>
+
+  <script src="shared/bridge.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var i18nBundle = {};
+      var widgetState = {
+        locked: false,
+        pinned: true,
+        hour12: false,
+        phone: { connected: false, deviceName: "", battery: null, charging: false, pcBattery: null },
+        todos: { pending: 0, overdue: 0, total: 0 },
+        todayNotifications: 0,
+        unreadCount: 0,
+        latestNotif: {},
+        todayAgentTasks: 0,
+        agentState: { state: "idle", message: "", title: "" },
+      };
+
+      var dragging = false;
+      var lastScreenX = 0;
+      var lastScreenY = 0;
+      var accumDx = 0;
+      var accumDy = 0;
+      var dragRaf = 0;
+
+      var headerEl = document.getElementById("wc-header");
+      var titleEl = document.getElementById("wc-title");
+      var clockEl = document.getElementById("wc-clock");
+      var gridEl = document.getElementById("wc-grid");
+      var lockBtn = document.getElementById("wc-lock");
+      var pinBtn = document.getElementById("wc-pin");
+      var closeBtn = document.getElementById("wc-close");
+      var footerEl = document.getElementById("wc-footer");
+
+      var lblPhone = document.getElementById("lbl-phone");
+      var phoneDot = document.getElementById("phone-dot");
+      var valBattery = document.getElementById("val-battery");
+      var subPhone = document.getElementById("sub-phone");
+
+      var lblTodos = document.getElementById("lbl-todos");
+      var valTodos = document.getElementById("val-todos");
+      var subTodos = document.getElementById("sub-todos");
+
+      var lblNotifs = document.getElementById("lbl-notifs");
+      var valNotifs = document.getElementById("val-notifs");
+      var subNotifs = document.getElementById("sub-notifs");
+
+      var lblAgent = document.getElementById("lbl-agent");
+      var agentPill = document.getElementById("agent-pill");
+      var valAgent = document.getElementById("val-agent");
+      var subAgent = document.getElementById("sub-agent");
+
+      var latestEl = document.getElementById("wc-latest");
+
+      function t(key, fallback, vars) {
+        var str = (i18nBundle && Object.prototype.hasOwnProperty.call(i18nBundle, key))
+          ? i18nBundle[key]
+          : (fallback != null ? fallback : key);
+        if (vars && typeof str === "string") {
+          Object.keys(vars).forEach(function (k) {
+            str = str.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+          });
+        }
+        return str;
+      }
+
+      function callSilent(method, args) {
+        if (!window.PhantomBridge) return Promise.resolve(null);
+        if (typeof window.PhantomBridge.safeBridgeCallWithOptions === "function") {
+          return window.PhantomBridge.safeBridgeCallWithOptions(method, args || [], { silent: true })
+            .catch(function () { return null; });
+        }
+        return window.PhantomBridge.safeBridgeCall.apply(window.PhantomBridge, [method].concat(args || []))
+          .catch(function () { return null; });
+      }
+
+      function jsonSilent(method, args) {
+        return callSilent(method, args).then(function (raw) {
+          if (raw == null || raw === "") return null;
+          if (typeof raw === "string") {
+            try { return JSON.parse(raw); } catch (_) { return null; }
+          }
+          return raw;
+        });
+      }
+
+      function formatClock(hour12) {
+        var now = new Date();
+        var h = now.getHours();
+        var m = String(now.getMinutes()).padStart(2, "0");
+        if (hour12) {
+          var suf = h >= 12 ? "PM" : "AM";
+          var h12 = h % 12 || 12;
+          return h12 + ":" + m + " " + suf;
+        }
+        return String(h).padStart(2, "0") + ":" + m;
+      }
+
+      function render() {
+        var st = widgetState || {};
+        titleEl.textContent = t("pet.widget.title", "Today Overview");
+        clockEl.textContent = formatClock(Boolean(st.hour12));
+
+        var locked = Boolean(st.locked);
+        var pinned = Boolean(st.pinned);
+        headerEl.classList.toggle("locked", locked);
+        lockBtn.textContent = locked ? "🔒" : "🔓";
+        lockBtn.classList.toggle("active", locked);
+        lockBtn.title = locked
+          ? t("pet.widget.unlock_pos", "Unlock drag")
+          : t("pet.widget.lock_pos", "Lock position");
+        lockBtn.setAttribute("aria-label", lockBtn.title);
+
+        pinBtn.classList.toggle("active", pinned);
+        pinBtn.title = pinned
+          ? t("pet.widget.unpin_top", "Unpin from top")
+          : t("pet.widget.pin_top", "Pin on top");
+        pinBtn.setAttribute("aria-label", pinBtn.title);
+
+        closeBtn.title = t("pet.widget.close", "Close card");
+        closeBtn.setAttribute("aria-label", closeBtn.title);
+
+        var phone = st.phone || {};
+        var online = Boolean(phone.connected);
+        phoneDot.classList.toggle("online", online);
+        lblPhone.textContent = online
+          ? t("pet.widget.phone_online", "Phone Connected")
+          : t("pet.widget.phone_offline", "Phone Waiting");
+
+        if (phone.battery != null && isFinite(Number(phone.battery))) {
+          valBattery.textContent = Math.round(Number(phone.battery)) + "%" + (phone.charging ? " ⚡" : "");
+        } else if (phone.pcBattery != null && isFinite(Number(phone.pcBattery))) {
+          valBattery.textContent = "PC " + Math.round(Number(phone.pcBattery)) + "%";
+        } else {
+          valBattery.textContent = "--";
+        }
+        subPhone.textContent = online
+          ? (phone.deviceName || t("pet.widget.battery", "Battery"))
+          : (phone.pcBattery != null ? t("pet.widget.battery", "Battery") + " (PC)" : t("pet.hover.waiting_phone", "Waiting for phone link"));
+
+        var todos = st.todos || {};
+        lblTodos.textContent = t("pet.widget.todos", "Pending To-dos");
+        valTodos.textContent = String(Number(todos.pending || 0));
+        subTodos.textContent = todos.overdue > 0
+          ? "⚠ " + todos.overdue + " / " + (todos.total || todos.pending || 0)
+          : "Total: " + Number(todos.total || 0);
+
+        lblNotifs.textContent = t("pet.widget.notifs", "Today's Notices");
+        var todayN = Number(st.todayNotifications || 0);
+        var unreadN = Number(st.unreadCount || 0);
+        valNotifs.textContent = String(todayN);
+        subNotifs.textContent = unreadN > 0 ? String(unreadN) : "✓";
+
+        lblAgent.textContent = t("pet.widget.agent_tasks", "Agent Tasks");
+        var agentSt = st.agentState || {};
+        var stName = String(agentSt.state || "idle");
+        agentPill.textContent = t("pet.state." + stName, stName);
+        valAgent.textContent = String(Number(st.todayAgentTasks || 0));
+        subAgent.textContent = String(agentSt.message || agentSt.title || t("pet.state." + stName, stName));
+
+        var latest = st.latestNotif || {};
+        var preview = [latest.title, latest.text].filter(Boolean).join(" · ");
+        latestEl.textContent = preview || t("pet.widget.latest_empty", "No recent notices");
+      }
+
+      function refreshState() {
+        jsonSilent("get_widget_card_state", []).then(function (data) {
+          if (!data || typeof data !== "object") return;
+          gridEl.classList.remove("skeleton-pulse");
+          if (data.i18nBundle && typeof data.i18nBundle === "object") {
+            i18nBundle = data.i18nBundle;
+          }
+          widgetState = data;
+          render();
+        });
+      }
+
+      function applyI18n(detail) {
+        if (detail && detail.bundle && typeof detail.bundle === "object") {
+          i18nBundle = detail.bundle;
+        }
+        render();
+      }
+
+      function flushDrag() {
+        dragRaf = 0;
+        if (!accumDx && !accumDy) return;
+        var dx = Math.round(accumDx);
+        var dy = Math.round(accumDy);
+        accumDx = 0;
+        accumDy = 0;
+        if (dx || dy) {
+          callSilent("drag_aux_window", ["widget_card", dx, dy]);
+        }
+      }
+
+      headerEl.addEventListener("pointerdown", function (ev) {
+        if (widgetState.locked) return;
+        if (ev.button !== 0) return;
+        if (ev.target && ev.target.closest && ev.target.closest(".hdr-btn")) return;
+        dragging = true;
+        lastScreenX = ev.screenX;
+        lastScreenY = ev.screenY;
+        accumDx = 0;
+        accumDy = 0;
+        if (headerEl.setPointerCapture) {
+          try { headerEl.setPointerCapture(ev.pointerId); } catch (_) {}
+        }
+      });
+
+      headerEl.addEventListener("pointermove", function (ev) {
+        if (!dragging) return;
+        var dx = ev.screenX - lastScreenX;
+        var dy = ev.screenY - lastScreenY;
+        lastScreenX = ev.screenX;
+        lastScreenY = ev.screenY;
+        accumDx += dx;
+        accumDy += dy;
+        if (!dragRaf) {
+          dragRaf = requestAnimationFrame(flushDrag);
+        }
+      });
+
+      function endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        flushDrag();
+        callSilent("drag_aux_window_end", ["widget_card"]);
+      }
+
+      headerEl.addEventListener("pointerup", endDrag);
+      headerEl.addEventListener("pointercancel", endDrag);
+
+      lockBtn.addEventListener("click", function () {
+        var nextLocked = !Boolean(widgetState.locked);
+        widgetState.locked = nextLocked;
+        render();
+        jsonSilent("set_widget_card_prefs", [JSON.stringify({ locked: nextLocked })]).then(function (res) {
+          if (res && res.state) {
+            widgetState = res.state;
+            render();
+          }
+        });
+      });
+
+      pinBtn.addEventListener("click", function () {
+        var nextPinned = !Boolean(widgetState.pinned);
+        widgetState.pinned = nextPinned;
+        render();
+        jsonSilent("set_widget_card_prefs", [JSON.stringify({ pinned: nextPinned })]).then(function (res) {
+          if (res && res.state) {
+            widgetState = res.state;
+            render();
+          }
+        });
+      });
+
+      closeBtn.addEventListener("click", function () {
+        callSilent("close_widget_card", []);
+      });
+
+      function openNotifications() {
+        callSilent("navigate_to_page", ["notifications"]);
+        callSilent("open_console", []);
+      }
+
+      footerEl.addEventListener("click", openNotifications);
+      footerEl.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openNotifications();
+        }
+      });
+
+      window.addEventListener("i18n.changed", function (ev) {
+        applyI18n(ev && ev.detail);
+      });
+
+      window.PhantomI18n = {
+        apply: applyI18n,
+        t: t,
+      };
+
+      render();
+      refreshState();
+      setInterval(refreshState, 5000);
+      setInterval(function () {
+        clockEl.textContent = formatClock(Boolean(widgetState && widgetState.hour12));
+      }, 15000);
+    })();
+  </script>
+</body>
+</html>

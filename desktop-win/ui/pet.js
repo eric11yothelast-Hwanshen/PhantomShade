@@ -1,19 +1,12 @@
-/* PhantomShade - desktop pet frontend logic (plain JS, no framework)
+/* PhantomShade - desktop pet frontend logic (v0.8.0 Shell 2)
  *
- * Shell 2 (v0.7.0):
- * - Skin Pack multi-mode renderer (emoji / image [PNG, WebP, SVG, GIF, APNG] /
- *   sprite sheet <canvas> animation / Live2D placeholder hook)
- * - Full 11-state asset mapping with fallback to idle
- * - Continuous 50%-250% scale slider, flipH, idle/hover opacity, glowColor
- * - Click-through mode toggle & status badge (modifier key temporary unlock)
- * - Smart popup direction & screen edge avoidance (computePopupDirection)
- * - Petting gesture detector (>3 horizontal reversals in 2s without dragging)
- * - Sound pack playback (HTMLAudioElement, independent volume/mute, silent skip)
- * - Dynamic Tools submenu via api.list_ext_windows() (try/catch safe)
- *
- * Python -> JS push: window.Phantom.onState/onSay/onApproval/setHidden/
- *                    onUpdateResult/onSkinChange/onAppearanceChange/onClickThroughState
- * JS -> Python: window.pywebview.api.*
+ * Includes:
+ * - Skin Pack multi-mode renderer (emoji / image / spritesheet / Live2D hook)
+ * - #17 1.5s dwell hover info card (6 FloatingHoverAction modes)
+ * - #18 Configurable single-click / double-click / middle-click actions
+ * - #19 Frosted-glass semi-circular radial menu (4-6 configurable actions)
+ * - #20 Ctrl+Wheel (or direct wheel) 50%-250% scaling + scale HUD
+ * - #92 Full pet.* / notify.* i18n & live i18n.changed redraw via PhantomBridge
  */
 "use strict";
 
@@ -25,16 +18,6 @@ function clampPetScale(val) {
   return Math.round(Math.max(0.5, Math.min(2.5, n)) * 1000) / 1000;
 }
 
-/**
- * Compute bubble & menu expansion direction based on pet window screen position (#20).
- * @param {number} winX - window left edge in screen coords
- * @param {number} winY - window top edge in screen coords
- * @param {number} screenW - screen width
- * @param {number} screenH - screen height
- * @param {number} [winW=260] - pet window width
- * @param {number} [winH=340] - pet window height
- * @returns {{ horizontal: "center"|"right"|"left", vertical: "up"|"down" }}
- */
 function computePopupDirection(winX, winY, screenW, screenH, winW, winH) {
   const w = typeof winW === "number" && winW > 0 ? winW : 260;
   const h = typeof winH === "number" && winH > 0 ? winH : 340;
@@ -58,9 +41,6 @@ function computePopupDirection(winX, winY, screenW, screenH, winW, winH) {
   return { horizontal: horizontal, vertical: vertical };
 }
 
-/**
- * Pure sprite sheet frame index calculator (#16).
- */
 function computeSpriteFrameIndex(elapsedMs, frameCount, fps, loopCount) {
   const count = Math.floor(Number(frameCount) || 0);
   const rate = Number(fps) || 0;
@@ -73,12 +53,6 @@ function computeSpriteFrameIndex(elapsedMs, frameCount, fps, loopCount) {
   return total % count;
 }
 
-/**
- * Detect rapid horizontal petting strokes (> 3 direction reversals within 2s) (#23).
- * @param {Array<{x: number, t: number}>} samples
- * @param {number} nowMs
- * @returns {boolean}
- */
 function detectPettingGesture(samples, nowMs) {
   if (!Array.isArray(samples) || samples.length < 5) return false;
   const recent = samples.filter(function (s) { return nowMs - s.t <= 2000; });
@@ -97,12 +71,93 @@ function detectPettingGesture(samples, nowMs) {
   return reversals > 3;
 }
 
+/**
+ * Compute polar coordinates `(dx, dy)` along a semi-circular arc (#19).
+ * Adapts orientation to screen edges so radial buttons stay inside the pet viewport.
+ */
+function computeRadialPositions(count, radius, dir) {
+  const n = Math.max(1, Math.floor(Number(count) || 1));
+  const r = Number(radius) > 0 ? Number(radius) : 92;
+  const d = dir || { horizontal: "center", vertical: "up" };
+
+  let startDeg = -160;
+  let endDeg = -20;
+  if (d.horizontal === "right") {
+    startDeg = -95;
+    endDeg = 10;
+  } else if (d.horizontal === "left") {
+    startDeg = -85;
+    endDeg = -190;
+  } else if (d.vertical === "down") {
+    startDeg = -150;
+    endDeg = -30;
+  }
+
+  if (n === 1) {
+    const mid = ((startDeg + endDeg) / 2) * (Math.PI / 180);
+    return [{ dx: Math.round(Math.cos(mid) * r * 100) / 100, dy: Math.round(Math.sin(mid) * r * 100) / 100 }];
+  }
+
+  const pts = [];
+  const step = (endDeg - startDeg) / (n - 1);
+  for (let i = 0; i < n; i++) {
+    const rad = (startDeg + step * i) * (Math.PI / 180);
+    pts.push({
+      dx: Math.round(Math.cos(rad) * r * 100) / 100,
+      dy: Math.round(Math.sin(rad) * r * 100) / 100,
+    });
+  }
+  return pts;
+}
+
+function resolveClickAction(button, cfg) {
+  const c = cfg || {};
+  if (button === "double") return String(c.doubleClickAction || "command_input");
+  if (button === "middle") return String(c.middleClickAction || "toggle_dnd");
+  return String(c.clickAction || "quick_menu");
+}
+
+function computeNextWheelScale(current, deltaY, scaleMode) {
+  const cur = clampPetScale(current);
+  const dir = Number(deltaY) < 0 ? 1 : (Number(deltaY) > 0 ? -1 : 0);
+  if (dir === 0) return cur;
+
+  if (scaleMode === "preset") {
+    const presets = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5];
+    let bestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < presets.length; i++) {
+      const df = Math.abs(presets[i] - cur);
+      if (df < bestDiff) { bestDiff = df; bestIdx = i; }
+    }
+    const nextIdx = Math.max(0, Math.min(presets.length - 1, bestIdx + dir));
+    return presets[nextIdx];
+  }
+
+  return clampPetScale(Math.round((cur + dir * 0.08) * 100) / 100);
+}
+
+function formatPetTime(ts, hour12) {
+  const d = new Date(Number(ts) || Date.now());
+  const min = String(d.getMinutes()).padStart(2, "0");
+  if (hour12) {
+    const h = d.getHours() % 12 || 12;
+    const ap = d.getHours() < 12 ? "AM" : "PM";
+    return h + ":" + min + " " + ap;
+  }
+  return String(d.getHours()).padStart(2, "0") + ":" + min;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     clampPetScale: clampPetScale,
     computePopupDirection: computePopupDirection,
     computeSpriteFrameIndex: computeSpriteFrameIndex,
     detectPettingGesture: detectPettingGesture,
+    computeRadialPositions: computeRadialPositions,
+    resolveClickAction: resolveClickAction,
+    computeNextWheelScale: computeNextWheelScale,
+    formatPetTime: formatPetTime,
   };
 }
 
@@ -112,6 +167,24 @@ if (typeof document !== "undefined") {
     let updateAvailable = false;
     let currentState = "idle";
     let activeSkin = null;
+    let activePanelName = "";
+    let i18nBundle = {};
+    let currentLocale = "zh-TW";
+
+    let interactionCfg = {
+      hoverAction: "connection_battery",
+      hoverCustomText: "",
+      clickAction: "quick_menu",
+      doubleClickAction: "command_input",
+      middleClickAction: "toggle_dnd",
+      radialActions: ["open_main", "command", "dnd", "clickthrough", "history", "hide"],
+      scale: 1.0,
+      scaleMode: "continuous",
+      wheelRequiresCtrl: true,
+      hour12: false,
+      bubbleFontScale: 1.0,
+    };
+
     let appearance = {
       activeSkin: "default",
       scale: 1.0,
@@ -135,31 +208,92 @@ if (typeof document !== "undefined") {
     let cachedRect = { x: 120, y: 120, w: 260, h: 340, screenW: 1920, screenH: 1080 };
     let live2dRenderers = [];
 
-    // Sprite sheet animation state
     let spriteRafId = 0;
     let spriteImage = null;
     let spriteStartMs = 0;
     let spriteSpec = null;
 
-    const bridge = function () {
-      return window.pywebview ? window.pywebview.api : null;
+    const RADIAL_META = {
+      open_main: { icon: "🖥", key: "pet.menu.open_main", fb: "Main" },
+      command: { icon: "⌨️", key: "pet.menu.command", fb: "Cmd" },
+      dnd: { icon: "🔕", key: "pet.menu.dnd_toggle", fb: "DND" },
+      clickthrough: { icon: "🖱️", key: "pet.menu.click_through", fb: "Pass-thru" },
+      history: { icon: "📜", key: "pet.menu.history", fb: "History" },
+      hide: { icon: "🙈", key: "pet.menu.hide", fb: "Hide" },
+      voice: { icon: "🎙️", key: "pet.menu.voice_toggle", fb: "Voice" },
+      palette: { icon: "⚡", key: "pet.quick.palette", fb: "Palette" },
+      find_phone: { icon: "📱", key: "pet.quick.find_phone", fb: "Find Phone" },
+      settings: { icon: "⚙️", key: "pet.menu.settings", fb: "Settings" },
+      tools: { icon: "🧰", key: "pet.menu.tools", fb: "Tools" },
+      about: { icon: "ℹ️", key: "pet.menu.about", fb: "About" },
+      widget_card: { icon: "📋", key: "pet.menu.widget_card", fb: "Overview" },
+      mini_dock: { icon: "📌", key: "pet.menu.mini_dock", fb: "Mini Dock" },
+      quit: { icon: "✖", key: "pet.menu.quit", fb: "Quit", danger: true },
     };
+
+    function bridge() {
+      return window.pywebview ? window.pywebview.api : null;
+    }
+
+    async function callBridge(method) {
+      const args = Array.prototype.slice.call(arguments, 1);
+      if (window.PhantomBridge && typeof window.PhantomBridge.safeBridgeCallWithOptions === "function") {
+        return window.PhantomBridge.safeBridgeCallWithOptions(method, args, { silent: true, retries: 2 });
+      }
+      const api = bridge();
+      if (!api || typeof api[method] !== "function") return null;
+      return api[method].apply(api, args);
+    }
+
+    async function callBridgeJson(method) {
+      const args = Array.prototype.slice.call(arguments, 1);
+      const raw = await callBridge.apply(null, [method].concat(args));
+      if (raw == null || raw === "") return null;
+      if (typeof raw === "string") {
+        try { return JSON.parse(raw); } catch (e) { return null; }
+      }
+      return raw;
+    }
+
+    function t(key, fallback, vars) {
+      let str = (i18nBundle && Object.prototype.hasOwnProperty.call(i18nBundle, key))
+        ? i18nBundle[key]
+        : (fallback != null ? fallback : key);
+      if (vars && typeof vars === "object") {
+        Object.keys(vars).forEach(function (k) {
+          str = String(str).split("{" + k + "}").join(String(vars[k]));
+        });
+      }
+      return String(str);
+    }
+
+    function applyStaticI18n() {
+      document.documentElement.lang = currentLocale;
+      document.querySelectorAll("[data-i18n]").forEach(function (el) {
+        const k = el.getAttribute("data-i18n");
+        if (k) el.textContent = t(k, el.textContent);
+      });
+      document.querySelectorAll("[data-i18n-placeholder]").forEach(function (el) {
+        const k = el.getAttribute("data-i18n-placeholder");
+        if (k) el.setAttribute("placeholder", t(k, el.getAttribute("placeholder")));
+      });
+      document.querySelectorAll("[data-i18n-title]").forEach(function (el) {
+        const k = el.getAttribute("data-i18n-title");
+        if (k) el.setAttribute("title", t(k, el.getAttribute("title")));
+      });
+      updateClickThroughBadge(!!appearance.clickThrough, false);
+    }
 
     /* ── Sound pack player (#25) ───────────────── */
     function playSkinSound(eventName) {
       if (appearance.soundMuted || (appearance.soundVolume || 0) <= 0) return;
       if (!activeSkin || !activeSkin.sounds || !activeSkin.sounds[eventName]) return;
-      const api = bridge();
-      if (!api || typeof api.get_skin_sound !== "function") return;
-      Promise.resolve(api.get_skin_sound(eventName)).then(function (resStr) {
-        try {
-          const data = typeof resStr === "string" ? JSON.parse(resStr) : resStr;
-          if (!data || !data.url) return;
-          const audio = new Audio(data.url);
-          audio.volume = Math.max(0, Math.min(1, Number(appearance.soundVolume) || 0.7));
-          audio.play().catch(function () { /* autoplay or missing file: silent skip */ });
-        } catch (e) { /* silent skip */ }
-      }).catch(function () { /* silent skip */ });
+      callBridgeJson("get_skin_sound", eventName).then(function (data) {
+        if (!data || !data.url) return;
+        const audio = new Audio(data.url);
+        audio.volume = Math.max(0, Math.min(1, Number(appearance.soundVolume) || 0.7));
+        audio.play().catch(function () {});
+      }).catch(function () {});
     }
 
     /* ── Appearance CSS application (#18, #19) ─── */
@@ -187,17 +321,9 @@ if (typeof document !== "undefined") {
         root.setProperty("--pet-glow-color", asset.glow);
       } else {
         const fallbackGlows = {
-          idle: "#60a5fa",
-          thinking: "#fbbf24",
-          coding: "#34d399",
-          building: "#fb923c",
-          listening: "#22d3ee",
-          processing: "#f472b6",
-          error: "#f87171",
-          done: "#a78bfa",
-          sleeping: "#818cf8",
-          dragging: "#38bdf8",
-          petting: "#f472b6",
+          idle: "#60a5fa", thinking: "#fbbf24", coding: "#34d399", building: "#fb923c",
+          listening: "#22d3ee", processing: "#f472b6", error: "#f87171", done: "#a78bfa",
+          sleeping: "#818cf8", dragging: "#38bdf8", petting: "#f472b6",
         };
         root.setProperty("--pet-glow-color", fallbackGlows[stateName] || "#60a5fa");
       }
@@ -213,10 +339,14 @@ if (typeof document !== "undefined") {
       } else {
         badge.classList.remove("hidden");
         badge.classList.toggle("unlocked", !!tempUnlocked);
-        badge.textContent = tempUnlocked ? "OPEN" : "CT";
+        badge.textContent = tempUnlocked
+          ? t("pet.click_through.short_open", "OPEN")
+          : t("pet.click_through.short_locked", "CT");
         badge.title = tempUnlocked
-          ? "Click-through temporarily unlocked"
-          : "Click-through active (hold " + (appearance.clickThroughModifier || "Alt") + " to interact)";
+          ? t("pet.click_through.unlocked", "Click-through temporarily unlocked")
+          : t("pet.click_through.badge", "Click-through active (hold {mod} to interact)", {
+              mod: appearance.clickThroughModifier || "Alt",
+            });
       }
     }
 
@@ -253,27 +383,20 @@ if (typeof document !== "undefined") {
 
       if (asset.type === "live2d" && live2dRenderers.length > 0) {
         renderer.dataset.mode = "live2d";
-        try {
-          live2dRenderers[0](asset, renderer);
-          return;
-        } catch (e) { /* fallback to emoji below */ }
+        try { live2dRenderers[0](asset, renderer); return; } catch (e) {}
       }
-
       if (asset.type === "image" && asset.url) {
         renderer.dataset.mode = "image";
         imgEl.src = asset.url;
         imgEl.classList.remove("hidden");
         return;
       }
-
       if (asset.type === "spritesheet" && asset.url) {
         renderer.dataset.mode = "spritesheet";
         canvasEl.classList.remove("hidden");
         startSpriteSheet(canvasEl, asset);
         return;
       }
-
-      // Default / fallback: emoji mode
       renderer.dataset.mode = "emoji";
       emojiEl.textContent = asset.emoji || "👻";
       emojiEl.classList.remove("hidden");
@@ -296,7 +419,6 @@ if (typeof document !== "undefined") {
         const row = Math.max(0, spec.row || 0);
         const fps = spec.fps || 12;
         const loopCount = spec.loopCount || 0;
-
         canvasEl.width = fw;
         canvasEl.height = fh;
 
@@ -310,13 +432,9 @@ if (typeof document !== "undefined") {
         spriteRafId = window.requestAnimationFrame(drawFrame);
       };
       img.onerror = function () {
-        // Fallback to emoji if sprite sheet fails to load
         const emojiEl = document.getElementById("pet-emoji");
         canvasEl.classList.add("hidden");
-        if (emojiEl) {
-          emojiEl.textContent = "👻";
-          emojiEl.classList.remove("hidden");
-        }
+        if (emojiEl) { emojiEl.textContent = "👻"; emojiEl.classList.remove("hidden"); }
       };
       img.src = spec.url;
     }
@@ -333,12 +451,8 @@ if (typeof document !== "undefined") {
     }
 
     async function refreshPetRect() {
-      const api = bridge();
-      if (!api || typeof api.get_pet_rect !== "function") return;
-      try {
-        const r = JSON.parse(await api.get_pet_rect());
-        if (r && typeof r.x === "number") cachedRect = r;
-      } catch (e) { /* ignore */ }
+      const r = await callBridgeJson("get_pet_rect").catch(function () { return null; });
+      if (r && typeof r.x === "number") cachedRect = r;
     }
 
     /* ── Python push entry points ───────────────── */
@@ -348,53 +462,45 @@ if (typeof document !== "undefined") {
         const prev = currentState;
         if (payload.state) {
           currentState = payload.state;
-          document.body.dataset.state = currentState;
-          renderPetForState(currentState);
-          if (currentState !== prev) {
-            if (currentState === "listening") playSkinSound("wake");
-            else if (currentState === "done") playSkinSound("done");
-            else if (currentState === "error") playSkinSound("error");
-            else if (currentState === "petting") playSkinSound("petting");
-          }
+          document.body.dataset.state = payload.state;
+          renderPetForState(payload.state);
+          if (prev !== payload.state) playSkinSound(payload.state);
         }
-        const text = payload.message || payload.messageEn || "";
-        if (text) showBubble(text, "info", 6000);
-        else if (payload.state === "idle" && !pendingApproval) hideBubble();
+        if (payload.message) {
+          showBubble(payload.message, payload.state === "error" ? "error" : "info", 6000);
+        }
       },
 
       onSay: function (payload) {
-        if (!payload || !payload.text) { if (!pendingApproval) hideBubble(); return; }
-        showBubble(payload.text, payload.level || "info", payload.ttlMs || 8000);
+        if (!payload) return;
+        if (!payload.text) { hideBubble(); return; }
+        showBubble(payload.text, payload.level || "info", payload.ttlMs != null ? payload.ttlMs : 8000);
       },
 
       onApproval: function (payload) {
-        if (!payload) return;
-        closeAllPopups();
+        if (!payload || !payload.requestId) return;
         playSkinSound("approval");
         pinApproval(payload);
       },
 
       setHidden: function (hidden) {
         document.body.dataset.hidden = hidden ? "true" : "false";
-        const api = bridge();
-        if (api && typeof api.set_pet_hidden_flag === "function") {
-          try { api.set_pet_hidden_flag(!!hidden); } catch (e) { /* ignore */ }
-        }
+        callBridge("set_pet_hidden_flag", !!hidden).catch(function () {});
       },
 
       onUpdateResult: function (payload) {
         const box = document.getElementById("update-result");
         if (!box || !payload) return;
         if (payload.failed) {
-          box.textContent = "⚠ Update check failed (offline or GitHub rate limit), try again later";
+          box.textContent = t("pet.panel.update_failed", "⚠ Update check failed");
           return;
         }
         updateAvailable = !!payload.isNewer;
         if (payload.isNewer) {
-          box.textContent = "🎉 New version " + payload.latest + " available!\n\n" + (payload.notes || "");
+          box.textContent = t("pet.panel.update_avail", "🎉 New version {ver} available!", { ver: payload.latest }) + "\n\n" + (payload.notes || "");
           renderUpdateActions(payload);
         } else {
-          box.textContent = "✅ Up to date (" + payload.latest + ")";
+          box.textContent = t("pet.panel.up_to_date", "✅ Up to date ({ver})", { ver: payload.latest || "" });
         }
       },
 
@@ -414,10 +520,38 @@ if (typeof document !== "undefined") {
         updateClickThroughBadge(!!st.enabled, !!st.tempUnlocked);
       },
 
+      onConfigChanged: function (cfg) {
+        if (!cfg || typeof cfg !== "object") return;
+        Object.assign(interactionCfg, cfg);
+        if (cfg.scale != null) {
+          applyAppearance({ scale: clampPetScale(cfg.scale) });
+        }
+        if (cfg.hoverAction === "none") hideHoverCard();
+        if (cfg.i18nBundle) i18nBundle = cfg.i18nBundle;
+        if (cfg.locale) currentLocale = cfg.locale;
+        applyStaticI18n();
+        if (!radialMenuEl.classList.contains("hidden")) renderRadialMenuItems();
+      },
+
+      onI18nChanged: function (detail) {
+        if (!detail) return;
+        if (detail.locale) currentLocale = detail.locale;
+        if (detail.bundle && typeof detail.bundle === "object") i18nBundle = detail.bundle;
+        applyStaticI18n();
+        if (!radialMenuEl.classList.contains("hidden")) renderRadialMenuItems();
+        if (!panelEl.classList.contains("hidden") && activePanelName) openPanel(activePanelName);
+      },
+
       registerLive2dRenderer: function (fn) {
         if (typeof fn === "function") live2dRenderers.push(fn);
       },
     };
+
+    window.addEventListener("i18n.changed", function (ev) {
+      if (ev && ev.detail && window.Phantom && window.Phantom.onI18nChanged) {
+        window.Phantom.onI18nChanged(ev.detail);
+      }
+    });
 
     /* ── bubble ────────────────────────────────── */
     let bubbleTimer = null;
@@ -430,9 +564,12 @@ if (typeof document !== "undefined") {
         deferredBubble = { text: text, level: level, ttlMs: ttlMs };
         return;
       }
+      hideHoverCard();
       const bubble = document.getElementById("bubble");
       const actions = document.getElementById("bubble-actions");
-      document.getElementById("bubble-text").textContent = text;
+      const bTxt = document.getElementById("bubble-text");
+      bTxt.textContent = text;
+      bTxt.style.fontSize = Math.round(13 * (interactionCfg.bubbleFontScale || 1)) + "px";
       bubble.dataset.level = level || "info";
       applyPopupDirection(bubble);
       bubble.classList.remove("hidden");
@@ -458,7 +595,7 @@ if (typeof document !== "undefined") {
     function pinApproval(payload) {
       pendingApproval = { requestId: payload.requestId };
       showBubble(
-        "⚠ Command approval: " + (payload.toolName || "tool") + "\n" + (payload.summary || ""),
+        t("pet.approval.title", "⚠ Command approval: {tool}", { tool: payload.toolName || "tool" }) + "\n" + (payload.summary || ""),
         "warn",
         0,
         { approval: true }
@@ -474,30 +611,44 @@ if (typeof document !== "undefined") {
       }, 45000);
     }
 
-    document.getElementById("btn-allow").addEventListener("click", function () {
-      resolveApproval("allow");
-    });
-    document.getElementById("btn-deny").addEventListener("click", function () {
-      resolveApproval("deny");
-    });
+    document.getElementById("btn-allow").addEventListener("click", function () { resolveApproval("allow"); });
+    document.getElementById("btn-deny").addEventListener("click", function () { resolveApproval("deny"); });
 
     async function resolveApproval(decision) {
       const actions = document.getElementById("bubble-actions");
       const requestId = actions.dataset.requestId;
-      if (pendingApproval && pendingApproval.timeoutTimer) {
-        clearTimeout(pendingApproval.timeoutTimer);
-      }
+      if (pendingApproval && pendingApproval.timeoutTimer) clearTimeout(pendingApproval.timeoutTimer);
       pendingApproval = null;
       hideBubble();
-      const api = bridge();
-      if (api && requestId) {
-        try { await api.decide(requestId, decision); } catch (e) { /* window closing */ }
-      }
+      if (requestId) await callBridge("decide", requestId, decision).catch(function () {});
       setTimeout(flushDeferred, 400);
     }
 
-    /* ── quick menu / tools submenu / panel ────── */
-    const menuEl = document.getElementById("menu");
+    /* ── 1.5s dwell hover info card (#17) ──────── */
+    const hoverCardEl = document.getElementById("hover-card");
+    const hoverCardTitle = document.getElementById("hover-card-title");
+    const hoverCardBody = document.getElementById("hover-card-body");
+    let hoverTimer = null;
+
+    function hideHoverCard() {
+      if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+      if (hoverCardEl) hoverCardEl.classList.add("hidden");
+    }
+
+    async function showHoverInfoNow() {
+      if (interactionCfg.hoverAction === "none") return;
+      if (!radialMenuEl.classList.contains("hidden") || !panelEl.classList.contains("hidden")) return;
+      const info = await callBridgeJson("get_pet_hover_info", "").catch(function () { return null; });
+      if (!info || info.visible === false || !hoverCardEl) return;
+      hoverCardTitle.textContent = info.title || "";
+      hoverCardBody.textContent = info.text || "";
+      applyPopupDirection(hoverCardEl);
+      hoverCardEl.classList.remove("hidden");
+    }
+
+    /* ── Semi-circular radial menu & panels (#19) ─ */
+    const radialBackdrop = document.getElementById("radial-backdrop");
+    const radialMenuEl = document.getElementById("radial-menu");
     const toolsMenuEl = document.getElementById("tools-menu");
     const toolsListEl = document.getElementById("tools-list");
     const panelEl = document.getElementById("panel");
@@ -506,19 +657,150 @@ if (typeof document !== "undefined") {
     let aboutInfo = null;
 
     function closeAllPopups() {
-      menuEl.classList.add("hidden");
+      radialMenuEl.classList.remove("open");
+      radialMenuEl.classList.add("hidden");
+      if (radialBackdrop) radialBackdrop.classList.add("hidden");
       if (toolsMenuEl) toolsMenuEl.classList.add("hidden");
       panelEl.classList.add("hidden");
+      activePanelName = "";
+      hideHoverCard();
     }
 
-    async function toggleMenu() {
-      const wasHidden = menuEl.classList.contains("hidden");
+    function renderRadialMenuItems() {
+      if (!radialMenuEl) return;
+      const acts = Array.isArray(interactionCfg.radialActions) && interactionCfg.radialActions.length >= 4
+        ? interactionCfg.radialActions.slice(0, 6)
+        : ["open_main", "command", "dnd", "clickthrough", "history", "hide"];
+
+      const dir = computePopupDirection(
+        cachedRect.x, cachedRect.y, cachedRect.screenW, cachedRect.screenH, cachedRect.w, cachedRect.h
+      );
+      const pts = computeRadialPositions(acts.length, 90, dir);
+
+      radialMenuEl.innerHTML = "";
+      acts.forEach(function (actId, idx) {
+        if (actId === "hide" && aboutInfo && aboutInfo.hasTray === false) return;
+        const meta = RADIAL_META[actId] || { icon: "•", key: "pet.menu." + actId, fb: actId };
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "radial-btn" + (meta.danger ? " danger" : "");
+        btn.dataset.act = actId;
+        btn.style.setProperty("--rx", pts[idx].dx + "px");
+        btn.style.setProperty("--ry", pts[idx].dy + "px");
+
+        let label = t(meta.key, meta.fb);
+        if (actId === "dnd" && aboutInfo) {
+          btn.classList.toggle("active", !!aboutInfo.dnd);
+          label = aboutInfo.dnd ? t("pet.menu.dnd_on", "DND On") : t("pet.menu.dnd_off", "DND");
+        } else if (actId === "clickthrough") {
+          btn.classList.toggle("active", !!appearance.clickThrough);
+          label = appearance.clickThrough ? t("pet.menu.click_through_on", "CT On") : label;
+        } else if (actId === "about" && updateAvailable) {
+          btn.classList.add("has-update");
+        }
+
+        const ic = document.createElement("span");
+        ic.className = "r-ic";
+        ic.textContent = meta.icon;
+        const tx = document.createElement("span");
+        tx.className = "r-tx";
+        tx.textContent = label;
+        btn.append(ic, tx);
+        btn.title = label;
+        radialMenuEl.appendChild(btn);
+      });
+    }
+
+    async function toggleRadialMenu() {
+      const wasHidden = radialMenuEl.classList.contains("hidden");
       closeAllPopups();
       if (wasHidden) {
         await refreshPetRect();
-        applyPopupDirection(menuEl);
-        menuEl.classList.remove("hidden");
-        refreshMenuState();
+        await fetchAbout();
+        renderRadialMenuItems();
+        if (radialBackdrop) radialBackdrop.classList.remove("hidden");
+        radialMenuEl.classList.remove("hidden");
+        void radialMenuEl.offsetWidth;
+        radialMenuEl.classList.add("open");
+      }
+    }
+
+    if (radialBackdrop) {
+      radialBackdrop.addEventListener("click", function () {
+        closeAllPopups();
+      });
+    }
+
+    radialMenuEl.addEventListener("click", function (e) {
+      const btn = e.target.closest(".radial-btn");
+      if (!btn) return;
+      const act = btn.dataset.act;
+      closeAllPopups();
+      executePetAction(act);
+    });
+
+    async function executePetAction(act) {
+      const action = String(act || "none");
+      if (action === "none") return;
+      if (action === "quick_menu") {
+        await toggleRadialMenu();
+      } else if (action === "open_main" || action === "console") {
+        await callBridge("open_console").catch(function () {});
+      } else if (action === "command" || action === "command_input") {
+        toggleCommander();
+      } else if (action === "open_palette" || action === "palette") {
+        await callBridge("open_palette").catch(function () {});
+      } else if (action === "open_chat") {
+        await callBridge("open_aux_window", "floating_chat").catch(function () {});
+      } else if (action === "toggle_voice" || action === "voice") {
+        const vs = await callBridgeJson("get_voice_status").catch(function () { return null; });
+        if (vs && vs.running) await callBridge("stop_voice").catch(function () {});
+        else await callBridge("start_voice").catch(function () {});
+      } else if (action === "toggle_click_through" || action === "clickthrough") {
+        const next = !appearance.clickThrough;
+        appearance.clickThrough = next;
+        updateClickThroughBadge(next, false);
+        await callBridge("set_click_through", next).catch(function () {});
+        showBubble(
+          next
+            ? t("pet.click_through.on_bubble", "🔒 Click-through ON", { mod: appearance.clickThroughModifier || "Alt" })
+            : t("pet.click_through.off_bubble", "🖱️ Click-through OFF"),
+          "info",
+          4500
+        );
+      } else if (action === "petting") {
+        await triggerPettingReactionGlobal();
+      } else if (action === "toggle_dnd" || action === "dnd") {
+        const info = aboutInfo || (await fetchAbout()) || { dnd: false };
+        const next = !info.dnd;
+        info.dnd = next;
+        aboutInfo = info;
+        await callBridge("set_setting", "dnd", next).catch(function () {});
+        showBubble(
+          next ? t("pet.dnd.on_bubble", "🔕 DND on") : t("pet.dnd.off_bubble", "🔔 DND off"),
+          "info",
+          5000
+        );
+      } else if (action === "find_phone") {
+        await callBridge("run_command", "find phone").catch(function () {});
+      } else if (action === "settings") {
+        await openPanel("settings");
+      } else if (action === "tools") {
+        await openToolsSubmenu();
+      } else if (action === "about") {
+        await openPanel("about");
+      } else if (action === "history") {
+        await openPanel("history");
+      } else if (action === "widget_card") {
+        await callBridgeJson("open_widget_card").catch(function () {});
+      } else if (action === "mini_dock") {
+        await callBridge("open_mini_dock").catch(function () {});
+      } else if (action === "hide") {
+        await callBridge("hide_pet").catch(function () {});
+      } else if (action === "help") {
+        showBubble(t("pet.guide.help", "👻 Guide"), "info", 12000);
+      } else if (action === "quit") {
+        await callBridge("quit_app").catch(function () {});
       }
     }
 
@@ -527,25 +809,12 @@ if (typeof document !== "undefined") {
       if (!toolsMenuEl || !toolsListEl) return;
       applyPopupDirection(toolsMenuEl);
       toolsMenuEl.classList.remove("hidden");
-      toolsListEl.innerHTML = "<div class='muted'>Loading tools...</div>";
+      toolsListEl.innerHTML = "<div class='muted'>" + escapeHtml(t("pet.menu.loading_tools", "Loading tools…")) + "</div>";
 
-      const api = bridge();
-      let entries = [];
-      // Shell 2 requirement #5: call api.list_ext_windows() inside try/catch
-      try {
-        if (api && typeof api.list_ext_windows === "function") {
-          const raw = await api.list_ext_windows();
-          const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-          if (Array.isArray(parsed)) entries = parsed;
-        }
-      } catch (e) {
-        entries = [];
+      let entries = await callBridgeJson("list_ext_windows").catch(function () { return null; });
+      if (!Array.isArray(entries) || !entries.length) {
+        entries = [{ id: "pet-studio", title: t("pet.menu.skin_studio", "Pet & Skins"), url: "ui/skin_studio.html" }];
       }
-
-      if (!entries.length) {
-        entries = [{ id: "pet-studio", title: "🎨 Pet Skin Studio", url: "ui/skin_studio.html" }];
-      }
-
       toolsListEl.innerHTML = "";
       entries.forEach(function (ext) {
         const btn = document.createElement("button");
@@ -561,15 +830,8 @@ if (typeof document !== "undefined") {
     }
 
     function openExtWindow(ext) {
-      const api = bridge();
-      try {
-        if (api && typeof api.open_ext_window === "function" && ext && ext.id) {
-          api.open_ext_window(ext.id);
-          return;
-        }
-      } catch (e) { /* fallback below */ }
-      if (ext && ext.url) {
-        window.open(ext.url, "_blank", "width=760,height=600");
+      if (ext && ext.id) {
+        callBridge("open_ext_window", ext.id).catch(function () {});
       }
     }
 
@@ -577,34 +839,14 @@ if (typeof document !== "undefined") {
     if (toolsBackBtn) {
       toolsBackBtn.addEventListener("click", function () {
         if (toolsMenuEl) toolsMenuEl.classList.add("hidden");
-        menuEl.classList.remove("hidden");
+        toggleRadialMenu();
       });
-    }
-
-    async function refreshMenuState() {
-      const api = bridge();
-      if (!api) return;
-      try {
-        aboutInfo = JSON.parse(await api.get_about());
-        const dndBtn = menuEl.querySelector('[data-act="dnd"]');
-        dndBtn.classList.toggle("active", !!aboutInfo.dnd);
-        dndBtn.textContent = aboutInfo.dnd ? "🔔 DND Off" : "🔕 Do Not Disturb";
-        const hideBtn = menuEl.querySelector('[data-act="hide"]');
-        hideBtn.style.display = aboutInfo.hasTray ? "" : "none";
-        const aboutBtn = menuEl.querySelector('[data-act="about"]');
-        aboutBtn.classList.toggle("has-update", updateAvailable);
-        const ctBtn = menuEl.querySelector('[data-act="clickthrough"]');
-        if (ctBtn) {
-          ctBtn.classList.toggle("active", !!appearance.clickThrough);
-          ctBtn.textContent = appearance.clickThrough ? "🔒 Pass-thru On" : "🖱️ Pass-thru";
-        }
-      } catch (e) { /* pywebview not ready yet */ }
     }
 
     document.addEventListener("keydown", function (e) {
       if (e.key !== "Escape") return;
       const commander = document.getElementById("commander");
-      const anyOpen = !menuEl.classList.contains("hidden") ||
+      const anyOpen = !radialMenuEl.classList.contains("hidden") ||
         (toolsMenuEl && !toolsMenuEl.classList.contains("hidden")) ||
         !panelEl.classList.contains("hidden") ||
         !commander.classList.contains("hidden");
@@ -615,120 +857,52 @@ if (typeof document !== "undefined") {
       }
     });
 
-    menuEl.addEventListener("click", function (e) {
-      const btn = e.target.closest(".menu-btn");
-      if (!btn) return;
-      const act = btn.dataset.act;
-      menuEl.classList.add("hidden");
-      if (act === "command") {
-        toggleCommander();
-      } else if (act === "settings") {
-        openPanel("settings");
-      } else if (act === "tools") {
-        openToolsSubmenu();
-      } else if (act === "clickthrough") {
-        const next = !appearance.clickThrough;
-        const api = bridge();
-        appearance.clickThrough = next;
-        updateClickThroughBadge(next, false);
-        if (api && typeof api.set_click_through === "function") {
-          api.set_click_through(next);
-        }
-        showBubble(
-          next
-            ? "🔒 Click-through ON (hold " + (appearance.clickThroughModifier || "Alt") + " to interact)"
-            : "🖱️ Click-through OFF",
-          "info",
-          4500
-        );
-      } else if (act === "about") {
-        openPanel("about");
-      } else if (act === "history") {
-        openPanel("history");
-      } else if (act === "dnd") {
-        if (aboutInfo) {
-          const api = bridge();
-          const next = !aboutInfo.dnd;
-          aboutInfo.dnd = next;
-          if (api) api.set_setting("dnd", next);
-          showBubble(next ? "🔕 DND on: bubbles go to history only" : "🔔 DND off: bubbles restored", "info", 5000);
-        }
-      } else if (act === "console") {
-        const api = bridge();
-        if (api) api.open_console();
-      } else if (act === "hide") {
-        const api = bridge();
-        if (api) api.hide_pet();
-      } else if (act === "help") {
-        showBubble(
-          "👻 Guide: single-click = menu · double-click = command · drag = move · rub = pet\n" +
-            "Tools -> Pet Skin Studio for custom skins, animations, behaviors & sounds.",
-          "info", 12000
-        );
-      } else if (act === "quit") {
-        const api = bridge();
-        if (api) api.quit_app();
-      }
-    });
-
     document.getElementById("panel-close").addEventListener("click", function () {
       panelEl.classList.add("hidden");
+      activePanelName = "";
     });
 
-    /* ── panel content rendering ───────────────── */
+    /* ── panel content rendering (100% i18n, #92) ─ */
     async function openPanel(name) {
       closeAllPopups();
+      activePanelName = name;
       panelEl.classList.remove("hidden");
+      panelBody.innerHTML = "<div class='muted'>" + escapeHtml(t("pet.panel.loading", "Loading…")) + "</div>";
       if (name === "settings") {
-        panelTitle.textContent = "⚙️ Settings";
-        panelBody.innerHTML = "<div class='muted'>Loading...</div>";
+        panelTitle.textContent = t("pet.panel.settings_title", "⚙️ Quick Settings");
         await renderSettings();
       } else if (name === "about") {
-        panelTitle.textContent = "ℹ️ About & Updates";
-        panelBody.innerHTML = "<div class='muted'>Loading...</div>";
+        panelTitle.textContent = t("pet.panel.about_title", "ℹ️ About & Updates");
         await renderAbout();
       } else if (name === "history") {
-        panelTitle.textContent = "📜 History (last 20)";
-        panelBody.innerHTML = "<div class='muted'>Loading...</div>";
+        panelTitle.textContent = t("pet.panel.history_title", "📜 Notification History");
         await renderHistory();
       }
     }
 
     async function fetchAbout() {
-      const api = bridge();
-      if (api) {
-        try { aboutInfo = JSON.parse(await api.get_about()); } catch (e) { /* ignore */ }
-      }
+      const data = await callBridgeJson("get_about").catch(function () { return null; });
+      if (data && typeof data === "object") aboutInfo = data;
       return aboutInfo;
     }
 
     async function fetchAppearance() {
-      const api = bridge();
-      if (api && typeof api.get_appearance === "function") {
-        try {
-          const data = JSON.parse(await api.get_appearance());
-          if (data && typeof data === "object") Object.assign(appearance, data);
-        } catch (e) { /* ignore */ }
-      }
+      const data = await callBridgeJson("get_appearance").catch(function () { return null; });
+      if (data && typeof data === "object") Object.assign(appearance, data);
       return appearance;
     }
 
     async function saveAppearancePatch(patch) {
       applyAppearance(patch);
-      const api = bridge();
-      if (api && typeof api.set_appearance === "function") {
-        try { await api.set_appearance(JSON.stringify(patch)); } catch (e) { /* ignore */ }
-      } else if (api && patch.scale != null) {
-        try { await api.set_setting("petScale", clampPetScale(patch.scale)); } catch (e) { /* ignore */ }
-      }
+      await callBridge("set_appearance", JSON.stringify(patch)).catch(function () {
+        if (patch.scale != null) {
+          callBridge("set_setting", "appearance.scale", clampPetScale(patch.scale)).catch(function () {});
+        }
+      });
     }
 
     function setRow(label, ctrlHtml) {
-      return "<div class='set-row'><span class='set-label'>" + label + "</span><span class='set-ctrl'>" + ctrlHtml + "</span></div>";
-    }
-
-    function chip(id, text, active) {
-      return "<button class='chip" + (active ? " active" : "") + "' id='" + id + "'>" + text + "</button>";
+      return "<div class='set-row'><span class='set-label'>" + escapeHtml(label) + "</span><span class='set-ctrl'>" + ctrlHtml + "</span></div>";
     }
 
     function toggle(id, on) {
@@ -744,63 +918,23 @@ if (typeof document !== "undefined") {
     async function renderSettings() {
       const info = await fetchAbout();
       const app = await fetchAppearance();
-      if (!info) { panelBody.innerHTML = "<div class='muted'>Could not load settings</div>"; return; }
+      if (!info) {
+        panelBody.innerHTML = "<div class='muted'>" + escapeHtml(t("pet.panel.settings_failed", "Could not load settings")) + "</div>";
+        return;
+      }
       const scroll = panelBody.scrollTop;
       const scaleVal = clampPetScale(app.scale != null ? app.scale : info.petScale);
-      const idlePct = Math.round((app.idleOpacity != null ? app.idleOpacity : 1) * 100);
-      const hoverPct = Math.round((app.hoverOpacity != null ? app.hoverOpacity : 1) * 100);
-      const volPct = Math.round((app.soundVolume != null ? app.soundVolume : 0.7) * 100);
-
       panelBody.innerHTML =
-        "<div class='section-title'>Pet Appearance</div>" +
-        "<button class='panel-btn' id='set-open-studio' style='margin-top:2px;margin-bottom:6px'>🎨 Open Pet Skin Studio</button>" +
-        setRow("Size", "<input type='range' id='set-scale' min='0.5' max='2.5' step='0.05' value='" + scaleVal + "'><span id='set-scale-val' class='muted'>" + Math.round(scaleVal * 100) + "%</span>") +
-        setRow("Flip horizontal", toggle("set-fliph", app.flipH)) +
-        setRow("Idle opacity", "<input type='range' id='set-idle-op' min='20' max='100' step='5' value='" + idlePct + "'><span id='set-idle-op-val' class='muted'>" + idlePct + "%</span>") +
-        setRow("Hover opacity", "<input type='range' id='set-hover-op' min='20' max='100' step='5' value='" + hoverPct + "'><span id='set-hover-op-val' class='muted'>" + hoverPct + "%</span>") +
-        setRow("Glow color", "<input type='color' id='set-glow' value='" + (app.glowColor || "#60a5fa") + "'><button class='chip' id='set-glow-reset'>Auto</button>") +
-        setRow("Click-through", toggle("set-ct", app.clickThrough)) +
-        "<div class='section-title'>Behavior &amp; Sound</div>" +
-        setRow("Desktop patrol", toggle("set-walk", app.walkEnabled)) +
-        setRow("Window sitting", toggle("set-sit", app.sitEnabled)) +
-        setRow("Drop physics",
-          chip("set-drop-stay", "Stay", app.dropMode === "stay") +
-          chip("set-drop-edge", "Edge", app.dropMode === "edge") +
-          chip("set-drop-grav", "Gravity", app.dropMode === "gravity")) +
-        setRow("Mute sounds", toggle("set-mute", app.soundMuted)) +
-        setRow("Volume", "<input type='range' id='set-vol' min='0' max='100' step='5' value='" + volPct + "'><span id='set-vol-val' class='muted'>" + volPct + "%</span>") +
-        "<div class='section-title'>Updates</div>" +
-        setRow("Update channel", chip("set-channel-stable", "Stable", info.channel !== "beta") + chip("set-channel-beta", "Beta", info.channel === "beta")) +
-        setRow("Auto-check on start", toggle("set-autocheck", info.autoCheck)) +
-        setRow("Auto-download new versions", toggle("set-autodownload", info.autoDownload)) +
-        "<div class='section-title'>Notifications</div>" +
-        setRow("Do Not Disturb", toggle("set-dnd", info.dnd)) +
-        setRow("Bubble duration", "<input type='range' id='set-ttl' min='3' max='20' step='1' value='" + info.bubbleTtl + "'><span id='set-ttl-val' class='muted'>" + info.bubbleTtl + "s</span>") +
-        "<div class='section-title'>Cross-device</div>" +
-        setRow("Clipboard sync", toggle("set-clip", info.clipboardSync)) +
-        setRow("Link port", "<span class='muted'>" + (info.wsEnabled ? info.wsPort : "disabled") + "</span>") +
-        setRow("Pairing", "<span class='muted'>" + escapeHtml(info.lanIp || "-") + "</span><button class='chip' id='set-copyip'>Copy</button>") +
-        "<div class='section-title'>System</div>" +
-        setRow("Start with Windows", toggle("set-autostart", info.autostart)) +
-        setRow("Console on start", toggle("set-console", info.consoleOnStart)) +
-        "<button class='panel-btn outline' id='set-resetpos'>📍 Reset position (back on screen)</button>" +
-        "<div class='muted' style='margin-top:8px'>Voice wake: " + (info.voiceRunning ? "running ✅" : "not started") + "</div>";
+        "<button class='panel-btn' id='set-open-full'>" + escapeHtml(t("pet.panel.open_full_settings", "Open Full Settings")) + "</button>" +
+        setRow(t("pet.panel.scale", "Scale"), "<input type='range' id='set-scale' min='0.5' max='2.5' step='0.05' value='" + scaleVal + "'><span id='set-scale-val' class='muted'>" + Math.round(scaleVal * 100) + "%</span>") +
+        setRow(t("pet.panel.bubble_ttl", "Bubble Duration"), "<input type='range' id='set-ttl' min='3' max='20' step='1' value='" + info.bubbleTtl + "'><span id='set-ttl-val' class='muted'>" + info.bubbleTtl + "s</span>") +
+        setRow(t("pet.panel.dnd", "Do Not Disturb"), toggle("set-dnd", info.dnd)) +
+        setRow(t("pet.panel.click_through", "Click-Through"), toggle("set-ct", app.clickThrough)) +
+        setRow(t("pet.panel.autostart", "Start with Windows"), toggle("set-autostart", info.autostart)) +
+        "<button class='panel-btn outline' id='set-resetpos'>📍 " + escapeHtml(t("pet.menu.reset_pos", "Reset Position")) + "</button>";
 
-      const api = bridge();
-      const apply = async function (key, value) {
-        if (!api) return;
-        await api.set_setting(key, value);
-        await renderSettings();
-      };
-      const bind = function (id, fn) {
-        const el = document.getElementById(id);
-        if (el) el.addEventListener("click", fn);
-      };
-
-      bind("set-open-studio", function () {
-        openExtWindow({ id: "pet-studio", title: "Pet Skin Studio", url: "ui/skin_studio.html" });
-      });
-
+      const bind = function (id, fn) { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
+      bind("set-open-full", function () { callBridge("navigate_to_page", "settings").catch(function () {}); callBridge("open_console").catch(function () {}); });
       const scaleSlider = document.getElementById("set-scale");
       if (scaleSlider) {
         scaleSlider.addEventListener("input", function () {
@@ -808,137 +942,49 @@ if (typeof document !== "undefined") {
           document.getElementById("set-scale-val").textContent = Math.round(v * 100) + "%";
           applyAppearance({ scale: v });
         });
-        scaleSlider.addEventListener("change", function () {
-          saveAppearancePatch({ scale: clampPetScale(scaleSlider.value) });
-        });
+        scaleSlider.addEventListener("change", function () { saveAppearancePatch({ scale: clampPetScale(scaleSlider.value) }); });
       }
-
-      const idleOp = document.getElementById("set-idle-op");
-      if (idleOp) {
-        idleOp.addEventListener("input", function () {
-          const v = Number(idleOp.value) / 100;
-          document.getElementById("set-idle-op-val").textContent = idleOp.value + "%";
-          applyAppearance({ idleOpacity: v });
-        });
-        idleOp.addEventListener("change", function () {
-          saveAppearancePatch({ idleOpacity: Number(idleOp.value) / 100 });
-        });
-      }
-
-      const hoverOp = document.getElementById("set-hover-op");
-      if (hoverOp) {
-        hoverOp.addEventListener("input", function () {
-          const v = Number(hoverOp.value) / 100;
-          document.getElementById("set-hover-op-val").textContent = hoverOp.value + "%";
-          applyAppearance({ hoverOpacity: v });
-        });
-        hoverOp.addEventListener("change", function () {
-          saveAppearancePatch({ hoverOpacity: Number(hoverOp.value) / 100 });
-        });
-      }
-
-      const glowInput = document.getElementById("set-glow");
-      if (glowInput) {
-        glowInput.addEventListener("input", function () {
-          applyAppearance({ glowColor: glowInput.value });
-        });
-        glowInput.addEventListener("change", function () {
-          saveAppearancePatch({ glowColor: glowInput.value });
-        });
-      }
-      bind("set-glow-reset", async function () {
-        await saveAppearancePatch({ glowColor: "" });
-        await renderSettings();
-      });
-
-      bindToggle("set-fliph", async function () { await saveAppearancePatch({ flipH: !app.flipH }); await renderSettings(); });
-      bindToggle("set-ct", async function () { await saveAppearancePatch({ clickThrough: !app.clickThrough }); await renderSettings(); });
-      bindToggle("set-walk", async function () { await saveAppearancePatch({ walkEnabled: !app.walkEnabled }); await renderSettings(); });
-      bindToggle("set-sit", async function () { await saveAppearancePatch({ sitEnabled: !app.sitEnabled }); await renderSettings(); });
-      bind("set-drop-stay", async function () { await saveAppearancePatch({ dropMode: "stay" }); await renderSettings(); });
-      bind("set-drop-edge", async function () { await saveAppearancePatch({ dropMode: "edge" }); await renderSettings(); });
-      bind("set-drop-grav", async function () { await saveAppearancePatch({ dropMode: "gravity" }); await renderSettings(); });
-      bindToggle("set-mute", async function () { await saveAppearancePatch({ soundMuted: !app.soundMuted }); await renderSettings(); });
-
-      const volSlider = document.getElementById("set-vol");
-      if (volSlider) {
-        volSlider.addEventListener("input", function () {
-          document.getElementById("set-vol-val").textContent = volSlider.value + "%";
-          appearance.soundVolume = Number(volSlider.value) / 100;
-        });
-        volSlider.addEventListener("change", function () {
-          saveAppearancePatch({ soundVolume: Number(volSlider.value) / 100 });
-        });
-      }
-
-      bind("set-channel-stable", function () { apply("channel", "stable"); });
-      bind("set-channel-beta", function () { apply("channel", "beta"); });
-      bindToggle("set-autocheck", function () { apply("autoCheck", !info.autoCheck); });
-      bindToggle("set-autodownload", function () { apply("autoDownload", !info.autoDownload); });
-      bindToggle("set-dnd", function () { apply("dnd", !info.dnd); });
-      bindToggle("set-clip", function () { apply("clipboardSync", !info.clipboardSync); });
-      bindToggle("set-autostart", function () { apply("autostart", !info.autostart); });
-      bindToggle("set-console", function () { apply("consoleOnStart", !info.consoleOnStart); });
-      bind("set-resetpos", function () { api && api.reset_position(); showBubble("📍 Moved back on screen", "success", 4000); });
-      bind("set-copyip", async function () {
-        if (!api || !info) return;
-        await api.copy_text((info.lanIp || "") + ":" + info.wsPort);
-        showBubble("📋 Copied " + info.lanIp + ":" + info.wsPort, "success", 5000);
-      });
       const ttl = document.getElementById("set-ttl");
       if (ttl) {
-        ttl.addEventListener("input", function () {
-          document.getElementById("set-ttl-val").textContent = ttl.value + "s";
-        });
-        ttl.addEventListener("change", function () {
-          api && api.set_setting("bubbleTtl", parseInt(ttl.value, 10));
-        });
+        ttl.addEventListener("input", function () { document.getElementById("set-ttl-val").textContent = ttl.value + "s"; });
+        ttl.addEventListener("change", function () { callBridge("set_setting", "bubbleTtl", parseInt(ttl.value, 10)).catch(function () {}); });
       }
+      bindToggle("set-dnd", async function () { await callBridge("set_setting", "dnd", !info.dnd); await renderSettings(); });
+      bindToggle("set-ct", async function () { await saveAppearancePatch({ clickThrough: !app.clickThrough }); await renderSettings(); });
+      bindToggle("set-autostart", async function () { await callBridge("set_setting", "autostart", !info.autostart); await renderSettings(); });
+      bind("set-resetpos", function () { callBridge("reset_position").catch(function () {}); });
       panelBody.scrollTop = scroll;
     }
 
     async function renderAbout() {
       const info = await fetchAbout();
-      if (!info) { panelBody.innerHTML = "<div class='muted'>Could not load</div>"; return; }
+      if (!info) {
+        panelBody.innerHTML = "<div class='muted'>" + escapeHtml(t("pet.panel.settings_failed", "Could not load")) + "</div>";
+        return;
+      }
       panelBody.innerHTML =
-        "<div style='text-align:center;font-size:28px;margin:4px 0'>👻</div>" +
-        "<div style='text-align:center;font-weight:bold;color:#f1f5f9'>PhantomShade v" + escapeHtml(info.version) + "</div>" +
-        "<div class='muted' style='text-align:center;margin-bottom:6px'>AI agent-aware desktop pet × offline voice wake hub</div>" +
-        setRow("Update channel", info.channel === "beta" ? "Beta" : "Stable") +
-        setRow("Voice wake", info.voiceRunning ? "running ✅" : "not started") +
-        setRow("Cross-device link", info.wsEnabled ? "port " + info.wsPort : "disabled") +
-        setRow("LAN IP", "<span class='muted'>" + escapeHtml(info.lanIp || "-") + "</span>") +
-        setRow("System tray", info.hasTray ? "available ✅" : "unavailable") +
-        "<button class='panel-btn' id='about-check'>🔄 Check for Updates</button>" +
+        "<div style='text-align:center;font-size:26px;margin:4px 0'>👻</div>" +
+        "<div style='text-align:center;font-weight:bold;color:#f1f5f9'>" + escapeHtml(t("pet.panel.version", "PhantomShade v{ver}", { ver: info.version })) + "</div>" +
+        "<div class='muted' style='text-align:center;margin-bottom:6px'>" + escapeHtml(t("pet.panel.pairing_addr", "Pairing: {addr}", { addr: (info.lanIp || "-") + ":" + info.wsPort })) + "</div>" +
+        "<button class='panel-btn' id='about-check'>🔄 " + escapeHtml(t("pet.panel.check_update", "Check for Updates")) + "</button>" +
         "<div id='update-actions'></div>" +
-        "<button class='panel-btn outline' id='about-open'>📦 Open Downloads Page</button>" +
-        "<div id='update-result' class='muted'>Click 'Check for Updates' to see the result</div>" +
-        "<button class='panel-btn outline' id='about-diag'>📋 Copy diagnostics</button>" +
-        "<div class='muted' style='margin-top:6px'>Repo: " + escapeHtml(info.repoUrl || "") + "</div>";
-      const api = bridge();
+        "<button class='panel-btn outline' id='about-open'>📦 " + escapeHtml(t("pet.panel.open_releases", "GitHub Releases")) + "</button>" +
+        "<div id='update-result' class='muted'>—</div>";
+
       const checkBtn = document.getElementById("about-check");
       if (checkBtn) checkBtn.addEventListener("click", function () {
-        document.getElementById("update-result").textContent = "Checking... ⏳";
-        api && api.check_update();
+        document.getElementById("update-result").textContent = t("pet.panel.checking_update", "Checking…");
+        callBridge("check_update").catch(function () {});
       });
       const openBtn = document.getElementById("about-open");
-      if (openBtn) openBtn.addEventListener("click", function () { api && api.run_command("download page"); });
-      const diagBtn = document.getElementById("about-diag");
-      if (diagBtn) diagBtn.addEventListener("click", async function () {
-        if (!api) return;
-        const ok = await api.copy_diagnostics();
-        showBubble(ok ? "📋 Diagnostics copied to the clipboard" : "⚠ Could not copy diagnostics", ok ? "success" : "warn", 5000);
-      });
-      if (api) {
-        try {
-          const st = JSON.parse(await api.get_update_state());
-          if (st.phase === "downloading") {
-            renderUpdateActions({ latest: st.version, isNewer: true });
-            pollUpdateProgress();
-          } else if (st.phase === "ready") {
-            renderApplyRow(st);
-          }
-        } catch (e) { /* not ready yet */ }
+      if (openBtn) openBtn.addEventListener("click", function () { callBridge("run_command", "download page").catch(function () {}); });
+
+      const st = await callBridgeJson("get_update_state").catch(function () { return null; });
+      if (st && st.phase === "downloading") {
+        renderUpdateActions({ latest: st.version, isNewer: true });
+        pollUpdateProgress();
+      } else if (st && st.phase === "ready") {
+        renderApplyRow(st);
       }
     }
 
@@ -947,100 +993,66 @@ if (typeof document !== "undefined") {
     function renderApplyRow(st) {
       const box = document.getElementById("update-actions");
       if (!box) return;
-      box.innerHTML = "<button class='panel-btn success' id='about-apply'>🔁 Restart to Update (" + escapeHtml(st.version || "") + ")</button>";
+      box.innerHTML = "<button class='panel-btn success' id='about-apply'>🔁 " + escapeHtml(t("pet.panel.restart_apply", "Restart & Apply")) + "</button>";
       const applyBtn = document.getElementById("about-apply");
-      if (applyBtn) applyBtn.addEventListener("click", function () {
-        const api = bridge();
-        if (api) api.apply_update();
-      });
-      document.getElementById("update-result").textContent =
-        "✅ " + (st.version || "The new version") + " downloaded and verified. Restart to apply.";
+      if (applyBtn) applyBtn.addEventListener("click", function () { callBridge("apply_update").catch(function () {}); });
     }
 
     function renderUpdateActions(payload) {
       const box = document.getElementById("update-actions");
       if (!box) return;
-      const api = bridge();
       box.innerHTML =
-        "<button class='panel-btn success' id='about-dl'>⬇ Download &amp; Install" +
+        "<button class='panel-btn success' id='about-dl'>⬇ " + escapeHtml(t("pet.panel.download_update", "Download")) +
         (payload && payload.latest ? " " + escapeHtml(payload.latest) : "") + "</button>" +
         "<div id='update-progress' class='hidden'>" +
         "<div class='progress'><div class='progress-fill' id='update-progress-fill'></div></div>" +
         "<div class='muted' id='update-progress-label'></div></div>";
       const dlBtn = document.getElementById("about-dl");
       if (dlBtn) dlBtn.addEventListener("click", async function () {
-        if (!api) return;
         dlBtn.disabled = true;
-        const r = await api.download_update();
+        const r = await callBridge("download_update").catch(function () { return "error"; });
         if (r === "started" || r === "downloading" || r === "checking") {
           document.getElementById("update-progress").classList.remove("hidden");
           pollUpdateProgress();
-        } else if (r === "up-to-date") {
-          dlBtn.disabled = false;
-          document.getElementById("update-result").textContent = "✅ Already up to date";
-        } else if (r === "no-asset") {
-          dlBtn.disabled = false;
-          document.getElementById("update-result").textContent = "⚠ This release has no in-app installer; use the downloads page";
         } else {
           dlBtn.disabled = false;
-          document.getElementById("update-result").textContent = "⚠ Update check failed, try again later";
         }
       });
     }
 
     function pollUpdateProgress() {
       if (updatePollTimer) clearInterval(updatePollTimer);
-      const api = bridge();
       updatePollTimer = setInterval(async function () {
-        if (!api) { clearInterval(updatePollTimer); updatePollTimer = null; return; }
-        let st;
-        try { st = JSON.parse(await api.get_update_state()); } catch (e) { return; }
+        const st = await callBridgeJson("get_update_state").catch(function () { return null; });
         const fill = document.getElementById("update-progress-fill");
         const label = document.getElementById("update-progress-label");
         const prog = document.getElementById("update-progress");
-        if (!fill || !label) { clearInterval(updatePollTimer); updatePollTimer = null; return; }
+        if (!st || !fill || !label) { clearInterval(updatePollTimer); updatePollTimer = null; return; }
         if (st.phase === "downloading" || st.phase === "applying") {
           prog.classList.remove("hidden");
           fill.style.width = (st.progress || 0) + "%";
-          const mb = st.downloadedBytes ? (st.downloadedBytes / 1048576).toFixed(1) : "0";
-          const total = st.totalBytes ? (st.totalBytes / 1048576).toFixed(1) : "?";
-          label.textContent = "⬇ Downloading " + st.version + " ... " + (st.progress || 0) + "% (" + mb + " / " + total + " MB)";
+          label.textContent = t("pet.panel.downloading", "⬇ Downloading {ver}… {pct}%", { ver: st.version || "", pct: st.progress || 0 });
         } else if (st.phase === "ready") {
           clearInterval(updatePollTimer); updatePollTimer = null;
           prog.classList.add("hidden");
           renderApplyRow(st);
-        } else if (st.phase === "error") {
+        } else {
           clearInterval(updatePollTimer); updatePollTimer = null;
           prog.classList.add("hidden");
-          const dl = document.getElementById("about-dl");
-          if (dl) dl.disabled = false;
-          document.getElementById("update-result").textContent = "⚠ " + (st.error || "Update failed");
-        } else if (st.phase === "idle") {
-          clearInterval(updatePollTimer); updatePollTimer = null;
-          prog.classList.add("hidden");
-          const dl = document.getElementById("about-dl");
-          if (dl) dl.disabled = false;
         }
       }, 1000);
     }
 
     async function renderHistory() {
-      let items = [];
-      const api = bridge();
-      if (api) {
-        try { items = JSON.parse(await api.get_history()) || []; } catch (e) { /* ignore */ }
-      }
+      const items = (await callBridgeJson("get_history").catch(function () { return []; })) || [];
       if (!items.length) {
-        panelBody.innerHTML = "<div class='muted'>No history yet</div>";
+        panelBody.innerHTML = "<div class='muted'>" + escapeHtml(t("pet.panel.history_empty", "No history yet")) + "</div>";
         return;
       }
       let html = "";
       items.slice().reverse().forEach(function (it) {
-        const t = new Date(it.ts);
-        const hh = String(t.getHours()).padStart(2, "0");
-        const mm = String(t.getMinutes()).padStart(2, "0");
-        html += "<div class='hist-item' data-level='" + (it.level || "info") + "'>" +
-          "<span class='hist-time'>" + hh + ":" + mm + "</span>" +
+        html += "<div class='hist-item' data-level='" + escapeHtml(it.level || "info") + "'>" +
+          "<span class='hist-time'>" + escapeHtml(formatPetTime(it.ts, interactionCfg.hour12)) + "</span>" +
           "<span class='hist-text'>" + escapeHtml(it.text) + "</span></div>";
       });
       panelBody.innerHTML = html;
@@ -1052,79 +1064,116 @@ if (typeof document !== "undefined") {
         .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
 
-    /* ── dragging + petting + single/double-click ─ */
+    let pettingTimerGlobal = null;
+    async function triggerPettingReactionGlobal() {
+      const prevState = currentState;
+      document.body.dataset.state = "petting";
+      renderPetForState("petting");
+      playSkinSound("petting");
+      let quote = t("pet.petting.default_quote", "Hehe, that tickles! ✨");
+      const res = await callBridgeJson("trigger_petting").catch(function () { return null; });
+      if (res && res.quote) quote = res.quote;
+      showBubble(quote, "success", 3200);
+      if (pettingTimerGlobal) clearTimeout(pettingTimerGlobal);
+      pettingTimerGlobal = setTimeout(function () {
+        document.body.dataset.state = prevState;
+        renderPetForState(prevState);
+      }, 2400);
+    }
+
+    /* ── dragging + petting + hover dwell + wheel zoom + click actions ─ */
     (function () {
       const pet = document.getElementById("pet");
+      const scaleHud = document.getElementById("scale-hud");
       let dragging = false;
       let lastX = 0, lastY = 0;
       let movedDist = 0;
-      let lastTapAt = 0;
+      let singleTapTimer = null;
       let pendingDx = 0, pendingDy = 0, dragFrame = 0;
-
-      // Petting detection (#23)
-      let petSamples = [];
-      let lastPettingAt = 0;
-      let pettingTimer = null;
+      let scaleSaveTimer = null, scaleHudTimer = null;
+      let petSamples = [], lastPettingAt = 0;
 
       function flushDrag() {
         dragFrame = 0;
-        const api = bridge();
-        if (!api) { pendingDx = 0; pendingDy = 0; return; }
         if (!pendingDx && !pendingDy) return;
-        const dx = pendingDx;
-        const dy = pendingDy;
-        pendingDx = 0;
-        pendingDy = 0;
-        Promise.resolve(api.drag_move(dx, dy)).then(function (pos) {
+        const dx = pendingDx, dy = pendingDy;
+        pendingDx = 0; pendingDy = 0;
+        callBridge("drag_move", dx, dy).then(function (pos) {
           if (Array.isArray(pos) && pos.length >= 2) {
             cachedRect.x = pos[0];
             cachedRect.y = pos[1];
           }
-        }).catch(function () { /* ignore */ });
+        }).catch(function () {});
       }
 
       function scheduleDrag() {
-        if (dragFrame) return;
-        dragFrame = window.requestAnimationFrame(flushDrag);
+        if (!dragFrame) dragFrame = window.requestAnimationFrame(flushDrag);
       }
 
+      pet.addEventListener("pointerenter", function () {
+        if (dragging || interactionCfg.hoverAction === "none") return;
+        if (hoverTimer) clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(showHoverInfoNow, 1500);
+      });
+
+      pet.addEventListener("pointerleave", function () {
+        hideHoverCard();
+      });
+
+      pet.addEventListener("wheel", function (e) {
+        if (interactionCfg.wheelRequiresCtrl && !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        const nextScale = computeNextWheelScale(appearance.scale, e.deltaY, interactionCfg.scaleMode);
+        if (nextScale === appearance.scale) return;
+        applyAppearance({ scale: nextScale });
+        if (scaleHud) {
+          scaleHud.textContent = t("pet.scale.hud", "Scale {pct}%", { pct: Math.round(nextScale * 100) });
+          scaleHud.classList.remove("hidden");
+          if (scaleHudTimer) clearTimeout(scaleHudTimer);
+          scaleHudTimer = setTimeout(function () { scaleHud.classList.add("hidden"); }, 1100);
+        }
+        if (scaleSaveTimer) clearTimeout(scaleSaveTimer);
+        scaleSaveTimer = setTimeout(function () {
+          callBridgeJson("set_pet_scale_quick", nextScale).catch(function () {});
+        }, 180);
+      }, { passive: false });
+
       pet.addEventListener("pointerdown", function (e) {
+        hideHoverCard();
+        if (e.button === 1) {
+          e.preventDefault();
+          return;
+        }
+        if (e.button !== 0) return;
         dragging = true;
         movedDist = 0;
-        pendingDx = 0;
-        pendingDy = 0;
-        lastX = e.clientX;
-        lastY = e.clientY;
-        try { pet.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+        pendingDx = 0; pendingDy = 0;
+        lastX = e.clientX; lastY = e.clientY;
+        try { pet.setPointerCapture(e.pointerId); } catch (err) {}
       });
 
       pet.addEventListener("pointermove", function (e) {
         if (!dragging) {
-          // Hover petting gesture (#23)
           const now = Date.now();
           petSamples.push({ x: e.clientX, t: now });
           petSamples = petSamples.filter(function (s) { return now - s.t <= 2000; });
           if (now - lastPettingAt > 4000 && detectPettingGesture(petSamples, now)) {
             lastPettingAt = now;
             petSamples = [];
-            triggerPettingReaction();
+            triggerPettingReactionGlobal();
           }
           return;
         }
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
-        lastX = e.clientX;
-        lastY = e.clientY;
+        lastX = e.clientX; lastY = e.clientY;
         movedDist += Math.abs(dx) + Math.abs(dy);
         if (movedDist > 4) {
           closeAllPopups();
           if (currentState !== "dragging") {
             document.body.dataset.state = "dragging";
             renderPetForState("dragging");
-            const api = bridge();
-            if (api && typeof api.set_pet_dragging_flag === "function") {
-              api.set_pet_dragging_flag(true);
-            }
+            callBridge("set_pet_dragging_flag", true).catch(function () {});
           }
           pendingDx += dx;
           pendingDy += dy;
@@ -1132,58 +1181,55 @@ if (typeof document !== "undefined") {
         }
       });
 
-      async function triggerPettingReaction() {
-        const prevState = currentState;
-        document.body.dataset.state = "petting";
-        renderPetForState("petting");
-        playSkinSound("petting");
-        let quote = "Hehe, that tickles! ✨";
-        const api = bridge();
-        if (api && typeof api.trigger_petting === "function") {
-          try {
-            const res = JSON.parse(await api.trigger_petting());
-            if (res && res.quote) quote = res.quote;
-          } catch (e) { /* use default quote */ }
+      function endDrag(e) {
+        if (e && e.button === 1) {
+          e.preventDefault();
+          executePetAction(resolveClickAction("middle", interactionCfg));
+          return;
         }
-        showBubble(quote, "success", 3200);
-        if (pettingTimer) clearTimeout(pettingTimer);
-        pettingTimer = setTimeout(function () {
-          document.body.dataset.state = prevState;
-          renderPetForState(prevState);
-        }, 2400);
-      }
-
-      function endDrag() {
         if (!dragging) return;
         dragging = false;
         if (dragFrame) { window.cancelAnimationFrame(dragFrame); dragFrame = 0; }
-        const api = bridge();
         if (movedDist > 4) {
           if (pendingDx || pendingDy) {
-            if (api) api.drag_move(pendingDx, pendingDy);
-            pendingDx = 0;
-            pendingDy = 0;
+            callBridge("drag_move", pendingDx, pendingDy).catch(function () {});
+            pendingDx = 0; pendingDy = 0;
           }
-          if (api) api.drag_end();
+          callBridge("drag_end").catch(function () {});
           document.body.dataset.state = currentState;
           renderPetForState(currentState);
           refreshPetRect();
         } else {
-          handleTap();
+          handleLeftTap();
         }
       }
       pet.addEventListener("pointerup", endDrag);
       pet.addEventListener("pointercancel", endDrag);
-
-      function handleTap() {
-        const now = Date.now();
-        if (now - lastTapAt < 350) {
-          closeAllPopups();
-          toggleCommander();
-        } else {
-          toggleMenu();
+      pet.addEventListener("auxclick", function (e) {
+        if (e.button === 1) {
+          e.preventDefault();
+          executePetAction(resolveClickAction("middle", interactionCfg));
         }
-        lastTapAt = now;
+      });
+
+      function handleLeftTap() {
+        const dblAct = resolveClickAction("double", interactionCfg);
+        const sglAct = resolveClickAction("single", interactionCfg);
+        if (dblAct === "none") {
+          executePetAction(sglAct);
+          return;
+        }
+        if (singleTapTimer) {
+          clearTimeout(singleTapTimer);
+          singleTapTimer = null;
+          closeAllPopups();
+          executePetAction(dblAct);
+        } else {
+          singleTapTimer = setTimeout(function () {
+            singleTapTimer = null;
+            executePetAction(sglAct);
+          }, 260);
+        }
       }
     })();
 
@@ -1192,10 +1238,8 @@ if (typeof document !== "undefined") {
     let cmdHistoryIndex = -1;
 
     async function loadCommandHistory() {
-      const api = bridge();
-      if (!api) return;
-      try { cmdHistory = JSON.parse(await api.get_command_history()) || []; }
-      catch (e) { cmdHistory = []; }
+      const list = await callBridgeJson("get_command_history").catch(function () { return []; });
+      cmdHistory = Array.isArray(list) ? list : [];
     }
 
     function toggleCommander() {
@@ -1218,8 +1262,7 @@ if (typeof document !== "undefined") {
       if (!text) return;
       document.getElementById("commander").classList.add("hidden");
       showBubble("⌨️ " + text, "info", 4000);
-      const api = bridge();
-      if (api) await api.send_command(text);
+      await callBridge("send_command", text).catch(function () {});
     }
 
     document.getElementById("command-send").addEventListener("click", submitCommand);
@@ -1240,27 +1283,32 @@ if (typeof document !== "undefined") {
       }
     });
 
-    /* ── startup: load skin, appearance, rect, welcome hint ─── */
+    /* ── startup: load config, i18n, skin, appearance, rect ─── */
     (async function init() {
+      const cfgData = await callBridgeJson("get_pet_interaction_config").catch(function () { return null; });
+      if (cfgData && typeof cfgData === "object") {
+        Object.assign(interactionCfg, cfgData);
+        if (cfgData.i18nBundle) i18nBundle = cfgData.i18nBundle;
+        if (cfgData.locale) currentLocale = cfgData.locale;
+      }
+      applyStaticI18n();
+
       const info = await fetchAbout();
       await fetchAppearance();
       if (info && info.petScale && appearance.scale == null) {
         appearance.scale = clampPetScale(info.petScale);
       }
+      if (cfgData && cfgData.scale != null) appearance.scale = clampPetScale(cfgData.scale);
       applyAppearance(appearance);
 
-      const api = bridge();
-      if (api && typeof api.get_active_skin === "function") {
-        try {
-          activeSkin = JSON.parse(await api.get_active_skin());
-        } catch (e) { activeSkin = null; }
-      }
+      const skin = await callBridgeJson("get_active_skin").catch(function () { return null; });
+      if (skin) activeSkin = skin;
       renderPetForState(currentState);
       await refreshPetRect();
 
       if (info && info.welcome) {
-        showBubble("👻 PhantomShade ready: click = menu · double-click = command · drag = move", "info", 7000);
-        if (api) api.mark_hint_shown("welcome");
+        showBubble(t("pet.guide.ready", "👻 PhantomShade ready"), "info", 7000);
+        callBridge("mark_hint_shown", "welcome").catch(function () {});
       }
     })();
   })();

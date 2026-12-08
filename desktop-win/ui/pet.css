@@ -230,29 +230,134 @@ body[data-state="petting"]    #badge { background: #f472b6; box-shadow: 0 0 8px 
 #btn-allow:hover { background: #166534; }
 #btn-deny:hover  { background: #991b1b; }
 
-/* ── quick menu (single-click on the pet) ──── */
-#menu {
+/* ── semi-circular frosted-glass radial menu (#19) ──── */
+#radial-backdrop {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
-  gap: 6px;
-  background: rgba(15, 23, 42, 0.95);
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 10px;
-  backdrop-filter: blur(6px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  z-index: 10;
-  max-height: calc(100% - 16px);
-  overflow-y: auto;
+  inset: 0;
+  z-index: 9;
+  background: transparent;
 }
-#menu.dir-down { top: auto; bottom: 8px; }
-#menu.dir-right { left: 20px; right: 4px; }
-#menu.dir-left { left: 4px; right: 20px; }
-#menu.hidden { display: none; }
+#radial-backdrop.hidden { display: none; }
+
+#radial-menu {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+#radial-menu.hidden { display: none; }
+
+.radial-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 56px;
+  min-width: 58px;
+  max-width: 78px;
+  padding: 6px 7px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  backdrop-filter: blur(10px);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+  transform: translate(-50%, 50%) scale(0.35);
+  opacity: 0;
+  transition: transform 220ms cubic-bezier(0.22, 1.15, 0.36, 1), opacity 160ms ease, border-color 140ms ease, background 140ms ease;
+}
+#radial-menu.open .radial-btn {
+  transform: translate(calc(-50% + var(--rx, 0px)), calc(50% + var(--ry, 0px))) scale(1);
+  opacity: 1;
+}
+.radial-btn:hover {
+  background: rgba(37, 99, 235, 0.92);
+  border-color: #93c5fd;
+  color: var(--text-on-accent);
+  z-index: 2;
+}
+.radial-btn.active {
+  background: var(--accent-primary);
+  border-color: #60a5fa;
+  color: var(--text-on-accent);
+}
+.radial-btn.danger {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+.radial-btn.danger:hover {
+  background: var(--accent-danger);
+  color: var(--text-on-accent);
+}
+.radial-btn .r-ic { font-size: 14px; line-height: 1; }
+.radial-btn .r-tx {
+  font-size: 10px;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 68px;
+}
+
+/* ── 1.5s dwell hover info card (#17) ──────────────── */
+#hover-card {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  z-index: 6;
+  pointer-events: none;
+  animation: hoverFadeIn 160ms ease-out;
+}
+#hover-card.dir-down { top: auto; bottom: 112px; }
+#hover-card.hidden { display: none; }
+#hover-card-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #93c5fd;
+  margin-bottom: 2px;
+}
+#hover-card-body {
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+@keyframes hoverFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── wheel scale HUD pill (#20) ────────────────────── */
+#scale-hud {
+  position: absolute;
+  left: 50%;
+  bottom: 116px;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid #60a5fa;
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  z-index: 15;
+  pointer-events: none;
+}
+#scale-hud.hidden { display: none; }
 
 .menu-btn {
   position: relative;
@@ -529,7 +634,8 @@ body[data-state="petting"]    #badge { background: #f472b6; box-shadow: 0 0 8px 
 /* ── narrow-viewport fallback (125%/150% DPI) ── */
 @media (max-width: 230px) {
   #bubble { font-size: 12px; padding: 8px 10px; border-radius: 10px; }
-  #menu { padding: 8px; gap: 5px; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); }
+  .radial-btn { min-width: 50px; padding: 4px 5px; font-size: 10px; }
+  .radial-btn .r-tx { max-width: 56px; font-size: 9.5px; }
   .menu-btn { font-size: 10px; min-height: 36px; padding: 6px 1px; }
   #panel-body { font-size: 11.5px; padding: 8px; }
   .set-label { font-size: 11.5px; }
@@ -541,4 +647,5 @@ body[data-state="petting"]    #badge { background: #f472b6; box-shadow: 0 0 8px 
 
 @media (prefers-reduced-motion: reduce) {
   #pet-renderer, body[data-state] #pet-renderer { animation: none !important; }
+  .radial-btn { transition: none !important; }
 }
