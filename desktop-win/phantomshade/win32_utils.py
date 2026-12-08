@@ -30,8 +30,11 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
 import sys
 from ctypes import wintypes
+from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +72,10 @@ SWP_NOACTIVATE = 0x0010
 SWP_FRAMECHANGED = 0x0020
 
 HWND_TOPMOST = -1
+HWND_NOTOPMOST = -2
+
+MONITORINFOF_PRIMARY = 1
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 SM_CXSCREEN = 0
 SM_CYSCREEN = 1
@@ -227,7 +234,7 @@ def move_window_to(hwnd: int, x: int, y: int) -> tuple[int, int]:
 
 def move_window_by(hwnd: int, dx: int, dy: int) -> tuple[int, int]:
     x, y, w, h = get_window_rect(hwnd)
-    nx, ny = clamp_peek(x + dx, y + dy, w, h)
+    nx, ny = clamp_to_monitors(x + dx, y + dy, w, h)
     return move_window_to(hwnd, nx, ny)
 
 
@@ -641,4 +648,363 @@ def get_idle_seconds() -> float | None:
     except Exception:
         log.debug("GetLastInputInfo failed", exc_info=True)
         return None
+
+
+# ── Shell 2: Multi-monitor EnumDisplayMonitors, rcWork clamping, toast/dock geometry (#20-#26, #29) ──
+
+class MONITORINFOEXW(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("rcMonitor", RECT),
+        ("rcWork", RECT),
+        ("dwFlags", wintypes.DWORD),
+        ("szDevice", wintypes.WCHAR * 32),
+    ]
+
+
+def _default_fallback_monitors() -> list[dict[str, Any]]:
+    vx, vy, vw, vh = virtual_screen()
+    wl, wt, wr, wb = get_work_area()
+    if wr <= wl or wb <= wt:
+        wl, wt, wr, wb = vx, vy, vx + max(1, vw), vy + max(1, vh)
+    return [
+        {
+            "index": 0,
+            "device": "DISPLAY1",
+            "primary": True,
+            "monitor": (int(vx), int(vy), int(vx + vw), int(vy + vh)),
+            "work": (int(wl), int(wt), int(wr), int(wb)),
+        }
+    ]
+
+
+def enumerate_monitors() -> list[dict[str, Any]]:
+    """Enumerate display monitors and their rcMonitor / rcWork bounds (#20, #21).
+
+    Sorted deterministically with primary monitor first, then left-to-right, top-to-bottom,
+    re-indexed 0..N-1. Falls back to a single primary monitor on non-Windows.
+    """
+    if not IS_WINDOWS or _user32 is None:
+        return _default_fallback_monitors()
+
+    collected: list[dict[str, Any]] = []
+    try:
+        enum_proc_t = ctypes.WINFUNCTYPE(
+            wintypes.BOOL,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.POINTER(RECT),
+            ctypes.c_longlong if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_long,
+        )
+
+        def _cb(hmon, _hdc, _lprc, _lparam):
+            try:
+                mi = MONITORINFOEXW()
+                mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
+                if _user32.GetMonitorInfoW(ctypes.c_void_p(hmon), ctypes.byref(mi)):
+                    collected.append(
+                        {
+                            "index": len(collected),
+                            "device": str(mi.szDevice or f"DISPLAY{len(collected) + 1}"),
+                            "primary": bool(mi.dwFlags & MONITORINFOF_PRIMARY),
+                            "monitor": (
+                                int(mi.rcMonitor.left),
+                                int(mi.rcMonitor.top),
+                                int(mi.rcMonitor.right),
+                                int(mi.rcMonitor.bottom),
+                            ),
+                            "work": (
+                                int(mi.rcWork.left),
+                                int(mi.rcWork.top),
+                                int(mi.rcWork.right),
+                                int(mi.rcWork.bottom),
+                            ),
+                        }
+                    )
+            except Exception:
+                log.debug("monitor callback error", exc_info=True)
+            return True
+
+        cb_ref = enum_proc_t(_cb)
+        _user32.EnumDisplayMonitors(None, None, cb_ref, 0)
+    except Exception:
+        log.debug("EnumDisplayMonitors failed", exc_info=True)
+
+    if not collected:
+        return _default_fallback_monitors()
+
+    collected.sort(key=lambda m: (not m["primary"], m["monitor"][0], m["monitor"][1]))
+    for idx, item in enumerate(collected):
+        item["index"] = idx
+    return collected
+
+
+def _normalize_monitors(monitors: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    raw = monitors if monitors else enumerate_monitors()
+    valid = [
+        m for m in raw
+        if isinstance(m, dict)
+        and isinstance(m.get("work"), (tuple, list))
+        and len(m["work"]) == 4
+        and m["work"][2] > m["work"][0]
+        and m["work"][3] > m["work"][1]
+    ]
+    return valid if valid else _default_fallback_monitors()
+
+
+def clamp_to_monitors(
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    monitors: list[dict[str, Any]] | None = None,
+    margin: int = 0,
+) -> tuple[int, int]:
+    """Clamp `(x, y)` inside the rcWork union of active monitors (#20).
+
+    - If window center lies inside a monitor's work area, clamps within that monitor.
+    - If center lies in an L-shaped dead zone or off-screen, snaps to the nearest monitor
+      by Euclidean distance from window center to work rect.
+    """
+    mons = _normalize_monitors(monitors)
+    ww = max(1, int(w))
+    hh = max(1, int(h))
+    cx = float(x) + ww / 2.0
+    cy = float(y) + hh / 2.0
+
+    target = None
+    for m in mons:
+        l, t, r, b = m["work"]
+        if l <= cx < r and t <= cy < b:
+            target = m
+            break
+
+    if target is None:
+        best_dist = None
+        for m in mons:
+            l, t, r, b = m["work"]
+            dx = (l - cx) if cx < l else ((cx - r) if cx > r else 0.0)
+            dy = (t - cy) if cy < t else ((cy - b) if cy > b else 0.0)
+            dist = dx * dx + dy * dy
+            key = (dist, not bool(m.get("primary", False)))
+            if best_dist is None or key < best_dist[0]:
+                best_dist = (key, m)
+        target = best_dist[1] if best_dist else mons[0]
+
+    l, t, r, b = [int(v) for v in target["work"]]
+    mrg = max(0, int(margin))
+    min_x = l + mrg
+    max_x = max(min_x, r - ww - mrg)
+    min_y = t + mrg
+    max_y = max(min_y, b - hh - mrg)
+    nx = max(min_x, min(int(round(x)), max_x))
+    ny = max(min_y, min(int(round(y)), max_y))
+    return nx, ny
+
+
+def resize_window_to(hwnd: int, x: int, y: int, w: int, h: int) -> tuple[int, int, int, int]:
+    """Move and resize a native Win32 window without activating it."""
+    ix, iy, iw, ih = int(x), int(y), max(1, int(w)), max(1, int(h))
+    if IS_WINDOWS and hwnd and _user32 is not None:
+        try:
+            _user32.SetWindowPos(
+                wintypes.HWND(hwnd),
+                0,
+                ix,
+                iy,
+                iw,
+                ih,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        except Exception:
+            log.debug("resize_window_to failed", exc_info=True)
+    return ix, iy, iw, ih
+
+
+def set_window_topmost(hwnd: int, topmost: bool) -> bool:
+    """Toggle HWND_TOPMOST / HWND_NOTOPMOST without changing size or position."""
+    if not IS_WINDOWS or not hwnd or _user32 is None:
+        return False
+    try:
+        z = HWND_TOPMOST if topmost else HWND_NOTOPMOST
+        return bool(
+            _user32.SetWindowPos(
+                wintypes.HWND(hwnd),
+                wintypes.HWND(z),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        )
+    except Exception:
+        log.debug("set_window_topmost failed", exc_info=True)
+        return False
+
+
+def resolve_target_monitor(
+    screen_mode: str = "primary",
+    *,
+    pet_rect: tuple[int, int, int, int] | None = None,
+    cursor_pos: tuple[int, int] | None = None,
+    screen_index: int | None = None,
+    monitors: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Resolve target monitor descriptor for notifications / pet repositioning (#21)."""
+    mons = _normalize_monitors(monitors)
+    primary = next((m for m in mons if m.get("primary")), mons[0])
+    mode = str(screen_mode or "primary").strip().lower()
+
+    if screen_index is not None and int(screen_index) >= 0:
+        idx = int(screen_index)
+        if 0 <= idx < len(mons):
+            return mons[idx]
+        return primary
+
+    if mode == "explicit":
+        return primary
+
+    if mode == "follow_mouse":
+        pt = cursor_pos if cursor_pos is not None else get_cursor_pos()
+        if pt is not None:
+            px, py = int(pt[0]), int(pt[1])
+            for m in mons:
+                l, t, r, b = m["monitor"] if "monitor" in m else m["work"]
+                if l <= px < r and t <= py < b:
+                    return m
+        return primary
+
+    if mode == "follow_pet" and pet_rect is not None:
+        rx, ry, rw, rh = [int(v) for v in pet_rect]
+        cx = rx + max(1, rw) // 2
+        cy = ry + max(1, rh) // 2
+        for m in mons:
+            l, t, r, b = m["monitor"] if "monitor" in m else m["work"]
+            if l <= cx < r and t <= cy < b:
+                return m
+        return primary
+
+    return primary
+
+
+def compute_toast_position(
+    monitor_work: tuple[int, int, int, int],
+    width: int,
+    height: int,
+    position: str = "bottom_right",
+    *,
+    pet_rect: tuple[int, int, int, int] | None = None,
+    margin: int = 16,
+) -> tuple[int, int]:
+    """Compute clamped toast `(x, y)` inside `monitor_work` for 4 corners or `above_pet` (#22)."""
+    l, t, r, b = [int(v) for v in monitor_work]
+    w = max(1, int(width))
+    h = max(1, int(height))
+    mrg = max(0, int(margin))
+    min_x = l + mrg
+    max_x = max(min_x, r - w - mrg)
+    min_y = t + mrg
+    max_y = max(min_y, b - h - mrg)
+
+    pos = str(position or "bottom_right").strip().lower()
+    if pos == "above_pet" and pet_rect is not None:
+        px, py, pw, ph = [int(v) for v in pet_rect]
+        tx = px + (pw - w) // 2
+        ty = py - h - 10
+        if ty < min_y:
+            ty = py + ph + 10
+        return max(min_x, min(tx, max_x)), max(min_y, min(ty, max_y))
+    if pos == "top_left":
+        return min_x, min_y
+    if pos == "top_right":
+        return max_x, min_y
+    if pos == "bottom_left":
+        return min_x, max_y
+    return max_x, max_y
+
+
+def snap_dock_to_edge(
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    edge: str = "right",
+    monitors: list[dict[str, Any]] | None = None,
+) -> tuple[int, int, str]:
+    """Snap the mini dock to left/right/top edge of the active monitor's rcWork (#26, #98)."""
+    mons = _normalize_monitors(monitors)
+    w = max(1, int(width))
+    h = max(1, int(height))
+    cx = int(x) + w // 2
+    cy = int(y) + h // 2
+    target = next((m for m in mons if m["work"][0] <= cx < m["work"][2] and m["work"][1] <= cy < m["work"][3]), None)
+    if target is None:
+        target = next((m for m in mons if m.get("primary")), mons[0])
+
+    l, t, r, b = [int(v) for v in target["work"]]
+    clean_edge = str(edge or "right").strip().lower()
+    if clean_edge not in ("left", "right", "top"):
+        clean_edge = "right"
+
+    if clean_edge == "left":
+        nx = l
+        ny = max(t, min(int(y), max(t, b - h)))
+    elif clean_edge == "top":
+        nx = max(l, min(int(x), max(l, r - w)))
+        ny = t
+    else:
+        nx = max(l, r - w)
+        ny = max(t, min(int(y), max(t, b - h)))
+    return nx, ny, clean_edge
+
+
+def get_foreground_process_name(ignore_hwnd: int = 0) -> str:
+    """Return lowercase executable basename of the foreground window (e.g. 'obs64.exe') (#24)."""
+    if not IS_WINDOWS or _user32 is None or _kernel32 is None:
+        return ""
+    h_proc = None
+    try:
+        fg = int(_user32.GetForegroundWindow())
+        if not fg or (ignore_hwnd and fg == ignore_hwnd):
+            return ""
+        pid = wintypes.DWORD(0)
+        _user32.GetWindowThreadProcessId(wintypes.HWND(fg), ctypes.byref(pid))
+        if not pid.value:
+            return ""
+        h_proc = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not h_proc:
+            return ""
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(1024)
+        query_fn = getattr(_kernel32, "QueryFullProcessImageNameW", None)
+        if query_fn is not None and query_fn(wintypes.HANDLE(h_proc), 0, buf, ctypes.byref(size)):
+            return os.path.basename(buf.value).strip().lower()
+    except Exception:
+        log.debug("get_foreground_process_name failed", exc_info=True)
+    finally:
+        if h_proc:
+            try:
+                _kernel32.CloseHandle(wintypes.HANDLE(h_proc))
+            except Exception:
+                pass
+    return ""
+
+
+def open_folder_in_explorer(path: str | Path) -> bool:
+    """Open an existing directory in Windows Explorer (#29); no-op on non-Windows."""
+    try:
+        target = Path(path)
+        if not target.exists():
+            return False
+        if not IS_WINDOWS:
+            return False
+        startfile = getattr(os, "startfile", None)
+        if callable(startfile):
+            startfile(str(target))
+            return True
+    except Exception:
+        log.debug("open_folder_in_explorer failed", exc_info=True)
+    return False
+
 
