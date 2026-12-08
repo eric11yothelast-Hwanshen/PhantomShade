@@ -23,11 +23,15 @@ import androidx.core.content.ContextCompat
 import com.hwanshen.phantomshade.R
 import com.hwanshen.phantomshade.UpdateChecker
 import com.hwanshen.phantomshade.Version
+import com.hwanshen.phantomshade.data.AppDatabaseHolder
+import com.hwanshen.phantomshade.data.NotesTodoSyncManager
+import com.hwanshen.phantomshade.data.RoomShadeRepository
 import com.hwanshen.phantomshade.link.LinkClient
 import com.hwanshen.phantomshade.link.MdnsDiscovery
 import com.hwanshen.phantomshade.link.SyncedMacro
 import com.hwanshen.phantomshade.overlay.CommandBus
 import com.hwanshen.phantomshade.overlay.FloatingPetService
+import com.hwanshen.phantomshade.security.EncryptedByokStore
 import com.hwanshen.phantomshade.tts.TtsSpeaker
 import com.hwanshen.phantomshade.ui.components.StatusTone
 import com.hwanshen.phantomshade.update.UpdateInstaller
@@ -37,7 +41,12 @@ import com.hwanshen.phantomshade.voice.InstalledModelRecord
 import com.hwanshen.phantomshade.voice.ModelDownloader
 import com.hwanshen.phantomshade.voice.ModelSpec
 import com.hwanshen.phantomshade.voice.VoiceWakeManager
+import com.hwanshen.phantomshade.widget.WidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Pure-JVM helpers for #38/#89/#90/#93 state invariants (covered by JUnit). */
@@ -67,12 +76,14 @@ internal class AppSessionRuntime private constructor(
     val appContext: Context,
 ) {
     val mainHandler = Handler(Looper.getMainLooper())
+    val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val linkEvents: SnapshotStateList<String> = mutableStateListOf()
     val syncedMacros: SnapshotStateList<SyncedMacro> = mutableStateListOf()
     var connected by mutableStateOf(false)
     var connecting by mutableStateOf(false)
     val ttsSpeaker: TtsSpeaker = TtsSpeaker(appContext)
     val modelDownloader: ModelDownloader = ModelDownloader(VoiceWakeManager.modelsDir(appContext))
+    private val repository = RoomShadeRepository(AppDatabaseHolder.db(appContext))
 
     val linkClient: LinkClient = LinkClient(
         context = appContext,
@@ -85,6 +96,12 @@ internal class AppSessionRuntime private constructor(
             runOnMain {
                 connected = ok
                 if (ok) connecting = false
+                appContext.getSharedPreferences(AppStateHolder.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("linkConnected", ok)
+                    .apply()
+                FloatingPetService.refreshNotificationIfRunning()
+                WidgetUpdater.scheduleRefresh(appContext, immediate = true)
             }
         },
         onMacrosSync = { macros ->
@@ -95,7 +112,13 @@ internal class AppSessionRuntime private constructor(
         },
     )
 
+    val notesTodoSync: NotesTodoSyncManager = NotesTodoSyncManager(appContext, linkClient)
+
     init {
+        notesTodoSync.attachHandlers()
+        linkClient.setOnReconnected {
+            notesTodoSync.flushOfflineQueue()
+        }
         registerAppScopedCommandBus()
     }
 
@@ -113,21 +136,53 @@ internal class AppSessionRuntime private constructor(
         }
     }
 
-    /** #93: CommandBus.handler stays bound at app-scope and is never nulled by Activity dispose(). */
+    /** #93/#66/#69/#71: CommandBus handlers stay bound at app-scope across rotation. */
     fun registerAppScopedCommandBus() {
-        CommandBus.handler = { cmd ->
+        CommandBus.disconnectHandler = {
             runOnMain {
-                if (linkClient.connected) {
-                    linkClient.sendVoiceCommand(cmd)
-                    AppStateLogic.prependCapped(
-                        linkEvents,
-                        appContext.getString(R.string.event_command_sent, cmd),
-                    )
-                } else {
-                    AppStateLogic.prependCapped(
-                        linkEvents,
-                        appContext.getString(R.string.event_command_not_connected, cmd),
-                    )
+                linkClient.close()
+                connecting = false
+            }
+        }
+        CommandBus.quickNoteHandler = { text ->
+            sessionScope.launch {
+                notesTodoSync.saveNote(content = text)
+            }
+        }
+        CommandBus.handler = { cmd ->
+            val clean = cmd.trim()
+            if (clean == "disconnect") {
+                runOnMain {
+                    linkClient.close()
+                    connecting = false
+                }
+            } else if (clean.isNotEmpty()) {
+                sessionScope.launch {
+                    runCatching {
+                        repository.recordVoiceHistory(
+                            wakeWord = "manual",
+                            transcript = clean,
+                            confidence = 1f,
+                        )
+                    }
+                }
+                runOnMain {
+                    if (linkClient.connected) {
+                        linkClient.sendVoiceCommand(clean)
+                        AppStateLogic.prependCapped(
+                            linkEvents,
+                            appContext.getString(R.string.event_command_sent, clean),
+                        )
+                    } else if (EncryptedByokStore.load(appContext).isConfigured &&
+                        CommandBus.openAiChatHandler != null
+                    ) {
+                        CommandBus.openAiChatHandler?.invoke(clean)
+                    } else {
+                        AppStateLogic.prependCapped(
+                            linkEvents,
+                            appContext.getString(R.string.event_command_not_connected, clean),
+                        )
+                    }
                 }
             }
         }
@@ -240,6 +295,13 @@ class AppStateHolder(
         private set
     var apkProgress by mutableIntStateOf(-1)
         private set
+    var apkVerifying by mutableStateOf(false)
+        private set
+    var updateSha256Status by mutableStateOf<UpdateInstaller.VerifyStatus?>(null)
+        private set
+
+    val notesTodoSync: NotesTodoSyncManager
+        get() = session.notesTodoSync
 
     internal val linkClient: LinkClient
         get() = session.linkClient
@@ -281,14 +343,25 @@ class AppStateHolder(
         },
     )
 
-    // ── Onboarding Actions ──────────────────────────────────
+    // ── Onboarding Actions (#65 5-Step Tour) ────────────────
 
     fun nextOnboardingStep() {
-        if (onboardingStep < 2) {
+        if (onboardingStep < 4) {
             onboardingStep++
         } else {
             finishOnboarding()
         }
+    }
+
+    fun prevOnboardingStep() {
+        if (onboardingStep > 0) {
+            onboardingStep--
+        }
+    }
+
+    fun replayOnboarding() {
+        onboardingStep = 0
+        showOnboarding = true
     }
 
     fun skipOnboarding() {
@@ -353,7 +426,9 @@ class AppStateHolder(
             Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:${context.packageName}"),
-            ),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
         )
     }
 
@@ -571,9 +646,13 @@ class AppStateHolder(
         if (checkingUpdate) return
         checkingUpdate = true
         updateResult = null
+        updateSha256Status = null
         val channel = updateChannel
         Thread {
             val info = UpdateChecker.check(channel)
+            if (info != null) {
+                UpdateInstaller.cacheVersionSha256Url(appContext, info.latest, info.sha256Url)
+            }
             mainHandler.post {
                 updateInfo = info
                 when {
@@ -605,6 +684,7 @@ class AppStateHolder(
             return
         }
         try {
+            updateSha256Status = null
             apkDownloadId = UpdateInstaller.downloadApk(context, apkUrl, info.latest)
             apkDownloading = true
             apkProgress = 0
@@ -637,13 +717,36 @@ class AppStateHolder(
                 // Completion broadcast arrived early; the poller keeps going.
             }
             else -> {
-                if (UpdateInstaller.installDownloadedApk(context, downloadId)) {
-                    updateResult = appContext.getString(R.string.update_download_ready)
-                    updateResultTone = StatusTone.OK
-                } else {
-                    updateResult = appContext.getString(R.string.update_perm_needed)
-                    updateResultTone = StatusTone.PENDING
-                    UpdateInstaller.requestInstallPermission(context)
+                apkVerifying = true
+                updateResult = appContext.getString(R.string.update_verifying_sha256)
+                updateResultTone = StatusTone.PENDING
+                val versionTag = updateInfo?.latest
+                session.sessionScope.launch {
+                    val verifyStatus = UpdateInstaller.verifyDownloadedApkSuspend(
+                        context = appContext,
+                        downloadId = downloadId,
+                        versionTag = versionTag,
+                    )
+                    session.runOnMain {
+                        apkVerifying = false
+                        updateSha256Status = verifyStatus
+                        when (verifyStatus) {
+                            UpdateInstaller.VerifyStatus.MISMATCH_DELETED -> {
+                                updateResult = appContext.getString(R.string.update_sha256_mismatch)
+                                updateResultTone = StatusTone.ERROR
+                            }
+                            else -> {
+                                if (UpdateInstaller.launchInstallerForVerifiedDownload(appContext, downloadId)) {
+                                    updateResult = appContext.getString(R.string.update_download_ready)
+                                    updateResultTone = StatusTone.OK
+                                } else {
+                                    updateResult = appContext.getString(R.string.update_perm_needed)
+                                    updateResultTone = StatusTone.PENDING
+                                    UpdateInstaller.requestInstallPermission(appContext)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -683,11 +786,19 @@ class AppStateHolder(
     }
 
     fun openReleasesPage() {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Version.RELEASES_URL)))
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(Version.RELEASES_URL)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
     }
 
     fun openRepoPage() {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Version.REPO_URL)))
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(Version.REPO_URL)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
     }
 
     companion object {
