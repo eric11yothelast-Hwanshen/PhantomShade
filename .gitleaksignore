@@ -1,0 +1,23 @@
+# Gitleaks false-positive allowlist — v0.8.0 Shell 6 diagnostics/redaction fixtures (#86).
+#
+# These are intentional, non-functional placeholder tokens inside unit-test
+# fixtures that PROVE the diagnostics redactor masks `sk-` / `AIza` / `ghp_`
+# values. No real credential exists in this repository.
+#
+# Entry format: <path>:<rule-id>:<line>. Gitleaks requires the rule id between
+# the file path and the line number for commit-agnostic ("file:line") ignores.
+
+# desktop-win/tests/redact_rules.py — masking regex patterns for the redactor
+desktop-win/tests/redact_rules.py:generic-api-key:17
+desktop-win/tests/redact_rules.py:generic-api-key:18
+desktop-win/tests/redact_rules.py:generic-api-key:19
+desktop-win/tests/redact_rules.py:generic-api-key:20
+
+# desktop-win/tests/test_shell6_v080.py — redaction fixture samples (sk-proj / AIza / ghp_)
+desktop-win/tests/test_shell6_v080.py:generic-api-key:949
+desktop-win/tests/test_shell6_v080.py:generic-api-key:978
+desktop-win/tests/test_shell6_v080.py:generic-api-key:979
+desktop-win/tests/test_shell6_v080.py:generic-api-key:982
+
+# desktop-win/tests/test_logic.py — same redaction fixture family (sk-proj sample)
+desktop-win/tests/test_logic.py:generic-api-key:569

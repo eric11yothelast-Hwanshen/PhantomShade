@@ -79,6 +79,21 @@ def _extract_i18n_py_metadata(i18n_py: Path) -> tuple[tuple[str, ...], dict[str,
     return namespaces, messages
 
 
+def _collect_static_call_refs(text: str) -> set[str]:
+    """Collect literal `t("ns.key")` references, skipping dynamic prefixes.
+
+    Concatenated lookups such as `t("chat.provider_" + pid)` are runtime-composed
+    prefixes, not literal keys, so they must not be validated as raw keys.
+    """
+    refs: set[str] = set()
+    for match in _CALL_I18N_RE.finditer(text):
+        tail = text[match.end() : match.end() + 8].lstrip()
+        if tail.startswith("+"):
+            continue
+        refs.add(match.group(1))
+    return refs
+
+
 def _collect_referenced_keys(desktop_dir: Path, all_known_keys: set[str]) -> tuple[set[str], set[str]]:
     """Scan UI and Python source files for i18n key references.
 
@@ -110,7 +125,7 @@ def _collect_referenced_keys(desktop_dir: Path, all_known_keys: set[str]) -> tup
         text = fpath.read_text(encoding="utf-8", errors="ignore")
         combined_src_chunks.append(text)
         refs.update(_DATA_I18N_RE.findall(text))
-        refs.update(_CALL_I18N_RE.findall(text))
+        refs.update(_collect_static_call_refs(text))
         refs.update(_TITLE_KEY_RE.findall(text))
         refs.update(_EXT_KEY_RE.findall(text))
         if fpath == main_py:

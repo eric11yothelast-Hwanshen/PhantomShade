@@ -45,6 +45,26 @@ from phantomshade.state_server import StateServer  # noqa: E402
 from phantomshade.version import APP_VERSION  # noqa: E402
 
 
+_JS_NON_CODE_RE = re.compile(
+    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"""
+)
+
+
+def _blank_js_string_literals(text: str) -> str:
+    """Blank out JS strings/comments while preserving line breaks.
+
+    i18n keys such as ``"pet.menu.quit"`` live inside string literals and must not
+    be mistaken for config property reads by the static key scanner. Comments are
+    consumed first so an apostrophe inside ``// don't`` cannot desynchronise the
+    quote pairing for the rest of the file.
+    """
+
+    def _blank(match: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", match.group(0))
+
+    return _JS_NON_CODE_RE.sub(_blank, text)
+
+
 def _run_node(script: str) -> str:
     proc = subprocess.run(
         ["node", "-e", script],
@@ -211,8 +231,15 @@ class Test75ConfigMigrationAndConvergence(unittest.TestCase):
                 if canonical not in schema_paths:
                     undeclared_writes.append(f"{rel}: write '{wk}' (resolved '{canonical}')")
 
-            # Read sites: st.config.* / cfg.*
-            for m in re.finditer(r"""\b(?:st\.config|cfg)\.([a-zA-Z0-9_.]+)""", text):
+            # Read sites: st.config.* (every page) / cfg.* (only in app.js and the
+            # settings page, where `cfg` really is the config document). Other
+            # pages reuse `cfg` for unrelated payload objects (pet.js appearance
+            # snapshot, assistant.js BYOK preset), so scanning them would report
+            # false undeclared keys.
+            read_re = r"""st\.config\.([a-zA-Z0-9_.]+)"""
+            if rel in ("app.js", "pages/settings.js"):
+                read_re = r"""(?:st\.config|cfg)\.([a-zA-Z0-9_.]+)"""
+            for m in re.finditer(read_re, text):
                 expr = m.group(1)
                 first = expr.split(".")[0]
                 if rel == "app.js" and f"ui.{expr}" in schema_paths:
@@ -222,10 +249,12 @@ class Test75ConfigMigrationAndConvergence(unittest.TestCase):
                     continue
                 undeclared_reads.append(f"{rel}: read '{expr}'")
 
-            # Nested ui.*/pet.*/hk.* property reads inside SPA shell & settings page
+            # Nested ui.*/pet.*/hk.* property reads inside SPA shell & settings page.
+            # Scan the code with string literals blanked so i18n keys cannot match.
             if rel in ("app.js", "pages/settings.js"):
+                code_text = _blank_js_string_literals(text)
                 for ns, prefix in (("ui", "ui"), ("pet", "pet"), ("hk", "hotkey")):
-                    for prop in re.findall(rf"""\b{ns}\.([a-zA-Z_][a-zA-Z0-9_]*)""", text):
+                    for prop in re.findall(rf"""\b{ns}\.([a-zA-Z_][a-zA-Z0-9_]*)""", code_text):
                         candidate = f"{prefix}.{prop}"
                         if candidate not in schema_paths:
                             undeclared_reads.append(f"{rel}: {ns}.{prop} -> '{candidate}'")
@@ -510,7 +539,7 @@ class Test77PyInstallerResourceAndMeipassAudit(unittest.TestCase):
             for pd in pack_dirs:
                 manifest_file = pd / "skin.json"
                 self.assertTrue(manifest_file.is_file(), msg=f"Missing skin.json in {pd.name}")
-                manifest = skin_engine.validate_manifest(
+                manifest = skin_engine.validate_skin_manifest(
                     json.loads(manifest_file.read_text(encoding="utf-8")), pack_dir=pd
                 )
                 self.assertIn("idle", manifest["states"])
@@ -555,11 +584,15 @@ class Test78WebViewThrottleGuardAndIdleSampler(unittest.TestCase):
         ui_dir = DESKTOP_ROOT / "ui"
         # Baseline Wave-1 timers documented in docs/WEBVIEW_THROTTLE_SPEC.md
         baseline_exempt = {
-            "pages/voice-macros.js": 1,
+            "pages/voice-macros.js": 2,  # VU meter + transient hot-reload poll (self-clears)
             "pages/pairing.js": 1,
             "pages/skin-studio.js": 1,
             "pet.js": 1,
             "mini_dock.html": 1,
+            "floating_chat.html": 1,  # Shell 5 transient AI stream poll (self-clears)
+            "pages/assistant.js": 1,  # Shell 3/5 transient AI stream poll (stopPoll on end/unmount)
+            "toast.html": 1,  # Shell 2 toast countdown (clearCountdown on expire/dismiss)
+            "widget_card.html": 2,  # Shell 2 widget card state/clock refresh (dedicated popup window)
         }
 
         app_src = (ui_dir / "app.js").read_text(encoding="utf-8")

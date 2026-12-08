@@ -28,11 +28,15 @@ All polling timers in `desktop-win/ui/**` MUST follow one of three patterns:
 |---|---|---|---|
 | `ui/app.js` | SPA Shell | None | Event-driven only (0 intervals) |
 | `ui/console.js` | Legacy console sync | `2000 ms` | Guards with `if (!a \|\| document.hidden) return;` + `visibilitychange` resume |
-| `ui/pages/voice-macros.js` | Live Mic VU meter | `100 ms` | Active ONLY on `voice-macros` tab; cleared in `unmount()`. **S1/S3 follow-up**: wrap tick with `if (document.hidden) return;` (`@visibility-exempt: legacy-active-tab-only`). |
+| `ui/pages/voice-macros.js` | Live Mic VU meter (`100 ms`) + transient hot-reload status poll | `100 ms` / `1000 ms` | VU meter active ONLY on `voice-macros` tab; both timers cleared in `unmount()`; reload poll self-clears when `restarting` ends. **S1/S3 follow-up**: wrap VU tick with `if (document.hidden) return;` (`@visibility-exempt: legacy-active-tab-only`). |
 | `ui/pages/pairing.js` | Paired devices & audit refresh | `6000 ms` | Active ONLY on `link` tab; cleared in `unmount()`. **Follow-up**: gate on `document.hidden`. |
 | `ui/pages/skin-studio.js` | Pomodoro countdown | `5000 ms` | Active ONLY on `pet-skins` tab; cleared in `unmount()`. **Follow-up**: gate on `document.hidden`. |
 | `ui/pet.js` | Update download progress poll | `1000 ms` | Transient: starts ONLY during active `download_update()`, clears itself on `ready`/`error`/`idle`. |
 | `ui/mini_dock.html` | Mini dock state sync | `2500 ms` | Active ONLY while Mini Dock popup is open. **Follow-up**: add `if (document.hidden) return;`. |
+| `ui/floating_chat.html` | AI streaming reply poll | `250 ms` | Transient: starts ONLY while `chatState.streaming` is true, self-clears when streaming ends/errors and on `beforeunload` (`@visibility-exempt: transient-streaming-only`). |
+| `ui/pages/assistant.js` | AI assistant streaming reply poll | `1000 ms` | Transient: starts ONLY while `chatState.streaming` is true, `stopPoll()` on stream end / error / `unmount()` (`@visibility-exempt: transient-streaming-only`). |
+| `ui/toast.html` | Toast auto-dismiss countdown | `100 ms` | Transient: starts ONLY while a toast is showing; `clearCountdown()` on expire/dismiss/hover-pause (`@visibility-exempt: transient-toast-only`). |
+| `ui/widget_card.html` | Widget card state + clock refresh | `5000 ms` / `15000 ms` | Dedicated always-visible widget popup window (no SPA tab switching, no `unmount()` hook). **S2 follow-up**: gate both ticks on `document.hidden`. |
 
 > Any **new** `setInterval` introduced in `desktop-win/ui/**/*.js` without `document.hidden` / `visibilityState` guarding (or an explicit `// @visibility-exempt: <reason>` comment) fails `Test78WebViewThrottleGuardAndIdleSampler` in CI.
 
