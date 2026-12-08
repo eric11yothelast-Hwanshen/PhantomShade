@@ -957,15 +957,22 @@ class Test83And84CiWorkflowsAndScripts(unittest.TestCase):
         self.assertIn("adb", sh_src)
         self.assertIn("am start", sh_src)
         self.assertIn("FATAL EXCEPTION", sh_src)
-        if shutil.which("bash"):
+        bash_exe = shutil.which("bash")
+        if os.name == "nt":
+            # Windows resolves `bash` to the WSL shim, which exits 1 when no distro
+            # is installed (e.g. GitHub windows-latest). Prefer Git for Windows.
+            git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+            if git_bash.is_file():
+                bash_exe = str(git_bash)
+        if bash_exe and subprocess.run([bash_exe, "--version"], capture_output=True, timeout=10).returncode == 0:
             # Windows checkouts can materialise the script with CRLF (core.autocrlf)
-            # and WSL's bash then rejects every line's trailing \r (`$'\r': command
-            # not found`). Syntax-check an LF-normalised temp copy so the gate tests
-            # the script itself rather than the checkout's line endings.
+            # and bash then rejects every line's trailing \r (`$'\r': command not
+            # found`). Syntax-check an LF-normalised temp copy so the gate tests the
+            # script itself rather than the checkout's line endings.
             with tempfile.TemporaryDirectory(prefix="ps_s6_sh_") as td:
                 normalized = Path(td) / "smoke_android.sh"
                 normalized.write_bytes(sh_src.replace("\r\n", "\n").encode("utf-8"))
-                subprocess.run(["bash", "-n", str(normalized)], check=True, timeout=10)
+                subprocess.run([bash_exe, "-n", str(normalized)], check=True, timeout=10)
 
 
 class Test86RedactionAndDiagnosticsSpec(unittest.TestCase):
