@@ -33,10 +33,16 @@ jobs:
       - name: Resolve tag name and prerelease flag
         id: tag
         shell: bash
+        env:
+          DEFAULT_PRERELEASE: ${{ vars.RELEASE_DEFAULT_PRERELEASE }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
-            PRE="false"
+            if [[ "$TAG" == *-* ]] || [[ "$DEFAULT_PRERELEASE" == "true" ]]; then
+              PRE="true"
+            else
+              PRE="false"
+            fi
           elif [[ "$GITHUB_REF" == refs/heads/prerelease/* ]]; then
             TAG="${GITHUB_REF_NAME#prerelease/}"
             PRE="true"
@@ -73,10 +79,12 @@ jobs:
               core.info(`Tag ${tag} exists or cannot be created: ${e.message}`);
             }
 
-      - name: Verify five-place version consistency against tag
+      - name: Verify version consistency, i18n parity & Python syntax against tag
         shell: bash
         run: |
           python scripts/check_versions.py --tag "${{ steps.tag.outputs.name }}"
+          python scripts/check_i18n_parity.py
+          python scripts/py_compile_all.py
 
   # ── Windows Portable .exe + Inno Setup Installer .exe (#68) ──
   build-windows:
@@ -90,6 +98,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "desktop-win/requirements.txt"
 
       - name: Install dependencies
         run: |
@@ -178,6 +188,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+          cache-disabled: false
 
       - name: Prepare Android release signing keystore (if Secrets configured)
         shell: bash
