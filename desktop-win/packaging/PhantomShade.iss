@@ -1,11 +1,11 @@
-; #41 PhantomShade Windows Inno Setup Installer Script
+; #41 / #81 / #101 PhantomShade Windows Inno Setup Installer Script
 ; Modeled after PhantomCheckDesktop.iss
 ; Builds a per-user Windows installer (`PrivilegesRequired=lowest`) with seamless
-; in-place upgrades, Start Menu shortcuts, optional HKCU Run autostart ("PhantomShade"),
-; and optional user-data cleanup on uninstall.
+; in-place upgrades, bilingual EN / zh-TW UI, graceful shutdown, Start Menu &
+; optional desktop/autostart shortcuts, and user-data retention prompt on uninstall.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.6.0"
+  #define MyAppVersion "0.7.0"
 #endif
 
 #ifndef DistDir
@@ -30,6 +30,8 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+ShowLanguageDialog=auto
+LanguageDetectionMethod=uilanguage
 OutputDir={#DistDir}
 OutputBaseFilename=PhantomShade-Setup-{#MyAppVersion}
 SetupIconFile=..\assets\icon.ico
@@ -44,14 +46,27 @@ SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesetraditional"; MessagesFile: "compiler:Default.isl,Languages\ChineseTraditional.isl"
 
 [Messages]
-ApplicationsFound=PhantomShade is currently running. Setup can close it automatically to complete the upgrade (your settings and history in %%LOCALAPPDATA%%\PhantomShade are preserved).%n%n偵測到 PhantomShade 正在執行，安裝程式將自動關閉以完成升級（設定與歷史資料皆會保留）。
-CloseApplications=&Automatically close the applications (自動關閉應用程式)
+english.ApplicationsFound=PhantomShade is currently running. Setup can close it automatically to complete the upgrade (your settings and history in %%LOCALAPPDATA%%\PhantomShade are preserved).
+chinesetraditional.ApplicationsFound=偵測到 PhantomShade 正在執行，安裝程式將自動關閉以完成升級（%%LOCALAPPDATA%%\PhantomShade 中的設定、配對與歷史資料皆會完整保留）。
+english.CloseApplications=&Automatically close the applications
+chinesetraditional.CloseApplications=自動關閉應用程式(&A)
+
+[CustomMessages]
+english.AutostartTask=Start PhantomShade automatically when Windows starts
+chinesetraditional.AutostartTask=開機時自動啟動 PhantomShade
+english.StartupGroup=Startup
+chinesetraditional.StartupGroup=開機啟動
+english.DeleteUserDataPrompt=Do you also want to delete your PhantomShade user data (config.json, notification history, skins, logs) in:%n%1%n%nClick "No" (recommended) to keep your settings for future reinstallation.
+chinesetraditional.DeleteUserDataPrompt=是否一併刪除 PhantomShade 使用者資料（設定檔、通知歷史、皮膚包與日誌）？%n%1%n%n建議點擊「否」以保留設定供日後重新安裝使用。
+english.UpgradePreservedNote=Your existing settings, pairings, and history in %LOCALAPPDATA%\PhantomShade were preserved.
+chinesetraditional.UpgradePreservedNote=已保留您位於 %LOCALAPPDATA%\PhantomShade 的設定、配對與歷史紀錄。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "autostart"; Description: "Start PhantomShade automatically when Windows starts (開機自動啟動)"; GroupDescription: "Startup"; Flags: unchecked
+Name: "autostart"; Description: "{cm:AutostartTask}"; GroupDescription: "{cm:StartupGroup}"; Flags: unchecked
 
 [Files]
 Source: "{#DistDir}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -78,21 +93,81 @@ Type: filesandordirs; Name: "{localappdata}\PhantomShade\update"
 Type: files; Name: "{app}\*.old.exe"
 
 [Code]
+const
+  WM_CLOSE = $0010;
+  SHUTDOWN_TIMEOUT_MS = 4000;
+  SHUTDOWN_POLL_MS = 200;
+
+function FindRunningPhantomWindow(): HWND;
+begin
+  Result := FindWindowByWindowName('PhantomShade Desktop');
+  if Result = 0 then
+    Result := FindWindowByWindowName('PhantomShade 桌面端');
+  if Result = 0 then
+    Result := FindWindowByWindowName('PhantomShade');
+  if Result = 0 then
+    Result := FindWindowByWindowName('PhantomShade Console');
+end;
+
+procedure RequestAppGracefulShutdown();
+var
+  Wnd: HWND;
+  Elapsed: Integer;
+  ResultCode: Integer;
+begin
+  Wnd := FindRunningPhantomWindow();
+  if Wnd <> 0 then
+  begin
+    Log('#81 Sending WM_CLOSE to running PhantomShade window');
+    PostMessage(Wnd, WM_CLOSE, 0, 0);
+    Elapsed := 0;
+    while (Wnd <> 0) and (Elapsed < SHUTDOWN_TIMEOUT_MS) do
+    begin
+      Sleep(SHUTDOWN_POLL_MS);
+      Elapsed := Elapsed + SHUTDOWN_POLL_MS;
+      Wnd := FindRunningPhantomWindow();
+    end;
+  end;
+
+  { Handle tray-resident or hidden instances cleanly before force fallback }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(500);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExeName} /T /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(300);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  NeedsRestart := False;
+  Log('#81 PrepareToInstall: gracefully closing running PhantomShade before upgrade');
+  RequestAppGracefulShutdown();
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    WizardForm.FinishedLabel.Caption :=
+      WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      CustomMessage('UpgradePreservedNote');
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   UserDataDir: String;
+  PromptText: String;
 begin
-  if CurUninstallStep = usPostUninstall then
+  if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
   begin
     UserDataDir := ExpandConstant('{localappdata}\PhantomShade');
     if DirExists(UserDataDir) then
     begin
-      if MsgBox(
-        'Do you also want to delete your PhantomShade user data (config.json, notification history, logs) in:' + #13#10 +
-        UserDataDir + #13#10#13#10 +
-        '是否一併刪除使用者資料（設定檔、通知歷史與日誌）？',
-        mbConfirmation, MB_YESNO or MB_DEFBUTTON2
-      ) = IDYES then
+      PromptText := CustomMessage('DeleteUserDataPrompt');
+      StringChange(PromptText, '%1', UserDataDir);
+      StringChange(PromptText, '%n', #13#10);
+      if MsgBox(PromptText, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         DelTree(UserDataDir, True, True, True);
       end;
