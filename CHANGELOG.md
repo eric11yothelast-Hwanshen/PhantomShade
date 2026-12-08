@@ -23,8 +23,8 @@ Fixes 修正：
 - New `desktop-win/tests/test_bridge_v081.py`: facade flatness/required coverage, static UI bridge-call scan, build.spec assertions, and a verbatim port of pywebview 5.4's recursive scanner to prove it completes.
   新增交叉測試：facade 扁平性與必要方法、前端呼叫靜態掃描、build.spec 斷言、pywebview 5.4 掃描流程複刻。
 
-Known pre-existing drift (reported, not fixed here because `ui/` is frozen): `ui/palette.js` and `ui/floating_chat.html` call `get_settings`, which has never existed on `PetApi`.
-已知既有落差（本輪 `ui/` 凍結，僅回報）：`palette.js` 與 `floating_chat.html` 呼叫了從未存在的 `get_settings`。
+- Legacy `get_settings` drift closed: `ui/palette.js` and `ui/floating_chat.html` call `get_settings`, which was never implemented on `PetApi`; `bridge_facade.py` now provides a token-redacted compat alias so the palette and floating chat no longer error.
+  既有 `get_settings` 斷裂收口：該方法原本從未實作，現由 `bridge_facade.py` 提供 token 遮蔽的相容別名，palette 與懸浮聊天不再報錯。
 
 ## v0.8.0 (2026-12-08)
 

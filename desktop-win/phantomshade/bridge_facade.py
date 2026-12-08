@@ -117,6 +117,7 @@ REQUIRED_BRIDGE_METHODS: tuple[str, ...] = (
     "get_pet_interaction_config",
     "get_pet_rect",
     "get_pomodoro_state",
+    "get_settings",
     "get_shell_state",
     "get_shortcuts_catalog",
     "get_skin_sound",
@@ -336,6 +337,32 @@ class BridgeFacade:
             setattr(object.__getattribute__(self, "_target"), name, value)
 
 
+def _compat_get_settings(target: Any) -> types.MethodType:
+    """Legacy `get_settings` bridge call used by ui/palette.js & floating_chat.html.
+
+    Pre-v0.8.0 drift: the method was never implemented on PetApi. Return the
+    full config with the local hook token redacted (same policy as
+    app_shell_api `_redact_cfg_for_ui`) so callers get `cfg["ui"]["theme"]` again.
+    """
+    def get_settings(_self: Any) -> str:
+        cfg = getattr(target, "cfg", None)
+        cfg = cfg if isinstance(cfg, dict) else {}
+        try:
+            safe = json.loads(json.dumps(cfg))
+        except Exception:
+            safe = {}
+        if isinstance(safe, dict):
+            tok = safe.get("token")
+            safe["token"] = "***REDACTED***" if tok else ""
+        return json.dumps(safe, ensure_ascii=False)
+
+    get_settings.__name__ = "get_settings"
+    get_settings.__doc__ = (
+        "Compat alias: token-redacted full config for legacy palette/floating-chat callers."
+    )
+    return types.MethodType(get_settings, target)
+
+
 def build_bridge_facade(pet_api: Any) -> BridgeFacade:
     """Build a flat, exception-proof JS bridge object from a ``PetApi`` instance.
 
@@ -354,6 +381,11 @@ def build_bridge_facade(pet_api: Any) -> BridgeFacade:
         if not is_bridge_method(attr):
             continue
         methods[name] = _bind_for_pywebview(attr, pet_api)
+
+    # v0.8.1 compat: ui/palette.js & ui/floating_chat.html call `get_settings`,
+    # which predates the v0.8.0 facade split and was never registered on PetApi.
+    if "get_settings" not in methods:
+        methods["get_settings"] = _compat_get_settings(pet_api)
 
     facade = BridgeFacade(pet_api, methods)
     log.info("bridge facade built with %d methods", len(methods))

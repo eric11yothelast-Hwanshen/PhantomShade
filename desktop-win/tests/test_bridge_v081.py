@@ -54,10 +54,10 @@ LINK_EXT_METHODS = (
     "clear_audit_log",
 )
 
-# Pre-existing frontend drift: ui/palette.js and ui/floating_chat.html call
-# `get_settings`, which has never existed on PetApi. Documented in the v0.8.1 PR
-# instead of silently pretending the facade covers it (ui/ is frozen this round).
-KNOWN_UI_DRIFT = frozenset({"get_settings"})
+# v0.8.1: the legacy `get_settings` drift (ui/palette.js / ui/floating_chat.html)
+# is now covered by a token-redacted compat alias in bridge_facade.py, so no
+# known UI drift remains. New drift must be fixed, never silently whitelisted.
+KNOWN_UI_DRIFT = frozenset()
 
 # Every helper the UI uses to reach the bridge.
 _BRIDGE_CALL_PATTERNS = (
