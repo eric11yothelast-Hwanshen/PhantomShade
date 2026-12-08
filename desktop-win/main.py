@@ -31,6 +31,7 @@ except ImportError:  # pragma: no cover - allows headless inspection/tests
 
 from phantomshade import i18n
 from phantomshade.api import PetApi
+from phantomshade.bridge_facade import bridge_health, build_bridge_facade
 from phantomshade.commands import CommandHandler
 from phantomshade.config import history_db_path, load_config, log_path, save_config
 from phantomshade.display_guard import DisplayGuard, is_fullscreen_on_monitor
@@ -536,6 +537,26 @@ def main() -> None:
     # ── Rule 3: Load desktop extensions (`phantomshade/ext/*_ext.py`) ──
     load_extensions(api)
 
+    # ── v0.8.1 bridge hotfix: hand pywebview a flat, method-only facade ──
+    # pywebview 5.4 recursively scans js_api with dir()+getattr; any unreadable
+    # attribute silently aborts API injection. `bridge` exposes bridge methods
+    # only, so every create_window() below must pass it instead of `api`.
+    bridge = build_bridge_facade(api)
+    try:
+        _bridge_report = json.loads(bridge_health(bridge))
+    except Exception:
+        log.exception("bridge health check failed")
+        _bridge_report = {"ok": True, "missing": [], "total": 0}
+    log.info("bridge facade ready: %d methods", _bridge_report["total"])
+    if not _bridge_report["ok"]:
+        _missing = ", ".join(_bridge_report["missing"])
+        log.error("BRIDGE_SELFCHECK missing: %s", _missing)
+        server.push_bubble(
+            "Bridge self-check failed 橋接自檢失敗: " + _missing,
+            "warn",
+            12000,
+        )
+
     # ── #01 Primary Maximized Main SPA Window (`ui/app.html`) ──
     win_state = load_window_state()
     app_url = (resource_dir() / "ui" / "app.html").as_uri()
@@ -543,7 +564,7 @@ def main() -> None:
     is_maximized = bool(win_state.get("maximized", True))
     main_kwargs: dict[str, Any] = {
         "url": app_url,
-        "js_api": api,
+        "js_api": bridge,
         "width": int(win_state.get("width", 1280)),
         "height": int(win_state.get("height", 800)),
         "maximized": is_maximized,
@@ -674,7 +695,7 @@ def main() -> None:
         w = webview.create_window(
             str(spec.get("title") or wid),
             url=_resolve_aux_url(spec),
-            js_api=api,
+            js_api=bridge,
             width=w_px,
             height=h_px,
             x=px,
@@ -919,7 +940,7 @@ def main() -> None:
 
     pet_mgr = PetWindowManager(
         cfg=cfg,
-        api=api,
+        api=bridge,
         ui_url=(resource_dir() / "ui" / "pet.html").as_uri(),
         server=server,
         on_primary_created=_wire_pet_window,

@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.8.1 (2026-12-08)
+
+**Bridge hotfix for the packaged desktop build — every `window.pywebview.api` call failed with "Bridge method not available".**
+**打包版桌面端橋接熱修復 —— 所有 `window.pywebview.api` 呼叫都回報 "Bridge method not available"。**
+
+Two stacked root causes, verified by Vibe against the real GitHub build 雙層根因（Vibe 於 GitHub 實機驗證）：
+
+1. **PyInstaller never bundled the dynamically loaded modules.** `build.spec` only listed `api_fragments.app_shell_api` as a hidden import; `pkgutil`-discovered `ext/*_ext.py` and `api_fragments/*.py` are invisible to static analysis, so the frozen exe started without them and their bridge methods did not exist.
+   **打包缺模組**：`build.spec` 的 `hiddenimports` 漏掉以 `pkgutil` 動態載入的 `ext/*_ext.py` 與 `api_fragments/*.py`，靜態分析看不到，凍結後的 exe 根本沒有這些方法。
+2. **pywebview 5.4 aborted the whole js_api injection.** Its `get_functions()` walks `dir(js_api)` with `getattr` and recurses into non-callables; `PetApi` exposes `server` / `voice` / `pet_manager` / `hotkey_manager` / pywebview `Window` objects, and one exception during that walk silently leaves `window.pywebview.api` empty.
+   **pywebview 5.4 掃描失敗**：`get_functions()` 以 `dir()`＋`getattr` 遞迴掃描 `js_api`，`PetApi` 掛滿非方法協作者，掃描中任一例外就讓整個 API 注入靜默失敗，前端只拿到空物件。
+
+Fixes 修正：
+
+- New `phantomshade/bridge_facade.py`: `build_bridge_facade(api)` produces a flat object exposing **only** bridge methods (bound-method normalisation for closure-wrapped functions such as `set_setting`), plus `REQUIRED_BRIDGE_METHODS` (every name the UI actually calls) and `bridge_health()`.
+  新增 `bridge_facade.py`：扁平化 facade 只暴露橋接方法（並把 closure 包裝的 `set_setting` 等正規化為 bound method），附 `REQUIRED_BRIDGE_METHODS` 與 `bridge_health()`。
+- `main.py`: builds the facade after `load_extensions(api)`, hands it to **every** `create_window(..., js_api=...)` (main SPA, pet windows via `PetWindowManager`, palette, mini dock, aux windows), and self-checks the required list (`BRIDGE_SELFCHECK missing: ...` + warning bubble).
+  `main.py`：擴充載入後建立 facade，所有視窗一律改傳 facade，並在啟動時自檢必要方法（缺漏記 error 並跳警告氣泡）。
+- `build.spec`: `collect_submodules("phantomshade.ext")` + `collect_submodules("phantomshade.api_fragments")` appended to `hiddenimports`.
+  `build.spec`：補上兩個 `collect_submodules(...)`。
+- New `desktop-win/tests/test_bridge_v081.py`: facade flatness/required coverage, static UI bridge-call scan, build.spec assertions, and a verbatim port of pywebview 5.4's recursive scanner to prove it completes.
+  新增交叉測試：facade 扁平性與必要方法、前端呼叫靜態掃描、build.spec 斷言、pywebview 5.4 掃描流程複刻。
+
+- Legacy `get_settings` drift closed: `ui/palette.js` and `ui/floating_chat.html` call `get_settings`, which was never implemented on `PetApi`; `bridge_facade.py` now provides a token-redacted compat alias so the palette and floating chat no longer error.
+  既有 `get_settings` 斷裂收口：該方法原本從未實作，現由 `bridge_facade.py` 提供 token 遮蔽的相容別名，palette 與懸浮聊天不再報錯。
+
 ## v0.8.0 (2026-12-08)
 
 Six-shell parallel wave (planned & audited by Vibe, implemented by Antigravity with OpenCode finishing touches): a full-screen SPA main shell replaces the small-window desktop-first layout, a bilingual searchable settings center, a vector skin-pack ecosystem with rich pet interactions, an AI assistant with notes/clipboard/stats/tools hubs, a PhantomCheck-grade Android architecture, and engineering governance (protocol v2, bilingual installer, CI quality gates). All 105 tracked items (#01-#105) landed across six conflict-free shells.
