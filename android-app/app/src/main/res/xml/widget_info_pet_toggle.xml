@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:description="@string/widget_pet_toggle_desc"
     android:initialLayout="@layout/widget_pet_toggle"
     android:minHeight="56dp"
     android:minWidth="180dp"
+    android:previewImage="@drawable/widget_preview_pet_toggle"
+    android:previewLayout="@layout/widget_pet_toggle"
     android:resizeMode="horizontal"
     android:targetCellHeight="1"
     android:targetCellWidth="3"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    tools:targetApi="s" />
