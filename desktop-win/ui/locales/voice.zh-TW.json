@@ -1,0 +1,10 @@
+{
+  "voice.no_mic_title": "未偵測到麥克風硬體",
+  "voice.no_mic_desc": "系統目前偵測到 0 個音訊輸入裝置，語音喚醒已安全降級停用（不影響喚醒詞編輯、巨集自動化與文字指令）。",
+  "voice.btn_rescan": "重新偵測麥克風",
+  "voice.reloading": "正在背景執行熱重載…",
+  "voice.applied_toast": "已套用並完成語音熱重載",
+  "voice.applied_saved_only": "已儲存設定（語音喚醒未啟動或無麥克風）",
+  "voice.reload_failed": "熱重載失敗：{error}",
+  "voice.mic_count": "可用麥克風數：{count}"
+}

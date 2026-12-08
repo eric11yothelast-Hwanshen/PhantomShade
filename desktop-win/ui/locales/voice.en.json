@@ -1,0 +1,10 @@
+{
+  "voice.no_mic_title": "No Microphone Hardware Detected",
+  "voice.no_mic_desc": "Sounddevice found 0 audio input devices. Voice wake is safely paused without errors. Keywords, custom macros, and text commands continue to work normally.",
+  "voice.btn_rescan": "Re-scan Microphones",
+  "voice.reloading": "Applying hot-reload in background…",
+  "voice.applied_toast": "Applied voice settings & hot-reloaded",
+  "voice.applied_saved_only": "Saved (voice wake is idle or no microphone present)",
+  "voice.reload_failed": "Hot-reload failed: {error}",
+  "voice.mic_count": "Microphones: {count}"
+}
