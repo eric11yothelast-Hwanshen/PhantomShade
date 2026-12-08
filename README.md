@@ -1,160 +1,153 @@
 # PhantomShade
 
-> Cross-platform AI-agent-aware desktop pet × offline voice-wake command hub (Windows desktop + Android phone/tablet)
+> Cross-platform AI-agent-aware desktop companion × offline voice-wake hub (Windows Desktop + Android Phone/Tablet)
+>
+> 繁體中文說明書：[README.zh-TW.md](README.zh-TW.md)
 
-PhantomShade is a "phantom spirit" that lives on your desktop and phone:
+PhantomShade is a local-first "phantom spirit" connecting your Windows desktop and Android companion:
 
-- **Windows desktop app**: a frameless, transparent floating pet built with Python + pywebview (WebView2) + Win32 APIs. A built-in local HTTP server (`127.0.0.1:47825`) receives work states pushed by AI coding agents (OpenCode / MCP / hook scripts: `idle / thinking / coding / building / error / done`), shows them live as bubbles, and supports bubble approval buttons for high-risk commands.
-- **Zero-friction operation model**: **single-click** the pet to open a quick menu (Settings / About & Updates / History / DND / Console / Hide / Help / Quit), **double-click** for the command input. Every setting has a GUI toggle (update channel, DND, bubble duration, pet size, clipboard sync, autostart, console-on-start) - nothing to memorize, no config files to edit. A system tray menu, notification history (20 entries), and a single-instance guard are included. The layout adapts to 125 %/150 % display scaling and to multi-monitor setups.
-- **Full-screen control console (v0.3.0)**: a normal, resizable, maximized window with every setting, the notification history, a command box with suggestions, update checks with release notes, and a prominent **Quit** button - so the app can always be controlled and exited, even without the tray. It opens automatically on the first launch only, then stays out of the way.
-- **Offline voice wake**: sherpa-onnx open-vocabulary Keyword Spotting; `keywords.txt` supports custom wake words with no retraining. After a wake-word hit the pet cycles "idle → listening → processing"; commands can come from voice, the double-click input, or the Android app over the cross-device link.
-- **Android app**: a global floating pet (free dragging, edge-snap dimming, double-tap command input) built with Kotlin + Jetpack Compose, plus mDNS auto-discovery and a WebSocket link back to the Windows desktop.
-- **Shared protocol**: `shared-protocol/` defines the JSON WebSocket messages (state sync, bubble forwarding, cross-device voice commands, cross-screen pet state).
+- **Full-Screen SPA Control Hub (v0.8.0)**: Launches directly into a frameless, customizable desktop SPA window (`ui/app.html`) with an 8-tab collapsible sidebar (`Home`, `Pet & Skins`, `Voice & Macros`, `Link & Devices`, `Notifications & Audit`, `Tools & Hooks`, `Diagnostics`, `Settings`), Bento Grid live overview, SQLite notification center, and a `Ctrl+K` Command Palette.
+- **Independent Resident Floating Pet**: Toggle the transparent, topmost desktop pet anytime via the titlebar chip or tray (`pet.residentEnabled`). Supports up to **3 simultaneous pet slots**, radial quick menu, click-through modifier unlock, taskbar patrol, window sitting, Pomodoro timer, and multi-monitor hot-unplug protection (`DisplayGuard`).
+- **6-Category Visual & Behavior Settings Center**: 4 background gradient presets (`Midnight`, `Aurora`, `Obsidian`, `Deep Ocean`) + managed custom wallpaper, frosted-glass opacity/scrim/blur sliders, 6 accent swatches + custom HEX, Dark/Light/System + WCAG AAA High Contrast, 3 spacing densities, font & bubble scaling (`50%–250%` pet scale), motion & 5 SPA page transitions, window close behavior (`Minimize to Tray` vs `Quit`), and global hotkey customization.
+- **Live Bilingual UI (`繁中 / EN`)**: Auto-detects Windows UI language on first launch (`zh-TW` default) and hot-switches across the SPA window, floating pet, Command Palette, and system tray menu without restarting.
+- **Character Pack Ecosystem**: Import `.zip` or folder skin packs (`docs/SKIN_PACK_GUIDE.md`) with 11 states, PNG/WebP/GIF/APNG/Sprite Sheet frames, sound packs, Live2D placeholders, plus v0.8.0 `persona.quotes`, `voice.ttsProfile`, and `reactions` mappings.
+- **Offline Voice Closed Loop & Macros**: sherpa-onnx Keyword Spotting (`keywords.txt` custom wake words) + Silero VAD + SenseVoice offline ASR + offline TTS voice feedback + custom Voice & Shortcut Macros synced with Android.
+- **AI BYOK Companion & Cross-Device Productivity (Protocol v2)**: Built-in local Ollama / OpenAI / Anthropic / Gemini BYOK chat (with floating chat window), plus bidirectional **Notes**, **Todos**, and **OTP-guarded Clipboard History** sync over TLS WebSocket (`wss://`).
+- **Android Companion App**: Kotlin + Jetpack Compose Bento Home, Search Overlay, Notes/Todo Room sync, 5 home widgets, Shizuku / PermissionHub onboarding, keep-alive heartbeat, and global `TYPE_APPLICATION_OVERLAY` floating pet with mDNS + QR pairing.
 
-## Project structure
+---
 
-```
+## 1. Project Structure
+
+```text
 PhantomShade/
-├── desktop-win/            # Windows desktop app (Python + pywebview + Win32)
-│   ├── main.py             # entry point
-│   ├── phantomshade/       # core package
-│   │   ├── state_server.py       # HTTP state server 127.0.0.1:47825
-│   │   ├── ws_server.py          # WebSocket cross-device server 0.0.0.0:47826
-│   │   ├── mdns.py               # mDNS advertisement _phantomshade._tcp.
-│   │   ├── voice_wake.py         # sherpa-onnx KWS microphone wake
-│   │   ├── model_downloader.py   # model download (resumable + sha256 integrity)
-│   │   ├── commands.py           # command pipeline (idle→listening→processing)
-│   │   ├── api.py / config.py / win32_utils.py
-│   ├── scripts/download_models.py  # model download CLI
-│   ├── ui/                 # native HTML/CSS/JS frontends (pet + console, no framework)
-│   ├── hooks/              # Agent hook bridge (stdin JSON → POST /state)
-│   ├── build.spec          # PyInstaller build spec
-│   └── requirements.txt
-├── android-app/            # Android app (Kotlin + Jetpack Compose)
-│   └── app/src/main/java/com/hwanshen/phantomshade/
-│       ├── MainActivity.kt          # Compose console
-│       ├── overlay/FloatingPetService.kt  # global floating pet (drag/edge-snap/double-tap)
-│       ├── onnx/                    # sherpa-onnx KWS / VAD JNI interfaces
-│       ├── voice/VoiceWakeManager.kt# offline voice wake manager
-│       └── link/                    # WebSocket client + mDNS discovery
-├── shared-protocol/        # shared JSON WebSocket protocol (both platforms)
-│   ├── PROTOCOL.md
-│   ├── schema/message-v1.json
-│   └── types/              # Python / Kotlin type references
-└── .github/workflows/
-    └── build.yml           # CI/CD: cloud-built Windows .exe + Android .apk
+├── desktop-win/                  # Windows Desktop (Python 3.12 + pywebview WebView2 + Win32)
+│   ├── main.py                   # Entry point (SPA window, Resident Pet slots, Aux windows, Tray)
+│   ├── phantomshade/             # Core modules (api + api_fragments/, config_schema, ws_server, tls_cert,
+│   │                             #   link_store, audit_log, skin_engine, voice_wake, asr_engine, tts_engine,
+│   │                             #   macro_engine, i18n, display_guard, hotkey_manager, updater, hooks_wizard)
+│   ├── ui/                       # Frameless SPA (app.* / shared/bridge.js / pages/*.js / locales/*.json /
+│   │                             #   pet.* / palette.* / mini_dock.html / titlebar.css)
+│   ├── packaging/                # Bilingual EN/zh-TW Inno Setup installer (PhantomShade.iss + Languages/)
+│   ├── hooks/                    # AI coding agent hook script (phantom_hook.py)
+│   ├── build.spec                # PyInstaller single-file build spec
+│   └── tests/                    # Pure-logic automated test suites (zero side effects)
+├── android-app/                  # Android Companion (Kotlin + Jetpack Compose + Room + Shizuku + Widgets)
+├── shared-protocol/              # Cross-device JSON protocol (PROTOCOL.md, message-v1.json, message-v2.json, types/)
+├── docs/                         # SKIN_PACK_GUIDE.md, E2E_TEST_PLAN.md, WEBVIEW_THROTTLE_SPEC.md, DIAGNOSTICS_SPEC.md, RELEASE_CHECKLIST_v0.8.0.md
+├── scripts/                      # check_versions.py, check_i18n_parity.py, py_compile_all.py, measure_idle_cpu.py, smoke_android.sh
+└── .github/workflows/            # CI/CD pipelines (build.yml, release.yml, security.yml)
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the full system design (processes, ports, message flow, CI/CD).
+See [ARCHITECTURE.md](ARCHITECTURE.md) for process architecture, ports, and protocol flows.
 
-## Quick start
+---
 
-### Windows desktop app
+## 2. Quick Start
 
+### 2.1 Windows Desktop
+
+**Option A — Official Installer / Portable Build (Recommended)**
+Download from GitHub Releases:
+- `PhantomShade-Setup-vX.Y.Z.exe`: Bilingual EN/zh-TW Windows installer (`PrivilegesRequired=lowest`, graceful running-app close on upgrade, optional desktop & autostart tasks, data-preserving uninstall prompt).
+- `PhantomShade-Portable-vX.Y.Z.exe`: Single-file portable executable.
+
+**Option B — Run from Source**
 ```powershell
 cd desktop-win
 pip install -r requirements.txt
 python main.py
 ```
 
-On first launch, if the wake model is missing, the pet asks via a bubble whether to download it automatically (the zh-en bilingual model is ~38 MB). You can also download manually:
+### 2.2 Voice Wake & ASR Setup
+
+On first launch, if the offline voice model is missing, PhantomShade prompts to download the `zh-en` bilingual wake model (~38 MB). Or use the CLI:
 
 ```powershell
-python scripts/download_models.py              # default zh-en (Chinese & English, recommended)
-python scripts/download_models.py --model zh   # Chinese only
-python scripts/download_models.py --model en   # English only
-python scripts/download_models.py --list      # show install status
+python desktop-win/scripts/download_models.py              # zh-en bilingual (recommended)
+python desktop-win/scripts/download_models.py --model zh   # Chinese only
+python desktop-win/scripts/download_models.py --model en   # English only
+python desktop-win/scripts/download_models.py --list       # Inspect installed models & SHA-256
 ```
 
-Models live in `desktop-win/models/` (git-ignored; the packaged exe uses `models/` next to the exe). Downloads are resumable with sha256 integrity checks.
-
-**Custom wake words** (no retraining): edit `models/keywords.txt`, one phrase per line, pinyin initials/finals separated by spaces:
-
-```
+Custom wake words (`models/keywords.txt`, no retraining required):
+```text
 x iǎo yǐng @小影
 āi jìng lín @幻影精灵
 ```
 
-**Voice wake pipeline**: wake-word hit → pet switches to "listening" (commands accepted for 15 s) → "processing" → back to idle. The skeleton stage supports regex intents (notepad / calculator / browser, good-night sleep, model download); offline ASR-to-text is a later milestone.
+### 2.3 AI Agent Hooks Setup
 
-Build a single-file `.exe` (or let GitHub Actions do it):
+1. Open SPA → **Tools & Hooks** (`Ctrl+6`).
+2. Click **Detect Agents** (auto-scans OpenCode, Claude Code, Antigravity, Codex, Gemini CLI configs).
+3. Click **Preview** to inspect the JSON hook patch, then **Confirm & Write** (automatically creates a `.bak` backup).
+4. Click **Send Simulated Coding/Error** to test loopback HTTP `127.0.0.1:47825/state`.
 
-```powershell
-pip install pyinstaller
-pyinstaller build.spec
-```
-
-Large model files are not bundled into the exe; on first start the exe offers the same one-tap model download.
-
-### Agent state integration (OpenCode / MCP / hooks)
-
-Any agent that can run a command or send an HTTP request can push state:
-
+Manual HTTP test (with `X-Phantom-Token` from `config.json`):
 ```bash
-curl -X POST http://127.0.0.1:47825/state -H "Content-Type: application/json" \
-  -d '{"state":"coding","message":"Editing pet_window.py","title":"PhantomShade skeleton"}'
+curl -X POST http://127.0.0.1:47825/state \
+  -H "Content-Type: application/json" \
+  -H "X-Phantom-Token: <your-token>" \
+  -d '{"state":"coding","message":"Editing app.js","title":"PhantomShade"}'
 ```
 
-Hook script usage (stdin JSON → automatic state mapping) is in [`desktop-win/hooks/README.md`](desktop-win/hooks/README.md).
-
-### Cross-device link (Windows ↔ Android)
-
-- The Windows app starts a **WebSocket server** (`0.0.0.0:47826`, message format in `shared-protocol/PROTOCOL.md`) and advertises it via **mDNS** (`_phantomshade._tcp.`).
-- On the Android console, tap **Scan** to discover the desktop over mDNS and connect automatically, or enter the IP + port `47826` manually.
-- Once connected: desktop agent states and bubbles sync to the phone in real time, and the phone's command input forwards commands to the desktop.
-- **Cross-device feature pack** (same as PhantomCheck v5.0.0; clipboard sync off by default, everything else on):
-  - **Find my phone**: say "find my phone" to the pet → the phone rings + vibrates + notifies (auto-stops after 30 s).
-  - **Quick note**: "note ..." → the text is pushed to the phone as a notification.
-  - **Open URL**: "open url ..." → the phone's browser opens it.
-  - **Clipboard sync**: "copy to phone ..." → written to the phone clipboard (must be enabled in Settings or on the phone).
-  - **Device status**: the phone reports battery level and charging state on connect (shown as a pet bubble).
-- **If the connection fails, check**:
-  1. the desktop app is running and you clicked "Allow access" on the Windows firewall prompt (a bubble reminds you on first start);
-  2. the phone and the PC are on the same Wi-Fi / LAN;
-  3. the IP is the PC's LAN IP (check `ipconfig` for the IPv4 address), port `47826`.
-- The Android app allows cleartext traffic (`usesCleartextTraffic`) for LAN `ws://` links; intended for LAN use only, do not expose the port to the internet.
-- **Do not want to look up your IP?** Say or type **"my ip"** (or 我的 IP / 配對). The pet replies with the LAN address and port, and the console's Cross-device card has a one-tap **Copy** of `192.168.x.x:47826`.
-- **Something is broken?** Console → About → **Copy diagnostics** copies a local-only bundle (version, ports, paths, update state, LAN IP) that you can paste into a bug report. Nothing is uploaded anywhere.
-
-### Updates and release policy
-
-Follows the PhantomCheck update policy:
-
-- Both apps have a built-in **Check for Updates**: the stable channel only looks at official releases (`releases/latest`); the beta channel includes prereleases and picks the highest semver. No token; offline or rate-limited checks fail silently.
-- **In-app self-update (v0.4.0, hardened in v0.5.0)**: checking for an update no longer means opening a browser.
-  - **Windows**: the About panel and the Console have a "Download & Install" button. The new build is downloaded in the background (progress bar, cancellable), verified against the published `.sha256`, and then swapped in: "Restart to Update" relaunches the app on the new version. With `update.autoDownload` (default on) the download starts by itself after the startup check. The relaunch waits for the old process to release the single-instance lock and rolls the swap back if the file cannot be replaced, so an update can no longer leave you with no app.
-  - **Android**: the About card downloads the release APK through the system DownloadManager (progress bar, **Cancellable**) and opens the installer automatically. The new APK **overwrites** the installed app in place (same applicationId, increasing versionCode), so settings survive. Android 8+ requires the one-time "Install unknown apps" allowance for this app.
-  - **Release notes on both platforms**: the About panel (Windows) and the About card (Android) show the new version's notes, scrollable.
-- The Windows app auto-checks in the background on every start (toggleable in Settings) and notifies once via bubble only when a newer version exists. **Single-click the pet → About** shows the version, channel, the release notes of the new version (scrollable), plus one-tap "Check for Updates", "Download & Install" and "Open downloads page". The channel (stable/beta) is switchable in Settings.
-- **prerelease-first releases**: a new version first goes out on a `prerelease/v*` branch as a pre-release (Release marked Pre-release); after real-device testing, uncheck Pre-release on the Release page to promote it (the tag is unchanged, and stable-channel users see it immediately).
-
-### Android app
+### 2.4 Android Companion Build
 
 ```bash
 cd android-app
-gradle assembleDebug      # Debug APK
-gradle assembleRelease    # Release APK (signed with the debug key for easy testing)
+./gradlew :app:testDebugUnitTest assembleDebug assembleRelease
 ```
 
-After installing: a 3-step onboarding guide on first launch (skippable) → grant the "Display over other apps" permission → start the floating pet → drag it, edge-snap dimming, double-tap for the command input. Also: dark/light theme toggle (top-right), settings card with "Autostart floating pet on boot" and "Receive desktop clipboard" switches, one-tap "Report battery". Local data never enters cloud backups (`allowBackup=false`).
+Highlights: 3-step onboarding & PermissionHub (Overlay, Notifications, Battery Optimization, Shizuku), Bento Home, Search Overlay, Room-backed Notes & Todos, 5 home-screen widgets, Keep-Alive Heartbeat, Encrypted pairing store (`allowBackup=false`), and `TYPE_APPLICATION_OVERLAY` edge-snap floating pet.
 
-## CI/CD
+---
 
-`.github/workflows/build.yml`:
+## 3. Keyboard Shortcuts (Desktop)
 
-- **build-windows**: `windows-latest` + Python 3.12 + PyInstaller → single-file `PhantomShade.exe` (runs the pure-logic test suite `desktop-win/tests/test_logic.py` - 116 checks including the five-place version sync - before building)
-- **build-android**: `ubuntu-latest` + JDK 17 + Gradle → `app-debug.apk` / `app-release.apk`
-- Pushing a `v*` tag, a `release/<tag>` branch (official) or a `prerelease/<tag>` branch (pre-release) automatically creates a GitHub Release with both builds; every asset ships with a `.sha256` integrity file, and the Release notes are taken from the matching `CHANGELOG.md` section.
+| Shortcut | Scope | Action |
+|---|---|---|
+| `Ctrl+K` (customizable) | Global | Open Command Palette |
+| `Ctrl+B` | SPA Window | Collapse / expand left sidebar (`64px` rail ↔ `120–320px`) |
+| `Ctrl+1` … `Ctrl+8` | SPA Window | Switch directly between the 8 SPA tabs |
+| `Ctrl+,` | SPA Window | Jump to Settings Center |
+| `Ctrl+R` | SPA Window | Refresh current workspace state |
 
-## Technical references
+---
 
-This project's skeleton draws on the implementation experience of these open-source projects:
+## 4. Cross-Device Pairing & Firewall Troubleshooting
 
-- [Wlaeg/antigravity-pet](https://github.com/Wlaeg/antigravity-pet) - lifecycle hook event bridging (stdin JSON → local HTTP loopback `/state`, `/approval`, `/health`), state bubbles, approval decisions written back to stdout
-- [laijliang/desktop-pet-agent](https://github.com/laijliang/desktop-pet-agent) - pywebview window transparency (`WS_EX_NOREDIRECTIONBITMAP` + `DwmExtendFrameIntoClientArea`), Win32 dragging, PyInstaller + GitHub Actions packaging
-- [princekin-f/EasyFloat](https://github.com/princekin-f/EasyFloat) - Android `TYPE_APPLICATION_OVERLAY` floating windows, drag gesture detection (`dx²+dy²<81`), edge-snap animation
-- [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) - open-vocabulary Keyword Spotting (`keywords.txt` custom wake words without retraining), Silero VAD, standard call patterns for Windows Python and Android Kotlin
+1. Ensure Windows and Android are on the same Wi-Fi/LAN (`wss://0.0.0.0:47826`, mDNS `_phantomshade._tcp.`).
+2. Open **Link & Devices** (`Ctrl+4`) in the SPA window and scan the **QR Code** from Android, or copy `IP:47826` + pairing token manually.
+3. **Strict TLS & Permissions**: First connection pins the desktop SHA-256 certificate (TOFU). Manage per-device permissions (`allowUrlOpen`, `allowClipboardSync`, `allowVoiceCommand`, `allowApproval`) and view the 500-entry audit log directly on the Link page.
+4. **If discovery fails on campus/corporate Wi-Fi**:
+   - **Windows Firewall**: Allow `PhantomShade.exe` / TCP `47826` + UDP `5353` via the one-click Firewall helper on the Link page.
+   - **Multicast Blocked**: Campus routers often drop mDNS UDP `5353`; enter `LAN_IP:47826` manually (`FallbackConnector` automatically probes recent paired hosts).
+   - **AP Client Isolation**: Switch to a mobile hotspot or standard home router if direct LAN IP probes also time out.
 
-## License
+---
+
+## 5. Updates, Release Channels & Diagnostics
+
+- **Channels**: Switch between `stable` (official releases only) and `beta` (includes prereleases) in Settings or Diagnostics. Checks are anonymous (no token) and fail silently when offline or rate-limited.
+- **Prerelease-First Release Policy**: New versions ship first on `prerelease/vX.Y.Z` for real-device Windows + Android (Poco F7) smoke validation (`docs/RELEASE_CHECKLIST_v0.8.0.md`) before promotion via `release/vX.Y.Z`.
+- **Standardized Local Diagnostics (`docs/DIAGNOSTICS_SPEC.md`)**: One-click **Copy Diagnostics Text** or **Export Redacted ZIP** exports version, OS, WebView2 runtime, ports, model SHA-256, and recent 5 error logs with tokens, API keys, and LAN IPv4 tails automatically masked. Never uploads anywhere.
+
+---
+
+## 6. CI/CD & Quality Governance
+
+- **`.github/workflows/build.yml`**: `quality-gates` (`check_versions.py`, `check_i18n_parity.py`, `py_compile_all.py`, protocol v1/v2 & i18n tests) + pip-cached `build-windows` (all `test_*.py` suites + PyInstaller `.exe`) + Gradle-cached `build-android` (unit tests + Debug/Release APKs).
+- **`.github/workflows/release.yml`**: Two-stage `prerelease/*` / `release/*` pipeline producing Portable `.exe`, Inno Setup `.exe`, Android APKs, `.sha256` sidecars, and `SHA256SUMS.txt`.
+- **`.github/workflows/security.yml`**: Weekly & PR `gitleaks`, `pip-audit`, and Gradle dependency graph scanning.
+
+---
+
+## 7. Technical References & License
+
+- [Wlaeg/antigravity-pet](https://github.com/Wlaeg/antigravity-pet) — Agent hook lifecycle bridging (`/state`, `/approval`, `/health`)
+- [laijliang/desktop-pet-agent](https://github.com/laijliang/desktop-pet-agent) — WebView2 transparent window (`WS_EX_NOREDIRECTIONBITMAP` + DWM glassing) & PyInstaller packaging
+- [princekin-f/EasyFloat](https://github.com/princekin-f/EasyFloat) — Android `TYPE_APPLICATION_OVERLAY` drag & edge-snap patterns
+- [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — Open-vocabulary KWS, Silero VAD, and offline ASR
 
 MIT © 2026 eric11yothelast-Hwanshen
+

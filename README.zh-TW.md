@@ -1,136 +1,153 @@
 # PhantomShade（繁體中文說明書）
 
-> 跨平台 AI Agent 狀態連動桌寵 × 離線語音喚醒指令中心（Windows 桌面端 + Android 手機／平板）
+> 跨平台 AI Agent 狀態連動桌寵 × 離線語音喚醒控制中心（Windows 桌面端 + Android 手機／平板）
 >
 > English documentation: [README.md](README.md)
 
-PhantomShade 是一隻常駐於桌面與手機的「幻影精靈」：
+PhantomShade 是一隻以本機為優先、絕無遙測的「幻影精靈」，串聯你的 Windows 桌面與 Android 裝置：
 
-- **Windows 桌面端**：以 Python + pywebview（WebView2）+ 純 ctypes Win32 API 打造的無邊框透明置頂桌寵。內建本機 HTTP 伺服器（`127.0.0.1:47825`），接收 AI Coding Agent（OpenCode / Claude Code / Antigravity / MCP / Hook 腳本）推送的工作狀態（`idle / thinking / coding / building / error / done`），即時以氣泡顯示，並針對高風險指令提供「允許／拒絕」審批按鈕。
-- **零摩擦操作與完整控制台**：
-  - **單擊桌寵**開啟快捷選單，**雙擊**輸入指令，或按下全域快捷鍵 **`Alt+Space`** 喚出獨立快速指令面板（Command Palette）。
-  - **全螢幕控制台（Console）**提供深色／淺色／跟隨系統主題與自訂強調色、英文／繁體中文即時切換、SQLite 持久化通知中心（關鍵字搜尋、來源篩選、JSON 匯出）、系統診斷與一鍵脫敏 ZIP 匯出、AI Agent Hooks 一鍵安裝精靈與擴充工具列。
-  - **迷你控制列（Mini Dock）**與**多狀態系統匣圖示**（正常＝紫、聆聽＝青、斷線＝灰、勿擾＝紅、有更新＝綠點角標）。
-  - **啟動畫面（Splash Screen）**與**多螢幕熱插拔保護**（拔除螢幕或變更解析度時自動拉回可視範圍）。
-- **離線語音喚醒**：採用 sherpa-onnx 開放詞彙關鍵字偵測（KWS）；編輯 `models/keywords.txt` 即可自訂喚醒詞，無須重新訓練。
-- **Android 伴侶 App**：以 Kotlin + Jetpack Compose 打造的全域懸浮桌寵（自由拖曳、貼邊半透明、雙擊指令），支援 mDNS 自動探索與 WebSocket 跨裝置連動。
-- **共用通訊協議**：`shared-protocol/` 定義雙端共用的 JSON WebSocket 訊息格式。
-- **自訂皮膚包**：請參閱 [皮膚包製作指南（docs/SKIN_PACK_GUIDE.md）](docs/SKIN_PACK_GUIDE.md)。
+- **全螢幕 SPA 主介面控制中心（v0.8.0）**：啟動直接進入可自訂無邊框桌面 SPA 主視窗（`ui/app.html`），提供可收合／拖曳調寬的左側 8 分頁導覽（`總覽 Home`、`桌寵與外觀`、`語音與巨集`、`跨端連線`、`通知與審計`、`工具與 Hooks`、`系統診斷`、`設定中心`）、Bento Grid 總覽、SQLite 通知中心與 `Ctrl+K` 快速指令面板。
+- **獨立駐守懸浮桌寵模式**：透過標題列開關或系統匣隨時啟閉透明置頂桌寵（`pet.residentEnabled`），支援最多 **3 隻多寵同時駐守**、半圓快速選單、穿透模式與修飾鍵臨時互動、工作列巡邏／視窗頂部停靠、番茄鐘計時器與多螢幕熱插拔保護（`DisplayGuard`）。
+- **6 大分類視覺與行為設定中心**：4 款背景漸層主題（`Midnight`、`Aurora`、`Obsidian`、`Deep Ocean`）＋自訂桌布、毛玻璃不透明度／遮罩暗度／模糊滑桿、6 色系強調色＋自訂 HEX、深／淺／跟隨系統＋WCAG AAA 高對比模式、3 檔版面密度、全域與氣泡字體縮放（桌寵縮放 `50%–250%`）、動畫省電模式與 5 種分頁轉場、關閉視窗行為（縮小至系統匣／完全退出）及全域熱鍵自訂。
+- **繁體中文／英文即時雙語切換**：首次啟動依系統語系自動偵測（出廠預設 `zh-TW`），點擊切換即時套用至主視窗、桌寵、Command Palette 與系統匣選單，無須重啟。
+- **角色包生態系**：匯入 `.zip` 或資料夾角色包（詳見 [皮膚包製作指南](docs/SKIN_PACK_GUIDE.md)），支援 11 種狀態、PNG／WebP／GIF／APNG／Sprite Sheet、音效包、Live2D 佔位與 v0.8.0 新增的 `persona.quotes` 人設台詞、`voice.ttsProfile` 語音風格及 `reactions` 事件反應映射。
+- **離線語音閉環與巨集引擎**：sherpa-onnx 開放詞彙關鍵字喚醒（`keywords.txt` 免重訓練）＋Silero VAD＋SenseVoice 離線 ASR 辨識＋離線 TTS 語音回饋＋自訂語音與快捷巨集雙端同步。
+- **AI BYOK 伴侶對話與跨端生產力（協議 v2）**：內建本機 Ollama／OpenAI／Anthropic／Gemini BYOK 對話（含懸浮對話窗），並透過 TLS WebSocket（`wss://`）雙向同步 **筆記（Notes）**、**待辦（Todos）** 與 **OTP 過濾剪貼簿歷史**。
+- **Android 伴侶 App**：Kotlin＋Jetpack Compose 打造的 Bento 首頁、全域搜尋浮層、Room 筆記／待辦同步、5 款桌面小工具、Shizuku／PermissionHub 權限中心、背景心跳保活與貼邊半透明懸浮桌寵，支援 mDNS 與 QR 配對。
 
-## 專案結構
+---
 
-```
+## 1. 專案結構
+
+```text
 PhantomShade/
-├── desktop-win/                 # Windows 桌面端（Python + pywebview + Win32）
-│   ├── main.py                  # 主程式進入點
-│   ├── phantomshade/            # 核心套件（state_server / ws_server / api / i18n / display_guard / hotkey_manager / splash_window / hooks_wizard / ext/）
-│   ├── scripts/                 # download_models.py、make_icons.py
-│   ├── ui/                      # 原生 HTML/CSS/JS 前端（pet / console / palette / mini_dock / locales/）
-│   ├── hooks/                   # Agent Hook 橋接腳本（phantom_hook.py）
-│   ├── packaging/               # Inno Setup 安裝腳本（PhantomShade.iss）
-│   ├── assets/                  # 應用程式圖示（icon.ico）
-│   └── build.spec               # PyInstaller 單檔打包規格
-├── android-app/                 # Android App（Kotlin + Jetpack Compose）
-├── shared-protocol/             # 跨平台 JSON WebSocket 協議
-├── scripts/check_versions.py    # 五處版號一致性驗證腳本
-└── .github/workflows/           # 模組化 CI/CD（build.yml / release.yml / security.yml）
+├── desktop-win/                  # Windows 桌面端（Python 3.12 + pywebview WebView2 + Win32）
+│   ├── main.py                   # 主程式進入點（SPA 主視窗、駐守桌寵多槽位、輔助視窗、系統匣）
+│   ├── phantomshade/             # 核心模組（api + api_fragments/, config_schema, ws_server, tls_cert,
+│   │                             #   link_store, audit_log, skin_engine, voice_wake, asr_engine, tts_engine,
+│   │                             #   macro_engine, i18n, display_guard, hotkey_manager, updater, hooks_wizard）
+│   ├── ui/                       # 無邊框 SPA 前端（app.* / shared/bridge.js / pages/*.js / locales/*.json /
+│   │                             #   pet.* / palette.* / mini_dock.html / titlebar.css）
+│   ├── packaging/                # 雙語 EN/zh-TW Inno Setup 安裝包（PhantomShade.iss + Languages/）
+│   ├── hooks/                    # AI Agent Hook 橋接腳本（phantom_hook.py）
+│   ├── build.spec                # PyInstaller 單檔打包規格
+│   └── tests/                    # 純邏輯自動化測試套件（零副作用）
+├── android-app/                  # Android 伴侶 App（Kotlin + Jetpack Compose + Room + Shizuku + 小工具）
+├── shared-protocol/              # 跨裝置 JSON 協議（PROTOCOL.md, message-v1.json, message-v2.json, types/）
+├── docs/                         # SKIN_PACK_GUIDE.md, E2E_TEST_PLAN.md, WEBVIEW_THROTTLE_SPEC.md, DIAGNOSTICS_SPEC.md, RELEASE_CHECKLIST_v0.8.0.md
+├── scripts/                      # check_versions.py, check_i18n_parity.py, py_compile_all.py, measure_idle_cpu.py, smoke_android.sh
+└── .github/workflows/            # CI/CD 自動化管線（build.yml, release.yml, security.yml）
 ```
 
-完整系統架構設計請參閱 [ARCHITECTURE.md](ARCHITECTURE.md)。
+完整系統架構、連接埠與訊息流程請參閱 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
-## 快速開始
+---
 
-### Windows 桌面端安裝與執行
+## 2. 快速開始
 
-**方式 A：直接下載安裝（推薦）**
+### 2.1 Windows 桌面端
+
+**方式 A：下載官方安裝包／綠色版（推薦）**
 前往 GitHub Releases 下載：
-- `PhantomShade-Setup-vX.Y.Z.exe`（正式 Windows 安裝程式，支援開始功能表捷徑、開機自啟選項與無感覆蓋升級）
-- 或 `PhantomShade-Portable-vX.Y.Z.exe`（免安裝單檔綠色版）
+- `PhantomShade-Setup-vX.Y.Z.exe`：雙語 EN/zh-TW Windows 安裝程式（`PrivilegesRequired=lowest`、升級時優雅關閉舊執行個體、可選桌面捷徑與開機自啟、解除安裝預設保留使用者資料）。
+- `PhantomShade-Portable-vX.Y.Z.exe`：免安裝單檔綠色版。
 
 **方式 B：從原始碼執行**
-
 ```powershell
 cd desktop-win
 pip install -r requirements.txt
 python main.py
 ```
 
-### 語音喚醒設定
+### 2.2 語音喚醒與離線 ASR 設定
 
-首次啟動若尚未下載離線語音喚醒模型，桌寵會以氣泡詢問是否自動下載（中英雙語 `zh-en` 模型約 38 MB）。也可手動執行：
+首次啟動若尚未下載離線語音模型，PhantomShade 會提示是否自動下載中英雙語 `zh-en` 模型（約 38 MB）。也可使用命令列手動下載：
 
 ```powershell
-python scripts/download_models.py              # 預設 zh-en（中英雙語，推薦）
-python scripts/download_models.py --model zh   # 僅中文
-python scripts/download_models.py --model en   # 僅英文
-python scripts/download_models.py --list       # 查看安裝狀態
+python desktop-win/scripts/download_models.py              # 預設 zh-en（中英雙語，推薦）
+python desktop-win/scripts/download_models.py --model zh   # 僅中文
+python desktop-win/scripts/download_models.py --model en   # 僅英文
+python desktop-win/scripts/download_models.py --list       # 查看安裝狀態與 SHA-256 校驗
 ```
 
-**自訂喚醒詞**（免重新訓練）：編輯 `models/keywords.txt`，每行一個喚醒詞（拼音聲母／韻母以空白分隔）：
-
-```
+自訂喚醒詞（`models/keywords.txt`，免重新訓練）：
+```text
 x iǎo yǐng @小影
 āi jìng lín @幻影精灵
 ```
 
-### AI Agent 狀態連動設定（OpenCode / Claude Code / Antigravity）
+### 2.3 AI Agent Hooks 連動設定
 
-1. 開啟控制台 → **AI Agent 連動設定（AI Agent Hooks Setup）** 區塊。
-2. 點擊 **偵測 Agent 設定**，系統會自動掃描 OpenCode（`~/.config/opencode` 或 `%APPDATA%\opencode`）、Claude Code（`~/.claude`）與 Antigravity（`~/.antigravity`）。
-3. 點擊 **Preview / Setup** 檢視即將寫入的完整 JSON，確認後點擊 **確認寫入**（原設定檔會自動備份為 `.bak`）。
-4. 點擊 **發送模擬 Coding / Error 測試** 驗證本機 `127.0.0.1:47825/state` 是否正常回應。
+1. 開啟主視窗 → **工具與 Hooks（Tools & Hooks）** 分頁（`Ctrl+6`）。
+2. 點擊 **偵測 Agent**（自動掃描 OpenCode、Claude Code、Antigravity、Codex、Gemini CLI 設定）。
+3. 點擊 **預覽** 檢視即將寫入的 Hook JSON，確認後點擊 **確認寫入**（自動建立 `.bak` 備份）。
+4. 點擊 **發送模擬 Coding / Error** 驗證本機 `127.0.0.1:47825/state` 回應正常。
 
-也可直接以 HTTP POST 測試（需帶入 `config.json` 內的 `X-Phantom-Token`）：
-
+手動 HTTP 測試（帶入 `config.json` 的 `X-Phantom-Token`）：
 ```bash
 curl -X POST http://127.0.0.1:47825/state \
   -H "Content-Type: application/json" \
   -H "X-Phantom-Token: <你的 token>" \
-  -d '{"state":"coding","message":"Editing main.py","title":"PhantomShade"}'
+  -d '{"state":"coding","message":"Editing app.js","title":"PhantomShade"}'
 ```
 
-## 快速配對教學（Windows ↔ Android）
+### 2.4 Android 伴侶 App 建置
 
-1. **確保雙端在同一個 Wi-Fi / 區域網路**，並已啟動 Windows 桌面端（監聽 `0.0.0.0:47826` 與 mDNS `_phantomshade._tcp.`）。
-2. **方式一：自動掃描 / QR 配對**：在 Android App 點擊 **掃描（Scan）**，或掃描桌面端顯示的配對資訊完成連線。
-3. **方式二：手動輸入 IP 與 Token**：
-   - 在桌面端對桌寵說或輸入 **`my ip`**（或「我的 IP」／「配對」），或在控制台「跨裝置連線」卡片一鍵 **複製** `192.168.x.x:47826`。
-   - 將 IP、埠號 `47826`（以及若啟用驗證時的 Token）填入 Android App 後連線。
-4. 連線成功後可使用：**尋找手機（Find my phone）**、**快速筆記（note ...）**、**遠端開啟網址（open url ...）**、**剪貼簿同步**（預設關閉，需手動啟用）與**手機電量回報**。
+```bash
+cd android-app
+./gradlew :app:testDebugUnitTest assembleDebug assembleRelease
+```
 
-## 防火牆排除指南（含校園 Wi-Fi / Multicast 封鎖情境）
+核心亮點：3 步驟首次引導與 PermissionHub（懸浮視窗、通知、電池最佳化、Shizuku）、Bento 首頁、搜尋浮層、Room 筆記與待辦、5 款桌面小工具、心跳保活機制、加密配對儲存（`allowBackup=false`）及貼邊半透明 `TYPE_APPLICATION_OVERLAY` 懸浮桌寵。
 
-若 Android App 無法掃描或連上 Windows 桌面端，請依序檢查：
+---
 
-1. **Windows Defender 防火牆**：首次啟動若跳出「Windows 安全性警訊」，請務必勾選目前網路類型（私人／公用）並點擊「允許存取」。若誤按取消，可於「Windows Defender 防火牆 → 允許應用程式通過防火牆」允許 `PhantomShade.exe`，或放行入站 TCP `47826` 埠。
-2. **校園 Wi-Fi / 企業網路封鎖 mDNS Multicast**：許多校園與公司 Wi-Fi 會封鎖 UDP `5353` 群播封包導致「自動掃描」找不到電腦。請改用**手動輸入 IP**（控制台一鍵複製 `IP:47826`）。
-3. **AP Client Isolation（用戶端隔離）**：若連手動輸入 IP 都無法連線，代表路由器開啟了裝置隔離。請改用手機熱點或同一台家用 Wi-Fi 路由器，並在控制台「系統診斷」確認 `WS 47826` 狀態為 `in-use (active)`。
+## 3. 桌面端快捷鍵一覽表
 
-## 更新與發佈政策
+| 快捷鍵 | 作用範圍 | 功能說明 |
+|---|---|---|
+| `Ctrl+K`（可自訂） | 全域 | 喚出快速指令面板（Command Palette） |
+| `Ctrl+B` | 主視窗 | 收合／展開左側側欄（`64px` 窄軌 ↔ `120–320px`） |
+| `Ctrl+1` … `Ctrl+8` | 主視窗 | 快速切換 8 大功能分頁 |
+| `Ctrl+,` | 主視窗 | 直接跳至設定中心 |
+| `Ctrl+R` | 主視窗 | 重新整理目前分頁與狀態快照 |
 
-沿用 PhantomCheck 的 **prerelease-first** 與免 Token 靜默檢查政策：
+---
 
-- 支援 **Stable（穩定版）** 與 **Beta（含預發佈版）** 通道切換。
-- 控制台「更新」卡片會顯示完整 Markdown 更新日誌、安裝檔大小與 SHA-256 校驗狀態（✓／✗）。
-- 支援背景下載、SHA-256 驗證與一鍵重新啟動套用；失敗時自動回滾，不留殘破安裝。
+## 4. 跨裝置配對與防火牆排除指南
 
-## 常見問題（FAQ）
+1. 確保 Windows 與 Android 在同一 Wi-Fi／區域網路（桌面監聽 `wss://0.0.0.0:47826`，mDNS 廣播 `_phantomshade._tcp.`）。
+2. 在桌面主視窗開啟 **跨端連線（Link & Devices）**（`Ctrl+4`），使用 Android App 掃描 **配對 QR Code**，或手動複製 `IP:47826` 與配對 Token 連線。
+3. **嚴格 TLS 與裝置權限矩陣**：首次連線會鎖定桌面憑證 SHA-256 指紋（TOFU），可於配對頁分別開關 `allowUrlOpen`、`allowClipboardSync`、`allowVoiceCommand`、`allowApproval` 與檢視 500 筆稽核日誌。
+4. **校園網／企業 Wi-Fi 無法自動探索時**：
+   - **Windows 防火牆**：於「跨端連線」頁面點擊一鍵防火牆輔助放行 `PhantomShade.exe` / TCP `47826` + UDP `5353`。
+   - **封鎖 mDNS Multicast**：許多校園 Wi-Fi 會擋 UDP `5353` 群播，請改用手動輸入 `LAN_IP:47826`（Android `FallbackConnector` 會優先探測歷史配對主機）。
+   - **AP 用戶端隔離**：若手動輸入 IP 亦無法連線，請改用手機熱點或家用路由器。
 
-- **Q：啟動時看到 3–6 秒載入畫面是正常的嗎？**
-  A：正常。PyInstaller 單檔版解壓縮需要數秒，原生啟動畫面會在桌寵視窗就緒後自動淡出；若從原始碼執行且不需要，可在控制台「外觀與語言」關閉「啟動畫面」。
-- **Q：拔除外接螢幕後桌寵不見了怎麼辦？**
-  A：內建多螢幕保護（`DisplayGuard`）會自動將桌寵拉回主螢幕可視範圍；也可在控制台或系統匣點擊「重置至螢幕中央」。
-- **Q：按下 `Alt+Space` 沒有反應？**
-  A：代表 `Alt+Space` 已被其他工具（如 PowerToys Run）佔用，桌寵會於啟動時提示衝突。可在設定中調整快捷鍵，或改由控制台／系統匣開啟「快速指令面板」。
-- **Q：遇到問題如何回報？**
-  A：開啟控制台 → **系統診斷** → 點擊 **匯出診斷 ZIP**，系統會將已自動脫敏（遮罩 Token 與指紋）的設定檔、日誌與診斷資訊打包至 `%LOCALAPPDATA%\PhantomShade\exports\`，完全本機產生、絕不自動上傳。
+---
 
-## CI/CD 與工程治理
+## 5. 更新通道、發佈政策與標準診斷
 
-- `.github/workflows/build.yml`：PR / `main` 雙端建置與完整測試（桌面 `test_*.py` glob + Android 單元測試）。
-- `.github/workflows/release.yml`：`prerelease/v*` 與 `release/v*` 雙階段發佈，產出 Portable exe、Inno Setup 安裝版 exe、Android APK、各別 `.sha256` 與 `SHA256SUMS.txt`。
-- `.github/workflows/security.yml`：每週排程與 PR 安全掃描（gitleaks 密鑰檢測、`pip-audit`、Gradle 依賴提交掃描）。
+- **更新通道**：可於設定中心／診斷頁切換 `stable`（僅正式版）或 `beta`（含 Pre-release）。免 GitHub Token 匿名檢查，離線或速率限制時靜默略過。
+- **Prerelease-First 雙階段發佈**：新版本一律先推 `prerelease/vX.Y.Z` 產出 Pre-release → 依 [`docs/RELEASE_CHECKLIST_v0.8.0.md`](docs/RELEASE_CHECKLIST_v0.8.0.md) 完成 Windows 與實機 Poco F7 冒煙驗收 → 確認無誤後才推 `release/vX.Y.Z` 升格同 tag 為正式版。
+- **標準化本機診斷（[`docs/DIAGNOSTICS_SPEC.md`](docs/DIAGNOSTICS_SPEC.md)）**：支援一鍵 **複製精簡診斷摘要** 與 **匯出脫敏 ZIP**（涵蓋版號、OS、WebView2 版號、連接埠、模型 SHA-256 與最近 5 筆錯誤 log，自動遮罩 Token 末碼、API Key 與區域網路 IP 末碼），完全本機產生、絕不上傳。
 
-## 授權條款
+---
+
+## 6. CI/CD 與品質治理
+
+- **`.github/workflows/build.yml`**：`quality-gates`（版本同步檢查 `check_versions.py`、雙語 key 對齊 `check_i18n_parity.py`、`py_compile_all.py`、協議 v1/v2 與 i18n 測試）＋啟用 pip 快取的 `build-windows`（全套 `test_*.py`＋PyInstaller `.exe`）＋啟用 Gradle 快取的 `build-android`（單元測試＋Debug／Release APK）。
+- **`.github/workflows/release.yml`**：雙階段 `prerelease/*`／`release/*` 發佈流水線，產出 Portable `.exe`、Inno Setup `.exe`、Android APK、各別 `.sha256` 與 `SHA256SUMS.txt`。
+- **`.github/workflows/security.yml`**：每週排程與 PR 安全掃描（`gitleaks`、`pip-audit`、Gradle 依賴提交掃描）。
+
+---
+
+## 7. 技術參考與授權條款
+
+- [Wlaeg/antigravity-pet](https://github.com/Wlaeg/antigravity-pet) — Agent 生命週期 Hook 橋接（`/state`、`/approval`、`/health`）
+- [laijliang/desktop-pet-agent](https://github.com/laijliang/desktop-pet-agent) — WebView2 透明視窗（`WS_EX_NOREDIRECTIONBITMAP`＋DWM 玻璃透化）與 PyInstaller 打包
+- [princekin-f/EasyFloat](https://github.com/princekin-f/EasyFloat) — Android `TYPE_APPLICATION_OVERLAY` 懸浮拖曳與貼邊吸附設計
+- [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — 開放詞彙 KWS、Silero VAD 與離線 ASR 辨識
 
 MIT © 2026 eric11yothelast-Hwanshen
+

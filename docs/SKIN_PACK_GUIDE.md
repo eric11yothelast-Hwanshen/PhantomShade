@@ -41,8 +41,11 @@ my-neko-skin/
 | `preview` | `string` | 否 / No | 預覽縮圖相對路徑（圖片副檔名）或 Emoji 字元。 |
 | `states` | `object` | 是 / Yes | 狀態機素材映射表；**至少必須定義 `idle`**。未知或缺少的狀態會自動回退至 `idle`。 |
 | `sounds` | `object` | 否 / No | 音效事件映射表（`.wav` / `.mp3` / `.ogg`）。缺檔時靜默跳過不報錯。 |
-| `defaults` | `object` | 否 / No | 建議的預設外觀提示（例如 `scale`、`glowColor`）。 |
-| `live2d` | `object` | 否 / No | Live2D 模型掛載佔位：`{"model": "live2d/model.model3.json"}`（本輪預留介面與註冊點）。 |
+| `defaults` | `object` | 否 / No | 建議的預設外觀提示（例如 `scale`、`glowColor`、`idleOpacity`、`hoverOpacity`）。 |
+| `persona` | `object` | 否 / No | v0.8.0 角色人設與台詞庫（見 §4.1：`persona.name`、`persona.tone`、`persona.quotes`）。 |
+| `voice` | `object` | 否 / No | v0.8.0 語音合成設定（見 §4.2：`voice.ttsProfile` 控制音高、語速、語氣與離線語音引擎偏好）。 |
+| `reactions` | `object` | 否 / No | v0.8.0 事件反應映射表（見 §4.3：對應 `onClick`、`onPetting`、`onBuildSuccess`、`onBuildError`、`onVoiceWake` 等事件觸發狀態／台詞／音效）。 |
+| `live2d` | `object` | 否 / No | Live2D 模型掛載佔位：`{"model": "live2d/model.model3.json"}`（預留介面與註冊點）。 |
 
 ---
 
@@ -101,7 +104,9 @@ my-neko-skin/
 
 ---
 
-## 4. 音效包綁定 / Sound Pack Binding (`sounds`)
+## 4. 音效包與 v0.8.0 角色人設擴充 / Sound Pack & v0.8.0 Persona Extensions
+
+### 4.1 音效包綁定 (`sounds`)
 
 支援 `.wav`、`.mp3`、`.ogg`，由 `HTMLAudioElement` 透過 `file://` 載入並受 `soundVolume` 與 `soundMuted` 控制：
 
@@ -112,6 +117,60 @@ my-neko-skin/
 | `error` | 編譯或執行報錯進入 `error` 狀態 |
 | `approval` | 高風險指令審批氣泡彈出 |
 | `petting` | 滑鼠撫摸互動觸發 |
+
+### 4.2 角色台詞與人設 (`persona.quotes`)
+
+v0.8.0 支援為角色包定義雙語人設與隨機情境台詞，用於桌寵點擊氣泡、早晚安問候、工作完成回饋與撫摸互動：
+
+| 欄位 / Field | 型別 / Type | 說明 / Description |
+|---|---|---|
+| `persona.bio` | `string` | 角色簡介（顯示於 SPA **Pet & Skins** 角色卡與簡介提示）。 |
+| `persona.tone` | `string` | 語氣標籤（例如 `"cheerful"`、`"calm"`、`"tsundere"`、`"technical"`）。 |
+| `persona.quotes` | `object` | 依情境分類的台詞陣列：`greeting`、`idle`、`petting`、`coding`、`done`、`error`、`sleep`（每鍵對應字串陣列或 `{ "en": [...], "zh-TW": [...] }` 雙語陣列）。 |
+
+```json
+"persona": {
+  "bio": "Neon cyber spirit who watches over builds.",
+  "tone": "cheerful",
+  "quotes": {
+    "greeting": ["Ready to ship!", "今天也要順利部署！"],
+    "petting": ["Nya~ ⚡", "再多摸一下也沒關係～"],
+    "done": ["Build green!", "編譯全部通過！"],
+    "error": ["Check the stack trace!", "快來看看這行報錯！"]
+  }
+}
+```
+
+### 4.3 離線語音風格設定 (`voice.ttsProfile`)
+
+`voice.ttsProfile` 為角色包宣告建議的離線 TTS 朗讀參數（由 `tts_engine.py` 於套用皮膚且使用者開啟 `voice.ttsEnabled` 時自動載入；未設定欄位沿用系統預設）：
+
+| 欄位 / Field | 型別 / Type | 範圍 / Range | 說明 / Description |
+|---|---|---|---|
+| `voice.ttsProfile.voiceHint` | `string` | — | 系統語音偏好關鍵字（例如 `"Xiaoxiao"`、`"Zira"`、`"Hanhan"`）。 |
+| `voice.ttsProfile.rate` | `number` | `0.5` – `2.0` | 語速倍率（預設 `1.0`）。 |
+| `voice.ttsProfile.pitch` | `number` | `0.5` – `2.0` | 音高偏移提示（預設 `1.0`，視後端引擎支援程度套用）。 |
+| `voice.ttsProfile.volume` | `number` | `0.0` – `1.0` | 角色預設音量係數（受全域 `voice.ttsVolume` 上限限制）。 |
+| `voice.ttsProfile.locale` | `string` | `"zh-TW"` / `"en"` | 角色偏好朗讀語系。 |
+
+### 4.4 事件反應映射 (`reactions`)
+
+`reactions` 允許角色包覆寫互動事件與工作狀態對應的視覺狀態、音效事件與台詞類別，不須修改程式碼即可客製化互動手感：
+
+| 事件鍵 / Reaction Key | 觸發條件 / Trigger | 可設定屬性 / Properties |
+|---|---|---|
+| `onClick` / `onPetting` | 單擊或快速撫摸桌寵 | `state`、`sound`、`quoteKey`、`durationMs` |
+| `onDragStart` / `onDragDrop` | 開始拖曳或放開落地 | `state`、`animation`、`quoteKey` |
+| `onVoiceWake` | 偵測到喚醒詞 | `state`、`sound`、`quoteKey` |
+| `onBuildSuccess` / `onBuildError` | Agent 推送 `done` 或 `error` | `state`、`sound`、`quoteKey`、`glow` |
+
+```json
+"reactions": {
+  "onPetting": { "state": "petting", "sound": "petting", "quoteKey": "petting", "durationMs": 2200 },
+  "onBuildError": { "state": "error", "sound": "error", "quoteKey": "error" },
+  "onVoiceWake": { "state": "listening", "sound": "wake", "quoteKey": "greeting" }
+}
+```
 
 ---
 
@@ -125,7 +184,9 @@ my-neko-skin/
   "preview": "preview.png",
   "defaults": {
     "scale": 1.0,
-    "glowColor": "#38bdf8"
+    "glowColor": "#38bdf8",
+    "idleOpacity": 0.92,
+    "hoverOpacity": 1.0
   },
   "states": {
     "idle": { "type": "image", "src": "assets/idle.png", "glow": "#60a5fa" },
@@ -156,6 +217,31 @@ my-neko-skin/
     "approval": "sounds/approval.wav",
     "petting": "sounds/petting.ogg"
   },
+  "persona": {
+    "bio": "Neon cyber spirit watching over your coding sessions.",
+    "tone": "cheerful",
+    "quotes": {
+      "greeting": ["Online and ready!", "喵！今天要寫什麼功能？"],
+      "petting": ["Purr~", "呼嚕呼嚕～"],
+      "done": ["Task complete!", "任務完成！"],
+      "error": ["Oops, check the logs!", "哎呀，看下日誌吧！"]
+    }
+  },
+  "voice": {
+    "ttsProfile": {
+      "voiceHint": "Xiaoxiao",
+      "rate": 1.05,
+      "pitch": 1.1,
+      "volume": 0.85,
+      "locale": "zh-TW"
+    }
+  },
+  "reactions": {
+    "onPetting": { "state": "petting", "sound": "petting", "quoteKey": "petting", "durationMs": 2200 },
+    "onBuildSuccess": { "state": "done", "sound": "done", "quoteKey": "done" },
+    "onBuildError": { "state": "error", "sound": "error", "quoteKey": "error" },
+    "onVoiceWake": { "state": "listening", "sound": "wake", "quoteKey": "greeting" }
+  },
   "live2d": {
     "model": "live2d/neko.model3.json"
   }
@@ -168,7 +254,7 @@ my-neko-skin/
 
 1. 將 `skin.json` 與素材整理在單一資料夾（或直接置於 `.zip` 根目錄）。
 2. 壓縮成 `.zip`（例如 `cyber-neko.zip`）。
-3. 單擊桌寵 → **Tools** → **Pet Skin Studio**。
-4. 點擊 **Import .zip**（或 **Import Folder**），選取檔案後引擎會先於暫存區進行完整驗證：
-   - 驗證通過：自動複製至 `%LOCALAPPDATA%\PhantomShade\skins\` 並立即出現在清單，點擊 **Apply** 即熱切換生效（免重啟）。
+3. 開啟主視窗左側側欄 **桌寵與外觀（Pet & Skins）** 分頁（快捷鍵 `Ctrl+2`；或單擊桌寵半圓選單進入）。
+4. 點擊 **匯入 .zip（Import .zip）** 或 **匯入資料夾（Import Folder）**，選取檔案後引擎會先於暫存區進行完整驗證：
+   - 驗證通過：自動複製至 `%LOCALAPPDATA%\PhantomShade\skins\` 並立即顯示於卡片清單，點擊 **套用（Apply）** 即熱切換生效並同步縮圖至 Android（`skin.thumb.sync`），免重啟。
    - 驗證失敗：顯示明確錯誤原因且不會在 `skins/` 留下任何殘留目錄。
