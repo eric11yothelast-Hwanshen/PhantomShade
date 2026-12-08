@@ -1,0 +1,15 @@
+{
+  "macro.act_launch_exe": "Launch App / Path",
+  "macro.act_open_url": "Open URL",
+  "macro.act_send_hotkey": "Send Keyboard Hotkey",
+  "macro.act_run_powershell": "Run PowerShell (Approval)",
+  "macro.act_run_python": "Run Python (Approval)",
+  "macro.act_webhook": "HTTP Webhook",
+  "macro.btn_edit": "Edit",
+  "macro.btn_delete": "Delete",
+  "macro.saved_synced": "Macro saved & synced to phone",
+  "macro.value_ph_url": "https://example.com",
+  "macro.value_ph_path": "C:\\Windows\\notepad.exe",
+  "macro.value_ph_hotkey": "Ctrl+Shift+S",
+  "macro.value_ph_script": "Write-Output 'Hello'"
+}
