@@ -290,4 +290,16 @@
     <string name="update_sha256_badge_ok">SHA-256 ready</string>
     <string name="update_sha256_badge_none">No checksum asset</string>
     <string name="update_progress_label">Downloading %1$d%%</string>
+
+    <!-- #63 / #66 / #70 / #74 Zero-hardcode helpers -->
+    <string name="pet_overlay_perm_required">Please grant Display over other apps permission first</string>
+    <string name="pet_clipboard_requested">Clipboard sync requested</string>
+    <string name="pet_command_received">Command received: %1$s</string>
+    <string name="pet_channel_name">Floating Pet &amp; Quick Controls</string>
+    <string name="byok_fields_required">Please enter API Base URL, Model ID, and API Key</string>
+    <string name="widget_macro_custom_hint">Enter macro command…</string>
+    <string name="widget_macro_add">Add</string>
+    <string name="widget_macro_slot_label">Slot %1$d</string>
+    <string name="widget_macro_clear_slot">Clear</string>
+    <string name="notes_sync_just_now">Synced</string>
 </resources>

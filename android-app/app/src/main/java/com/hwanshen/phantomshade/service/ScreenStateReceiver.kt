@@ -15,6 +15,10 @@ class ScreenStateReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        if (action == Intent.ACTION_CONFIGURATION_CHANGED) {
+            com.hwanshen.phantomshade.overlay.FloatingPetService.onConfigurationChangedIfRunning()
+            return
+        }
         if (action != Intent.ACTION_SCREEN_ON && action != Intent.ACTION_USER_PRESENT) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastCheckElapsedMs < DEBOUNCE_MS) return
@@ -36,6 +40,7 @@ class ScreenStateReceiver : BroadcastReceiver() {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             }
             ContextCompat.registerReceiver(
                 context.applicationContext,

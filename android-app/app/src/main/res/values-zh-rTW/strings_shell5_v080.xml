@@ -290,4 +290,16 @@
     <string name="update_sha256_badge_ok">含 SHA-256 校驗</string>
     <string name="update_sha256_badge_none">無校驗檔</string>
     <string name="update_progress_label">下載進度 %1$d%%</string>
+
+    <!-- #63 / #66 / #70 / #74 Zero-hardcode helpers -->
+    <string name="pet_overlay_perm_required">請先授予「顯示於其他應用程式上層」權限</string>
+    <string name="pet_clipboard_requested">已要求同步剪貼簿</string>
+    <string name="pet_command_received">已收到指令：%1$s</string>
+    <string name="pet_channel_name">懸浮桌寵與快速控制</string>
+    <string name="byok_fields_required">請填寫 API Base URL、Model ID 與 API Key</string>
+    <string name="widget_macro_custom_hint">輸入巨集指令…</string>
+    <string name="widget_macro_add">加入</string>
+    <string name="widget_macro_slot_label">插槽 %1$d</string>
+    <string name="widget_macro_clear_slot">清除</string>
+    <string name="notes_sync_just_now">已同步</string>
 </resources>
