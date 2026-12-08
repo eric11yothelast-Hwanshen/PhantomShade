@@ -142,3 +142,70 @@ class Envelope:
     id: str = ""
     replyTo: str = ""
     dst: Dst | None = None
+
+
+# ── v2 Frozen Extension Contract (v0.8.0 C6) ─────────────────────────────────
+# Preserves full v1 envelope backwards compatibility; JSON Schema validation
+# is deferred to Wave 2 Shell 6.
+
+V2MessageType = Literal[
+    "notes.sync",
+    "todo.sync",
+    "macro.list",
+    "skin.thumb.sync",
+    "approval.push",
+    "clipboard.history",
+]
+
+V2_EXTENSION_TYPES: tuple[str, ...] = (
+    "notes.sync",
+    "todo.sync",
+    "macro.list",
+    "skin.thumb.sync",
+    "approval.push",
+    "clipboard.history",
+)
+
+
+@dataclass
+class NotesSync:
+    notes: list[dict[str, Any]] = field(default_factory=list)
+    revision: int = 0
+    full: bool = False
+
+
+@dataclass
+class TodoSync:
+    todos: list[dict[str, Any]] = field(default_factory=list)
+    revision: int = 0
+    full: bool = False
+
+
+@dataclass
+class MacroList:
+    macros: list[MacroEntry] = field(default_factory=list)
+    updatedAt: int = 0
+
+
+@dataclass
+class SkinThumbSync:
+    skinId: str
+    name: str
+    mimeType: str = "image/png"
+    thumbBase64: str = ""
+
+
+@dataclass
+class ApprovalPush:
+    requestId: str
+    toolName: str
+    summary: str
+    expiresInSec: int = 45
+    source: str = "agent-hook"
+
+
+@dataclass
+class ClipboardHistory:
+    items: list[dict[str, Any]] = field(default_factory=list)
+    maxItems: int = 50
+

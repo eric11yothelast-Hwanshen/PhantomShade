@@ -1,102 +1,105 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-TW" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PhantomShade Command Palette</title>
+  <title data-i18n="palette.title">PhantomShade Command Palette</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #111624;
+      --surface: #1b2235;
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #a78bfa;
+      --selected: rgba(167, 139, 250, 0.22);
+    }
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: rgba(15, 23, 42, 0.14);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #6d28d9;
+      --selected: rgba(109, 40, 217, 0.14);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      background: #0f172a;
-      color: #e2e8f0;
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--text);
       font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
-      height: 100%;
-      overflow: hidden;
+      font-size: 13.5px;
     }
     .wrap {
-      display: flex;
-      flex-direction: column;
+      display: flex; flex-direction: column;
       height: 100%;
-      border: 1px solid rgba(167, 139, 250, 0.45);
-      border-radius: 12px;
-      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid var(--border);
+      background: var(--surface);
     }
     .search-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+      display: flex; align-items: center; gap: 10px;
       padding: 12px 14px;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+      border-bottom: 1px solid var(--border);
     }
     .search-bar input {
-      flex: 1;
-      border: none;
-      background: transparent;
-      color: #f8fafc;
+      flex: 1; border: none; outline: none;
+      background: transparent; color: var(--text);
       font-size: 15px;
-      outline: none;
     }
     .badge {
-      font-size: 11px;
-      color: #94a3b8;
-      border: 1px solid rgba(148, 163, 184, 0.3);
-      border-radius: 5px;
-      padding: 2px 6px;
+      padding: 2px 7px; border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 11px; color: var(--muted);
     }
     .list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 6px;
+      flex: 1; overflow-y: auto; padding: 6px;
+      display: flex; flex-direction: column; gap: 3px;
     }
     .item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 10px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 13px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border-radius: 8px;
+      cursor: pointer; border: 1px solid transparent;
     }
-    .item:hover, .item.active {
-      background: rgba(37, 99, 235, 0.35);
+    .item:hover { background: rgba(255, 255, 255, 0.05); }
+    .item.selected {
+      background: var(--selected);
+      border-color: var(--accent);
     }
-    .item .kind {
-      font-size: 10px;
-      text-transform: uppercase;
-      color: #a78bfa;
-      border: 1px solid rgba(167, 139, 250, 0.4);
-      border-radius: 4px;
-      padding: 1px 5px;
-    }
-    .empty {
-      color: #94a3b8;
-      text-align: center;
-      padding: 28px 12px;
-      font-size: 13px;
-    }
+    .item-label { font-weight: 600; color: var(--text); }
+    .item-sub { font-size: 11.5px; color: var(--muted); }
+    .empty { padding: 24px; text-align: center; color: var(--muted); }
     .footer {
-      display: flex;
-      justify-content: space-between;
-      padding: 6px 12px;
-      font-size: 11px;
-      color: #94a3b8;
-      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 14px; border-top: 1px solid var(--border);
+      font-size: 11.5px; color: var(--muted);
     }
+    .spa-toast-container {
+      position: fixed; right: 12px; bottom: 32px; z-index: 99;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .spa-toast {
+      background: var(--surface); color: var(--text);
+      border: 1px solid var(--accent); border-radius: 8px;
+      padding: 7px 10px; font-size: 12px;
+    }
+    .spa-toast-error { border-color: #ef4444; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="search-bar">
       <span>⚡</span>
-      <input type="text" id="palette-input" placeholder="Search commands, macros, tools..." autofocus />
+      <input type="text" id="palette-input" data-i18n-placeholder="palette.placeholder" placeholder="Search commands, pages, macros, tools…" autofocus />
       <span class="badge">ESC</span>
     </div>
     <div id="palette-list" class="list"></div>
     <div class="footer">
-      <span>↑/↓ navigate · Enter execute</span>
+      <span id="palette-footer-hint" data-i18n="palette.footer">↑/↓ navigate · Enter execute · Esc close</span>
       <span id="palette-count">0 items</span>
     </div>
   </div>
+  <div id="spa-toast-container" class="spa-toast-container" aria-live="polite"></div>
+  <script src="shared/bridge.js"></script>
   <script src="palette.js"></script>
 </body>
 </html>

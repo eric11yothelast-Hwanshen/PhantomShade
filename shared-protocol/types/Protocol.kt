@@ -83,3 +83,32 @@ data class ApprovalResponse(val requestId: String, val decision: String)
 data class CommandAck(val ok: Boolean, val error: String = "")
 data class LinkRtt(val clientTs: Long, val serverTs: Long = 0L, val seq: Int = 0)
 data class ErrorPayload(val code: String, val message: String = "", val forType: String = "")
+
+// ── v2 Frozen Extension Contract (v0.8.0 C6) ──────────────────────────────────
+// Backwards-compatible with v1 envelope; JSON Schema validation arrives in Shell 6.
+
+enum class MsgTypeV2 {
+    NOTES_SYNC,
+    TODO_SYNC,
+    MACRO_LIST,
+    SKIN_THUMB_SYNC,
+    APPROVAL_PUSH,
+    CLIPBOARD_HISTORY;
+
+    val wire: String get() = when (this) {
+        NOTES_SYNC -> "notes.sync"
+        TODO_SYNC -> "todo.sync"
+        MACRO_LIST -> "macro.list"
+        SKIN_THUMB_SYNC -> "skin.thumb.sync"
+        APPROVAL_PUSH -> "approval.push"
+        CLIPBOARD_HISTORY -> "clipboard.history"
+    }
+}
+
+data class NotesSync(val notes: List<Map<String, Any?>> = emptyList(), val revision: Long = 0L, val full: Boolean = false)
+data class TodoSync(val todos: List<Map<String, Any?>> = emptyList(), val revision: Long = 0L, val full: Boolean = false)
+data class MacroList(val macros: List<MacroEntry> = emptyList(), val updatedAt: Long = 0L)
+data class SkinThumbSync(val skinId: String, val name: String, val mimeType: String = "image/png", val thumbBase64: String = "")
+data class ApprovalPush(val requestId: String, val toolName: String, val summary: String, val expiresInSec: Int = 45, val source: String = "agent-hook")
+data class ClipboardHistory(val items: List<Map<String, Any?>> = emptyList(), val maxItems: Int = 50)
+

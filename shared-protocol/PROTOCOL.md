@@ -167,3 +167,17 @@ Reported automatically once after the Android side connects; the desktop may als
 - **PhantomCheck**: `bubble.notify` may carry `data.intent = "phantomcheck://notify"`; the Android side opens it as an Intent deep link.
 - **PhantomControl**: `voice.command`'s `data.exec` may specify `target: "phantomcontrol"`, forwarded by the desktop to PhantomControl's WebSocket/MCP channel for system-level control.
 - These fields are reserved extensions; protocol v1 does not define their internal formats.
+
+## 4. Protocol v2 Extension Contract (Frozen in v0.8.0 C6)
+
+All v2 extension types use the standard message envelope (`v: 1` or `v: 2`) and remain **100% backwards-compatible** with v1 peers (unknown types are safely ignored by v1 receivers; formal JSON Schema validation ships in Wave 2 Shell 6).
+
+| Type | Direction | Payload (`data`) |
+|---|---|---|
+| `notes.sync` | bidirectional | `{ "notes": [{ "id", "content", "pinned", "updatedAt" }], "revision": 0, "full": false }` |
+| `todo.sync` | bidirectional | `{ "todos": [{ "id", "title", "done", "dueAt", "priority", "updatedAt" }], "revision": 0, "full": false }` |
+| `macro.list` | desktop ↔ android | `{ "macros": [{ "id", "label", "trigger" }], "updatedAt": 0 }` |
+| `skin.thumb.sync` | desktop → android | `{ "skinId": "neko", "name": "Neko Pack", "mimeType": "image/png", "thumbBase64": "..." }` |
+| `approval.push` | desktop → android | `{ "requestId": "ap-001", "toolName": "run_command", "summary": "...", "expiresInSec": 45, "source": "agent-hook" }` |
+| `clipboard.history` | bidirectional | `{ "items": [{ "id", "text", "ts", "src" }], "maxItems": 50 }` |
+

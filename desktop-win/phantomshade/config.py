@@ -59,110 +59,44 @@ def exports_dir() -> Path:
     return d
 
 
-DEFAULTS: dict = {
-    "x": 120,
-    "y": 120,
-    # Pet size scale (0.8 / 1.0 / 1.2)
-    "petScale": 1.0,
-    # Offline voice wake: models are downloaded via scripts/download_models.py
-    # (or via the one-click download bubble at startup).
-    # Empty path fields = auto-detect sherpa-onnx-kws-* models under models/.
-    "voice": {
-        "enabled": True,
-        "modelsDir": "",
-        "tokens": "",
-        "encoder": "",
-        "decoder": "",
-        "keywordsFile": "",
-        "keywordsThreshold": 0.25,
-        "keywordsScore": 1.0,
-        "numTrailingBlanks": 1,
-    },
-    # Cross-device WebSocket server (Android discovers it via mDNS _phantomshade._tcp.)
-    "ws": {
-        "enabled": True,
-        "host": "0.0.0.0",
-        "port": 47826,
-    },
-    # mDNS LAN broadcast
-    "mdns": {
-        "enabled": True,
-    },
-    # Update channel (same policy as PhantomCheck):
-    #   stable -> only official releases (releases/latest, non-prerelease)
-    #   beta   -> includes prereleases, picks the highest semver
-    "update": {
-        "channel": "stable",
-        "autoCheck": True,
-        # v0.4.0 in-app self-update: when a check finds a newer version,
-        # start downloading it in the background automatically. The install
-        # itself always asks for confirmation ("Restart to update").
-        "autoDownload": True,
-    },
-    # Command input history (up/down arrows in the command box, newest last)
-    "commandHistory": [],
-    # Do Not Disturb (one-tap DND): bubbles are only recorded to history, never shown
-    "dnd": False,
-    # Bubble display duration (seconds, 3-20)
-    "bubble": {
-        "ttlSec": 8,
-    },
-    # Launch at Windows startup (HKCU Run; the actual registry key is managed
-    # by win32_utils, this value stores the user's intent)
-    "autostart": False,
-    # System tray icon (pystray; auto-degrades when unavailable, hiding disabled)
-    "tray": True,
-    # Cross-device clipboard sync (default OFF, must be explicitly enabled)
-    "clipboardSync": False,
-    # Full-screen control console window.
-    # showOnStart=False + introShown=False -> the console is opened once on the
-    # very first launch (discoverability) and never again automatically.
-    "console": {
-        "showOnStart": False,
-        "introShown": False,
-        # v0.5.0 migration marker: v0.4.0 and earlier always persisted
-        # showOnStart=true even though the user never chose it.
-        "migrated": False,
-    },
-    # Desktop UI preferences (#39 splash, #45 locale, #46 theme + accent)
-    "ui": {
-        "locale": "en",
-        "theme": "dark",
-        "accent": "#2563eb",
-        "splash": True,
-    },
-    # Global hotkey for Command Palette (#43)
-    "hotkey": {
-        "enabled": True,
-        "modifiers": ["alt"],
-        "vk": 0x20,
-        "label": "Alt+Space",
-    },
-    # Optional floating mini control dock (#44)
-    "miniDock": {
-        "enabled": False,
-    },
-    # One-time onboarding bubbles (firewall hint / welcome hint)
-    "hints": {
-        "firewallShown": False,
-        "welcomeShown": False,
-    },
-    # If set, /state, /say and /approval require the X-Phantom-Token header
-    "token": "",
-}
+def backgrounds_dir() -> Path:
+    """Directory for managed custom SPA background images (#07)."""
+    d = data_dir() / "backgrounds"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+from .config_schema import build_defaults, migrate_and_fill  # noqa: E402
+
+DEFAULTS: dict = build_defaults()
+
+
+def _detect_system_locale_safe() -> str:
+    try:
+        from . import i18n
+
+        return i18n.detect_system_locale()
+    except Exception:
+        return "zh-TW"
 
 
 def load_config() -> dict:
     cfg = json.loads(json.dumps(DEFAULTS))  # deep copy
     path = config_path()
+    raw_stored: dict | None = None
     try:
         if path.is_file():
             stored = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(stored, dict):
+                raw_stored = stored
                 _deep_merge(cfg, stored)
     except Exception:
         log.exception("config load failed, using defaults")
-    changed = _migrate(cfg)
+    changed = migrate_and_fill(
+        cfg,
+        raw_stored=raw_stored,
+        system_locale_fn=_detect_system_locale_safe,
+    )
     if not cfg.get("token"):
         cfg["token"] = uuid.uuid4().hex
         changed = True
@@ -172,18 +106,8 @@ def load_config() -> dict:
 
 
 def _migrate(cfg: dict) -> bool:
-    """One-time rewrites of configs written by older versions. Returns True when changed."""
-    changed = False
-    console = cfg.setdefault("console", {})
-    if not console.get("migrated"):
-        # v0.4.0 and earlier wrote showOnStart=true into config.json on first
-        # run, so every user "had" the maximised console opening on each boot
-        # even though nobody chose it. Treat it as "not chosen" once.
-        if console.get("showOnStart"):
-            console["showOnStart"] = False
-        console["migrated"] = True
-        changed = True
-    return changed
+    """Compatibility wrapper around config_schema.migrate_and_fill()."""
+    return migrate_and_fill(cfg, system_locale_fn=_detect_system_locale_safe)
 
 
 def save_config(cfg: dict) -> None:

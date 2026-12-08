@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-TW" data-theme="dark" data-bg-theme="midnight" data-card-style="glass" data-anim-mode="balanced" data-transition="fade">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade</title>
+  <link rel="stylesheet" href="titlebar.css" />
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <div id="app-root" class="app-root">
+    <!-- 6px borderless edge resize zones (#02) -->
+    <div class="resize-edge resize-edge-n" data-resize-edge="n"></div>
+    <div class="resize-edge resize-edge-s" data-resize-edge="s"></div>
+    <div class="resize-edge resize-edge-w" data-resize-edge="w"></div>
+    <div class="resize-edge resize-edge-e" data-resize-edge="e"></div>
+    <div class="resize-edge resize-edge-nw" data-resize-edge="nw"></div>
+    <div class="resize-edge resize-edge-ne" data-resize-edge="ne"></div>
+    <div class="resize-edge resize-edge-sw" data-resize-edge="sw"></div>
+    <div class="resize-edge resize-edge-se" data-resize-edge="se"></div>
+
+    <!-- Background gradient / custom wallpaper + scrim (#06, #07) -->
+    <div class="app-bg-layer" aria-hidden="true">
+      <img id="app-bg-image" class="app-bg-image" alt="" />
+      <div class="app-bg-scrim"></div>
+    </div>
+
+    <!-- Frameless custom titlebar (#02) -->
+    <header id="app-titlebar" class="titlebar">
+      <div class="titlebar-left">
+        <div class="titlebar-brand pywebview-drag-region">
+          <span class="brand-mark">👻</span>
+          <span class="brand-title" data-i18n="app.brand">PhantomShade</span>
+        </div>
+        <button id="tb-conn-pill" type="button" class="conn-pill" title="Link & Devices">
+          <span id="tb-conn-dot" class="status-dot waiting"></span>
+          <span id="tb-conn-label" data-i18n="titlebar.waiting">Waiting for phone</span>
+        </button>
+      </div>
+
+      <div class="titlebar-drag-spacer pywebview-drag-region"></div>
+
+      <button id="tb-search-pill" type="button" class="titlebar-search-pill">
+        <span>⚡</span>
+        <span id="tb-search-text" data-i18n="titlebar.search_placeholder">Search commands, pages, macros… (Ctrl+K)</span>
+      </button>
+
+      <div class="titlebar-drag-spacer pywebview-drag-region"></div>
+
+      <div class="titlebar-right">
+        <button id="tb-resident-btn" type="button" class="tb-chip active">
+          <span>👻</span>
+          <span id="tb-resident-label" data-i18n="titlebar.resident_on">Pet Resident: ON</span>
+        </button>
+        <button id="tb-lang-btn" type="button" class="tb-chip" data-i18n="titlebar.lang_toggle">繁中 / EN</button>
+        <button id="tb-theme-btn" type="button" class="tb-chip" data-i18n-title="titlebar.theme_toggle" title="Toggle Dark / Light">🌓</button>
+
+        <div class="tb-win-controls">
+          <button id="tb-min" type="button" class="tb-win-btn" data-i18n-title="titlebar.minimize" title="Minimize">—</button>
+          <button id="tb-max" type="button" class="tb-win-btn" data-i18n-title="titlebar.maximize" title="Maximize">❐</button>
+          <button id="tb-close" type="button" class="tb-win-btn close" data-i18n-title="titlebar.close" title="Close">×</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main SPA layout: Collapsible Sidebar + Dynamic Content Stage -->
+    <div class="app-shell">
+      <aside id="app-sidebar" class="sidebar">
+        <div class="sidebar-top">
+          <div class="sidebar-label-block">
+            <div class="s-brand" data-i18n="app.brand">PhantomShade</div>
+            <div id="sidebar-ver" class="s-ver">v—</div>
+          </div>
+          <button id="sidebar-collapse-btn" type="button" class="sidebar-collapse-btn" title="Collapse sidebar (Ctrl+B)">«</button>
+        </div>
+        <nav id="sidebar-nav" class="sidebar-nav" aria-label="Main Navigation"></nav>
+      </aside>
+      <div id="sidebar-resizer" class="sidebar-resizer" title="Drag to resize sidebar"></div>
+
+      <main id="main-viewport" class="main-viewport">
+        <div id="page-stage" class="page-stage"></div>
+      </main>
+    </div>
+
+    <div id="spa-toast-container" class="spa-toast-container" aria-live="polite"></div>
+  </div>
+
+  <!-- Shared bridge + SPA shell + modular pages (no ES modules needed on file://) -->
+  <script src="shared/bridge.js"></script>
+  <script src="app.js"></script>
+  <script src="pages/home.js"></script>
+  <script src="pages/skin-studio.js"></script>
+  <script src="pages/voice-macros.js"></script>
+  <script src="pages/pairing.js"></script>
+  <script src="pages/settings.js"></script>
+</body>
+</html>

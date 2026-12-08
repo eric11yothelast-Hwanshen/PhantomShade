@@ -1,4 +1,4 @@
-"""WebSocket cross-device server (shared-protocol v1; the Windows side is the server).
+"""WebSocket cross-device server (shared-protocol v1 + extensible handler registry).
 
 Envelope format per shared-protocol/PROTOCOL.md v1:
     {"v":1, "id":"msg-uuid", "type":"...", "ts":ms, "src":"desktop-win", "data":{...}}
@@ -14,11 +14,17 @@ v0.7.0 Security Shell (Shell 1):
 - #13 Per-device permission switches (allowUrlOpen / allowClipboardSync / allowVoiceCommand / allowApproval)
 - #76 `device.status` bubble throttling (only on >=5% battery delta or charging flip)
 
+v0.8.0 Contract C6 & #99:
+- Pluggable message handler registry: `register_handler(msg_type, fn, *, require_auth=True)`
+  with all 11 existing v1 message types registered as default handlers.
+- Parameterized `link.pingIntervalSec`, `link.pingTimeoutSec`, `link.maxBackoffSec` read from config.
+
 Dependency pin websockets>=12,<13: handler signature is (websocket, path).
 """
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import platform
@@ -27,8 +33,14 @@ import time
 import uuid
 from typing import Any, Callable
 
-import websockets
-from websockets.exceptions import ConnectionClosed
+try:
+    import websockets
+    from websockets.exceptions import ConnectionClosed
+except ImportError:  # pragma: no cover - allows pure-logic tests without websockets installed
+    websockets = None  # type: ignore[assignment]
+
+    class ConnectionClosed(Exception):
+        """Fallback exception when websockets is absent."""
 
 from .audit_log import AuditLog
 from .link_store import LinkStore
@@ -86,6 +98,13 @@ def envelope(
     return msg
 
 
+def _clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(val)))
+    except (TypeError, ValueError):
+        return default
+
+
 class WsServer:
     """Runs an asyncio loop on a background thread; broadcast() is callable from any thread (thread-safe)."""
 
@@ -102,9 +121,14 @@ class WsServer:
         use_tls: bool | None = None,
     ) -> None:
         ws_cfg = cfg.get("ws", {}) if isinstance(cfg, dict) else {}
-        self.cfg = cfg  # reads clipboardSync / ws.authMode etc. dynamically
+        link_cfg = cfg.get("link", {}) if isinstance(cfg, dict) else {}
+        self.cfg = cfg  # reads clipboardSync / ws.authMode / link.* dynamically
         self.host = str(ws_cfg.get("host", "0.0.0.0"))
-        self.port = int(ws_cfg.get("port", WS_PORT))
+        self.port = int(ws_cfg.get("port", link_cfg.get("port", WS_PORT)) or WS_PORT)
+        self.ping_interval = _clamp_int(link_cfg.get("pingIntervalSec", 20), 20, 5, 120)
+        self.ping_timeout = _clamp_int(link_cfg.get("pingTimeoutSec", 60), 60, 10, 300)
+        self.max_backoff_sec = _clamp_int(link_cfg.get("maxBackoffSec", 30), 30, 5, 300)
+
         # #94: config.token is reserved for local HTTP hooks; WS uses LinkStore per-device tokens
         self.link_store: LinkStore = link_store if link_store is not None else LinkStore()
         self.audit_log: AuditLog = audit_log if audit_log is not None else AuditLog()
@@ -120,9 +144,52 @@ class WsServer:
         self._authenticated_clients: dict[Any, dict[str, Any]] = {}
         self._last_device_status: dict[str, tuple[int, bool]] = {}
         self._device_status_map: dict[str, dict[str, Any]] = {}
+        self._device_rtt_map: dict[str, dict[str, Any]] = {}
+        self._handlers: dict[str, tuple[Callable[..., Any], bool]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._srv = None
         self._thread: threading.Thread | None = None
+
+        self._register_default_handlers()
+
+    def register_handler(
+        self,
+        msg_type: str,
+        fn: Callable[..., Any],
+        *,
+        require_auth: bool = True,
+    ) -> None:
+        """Register (or override) a message handler for `msg_type` (Contract C6).
+
+        Handler signature: `fn(ws, mid, src, data, client_meta)` (sync or async).
+        """
+        mtype = str(msg_type or "").strip()
+        if not mtype:
+            raise ValueError("msg_type must not be empty")
+        if not callable(fn):
+            raise TypeError("handler must be callable")
+        self._handlers[mtype] = (fn, bool(require_auth))
+
+    def unregister_handler(self, msg_type: str) -> bool:
+        """Remove a registered handler by message type."""
+        return self._handlers.pop(str(msg_type or "").strip(), None) is not None
+
+    def list_handlers(self) -> list[str]:
+        """Return registered message types in registration order."""
+        return list(self._handlers.keys())
+
+    def _register_default_handlers(self) -> None:
+        self.register_handler("ping", self._handle_ping, require_auth=False)
+        self.register_handler("link.rtt", self._handle_link_rtt, require_auth=False)
+        self.register_handler("hello", self._handle_hello_msg, require_auth=False)
+        self.register_handler("voice.command", self._handle_voice_command, require_auth=True)
+        self.register_handler("approval.response", self._handle_approval_response, require_auth=True)
+        self.register_handler("pet.state", self._handle_pet_state, require_auth=True)
+        self.register_handler("url.open", self._handle_url_open, require_auth=True)
+        self.register_handler("clipboard.sync", self._handle_clipboard_sync, require_auth=True)
+        self.register_handler("findmyphone.ring", self._handle_findmyphone_ring, require_auth=True)
+        self.register_handler("device.status", self._handle_device_status, require_auth=True)
+        self.register_handler("note.push", self._handle_note_push, require_auth=True)
 
     @property
     def tls_fingerprint(self) -> str:
@@ -145,6 +212,9 @@ class WsServer:
     def get_device_statuses(self) -> dict[str, dict[str, Any]]:
         return dict(self._device_status_map)
 
+    def get_rtt_summary(self) -> dict[str, dict[str, Any]]:
+        return dict(self._device_rtt_map)
+
     def get_connected_device_ids(self) -> set[str]:
         return {
             str(meta.get("deviceId", ""))
@@ -165,6 +235,8 @@ class WsServer:
 
     # ── lifecycle ───────────────────────────────────────────
     def start(self) -> int:
+        if websockets is None:
+            raise RuntimeError("websockets package is required to start WsServer")
         mat = self._ensure_tls()
         self._thread = threading.Thread(
             target=self._run, daemon=True, name="phantom-ws"
@@ -177,17 +249,29 @@ class WsServer:
         scheme = "wss" if mat is not None else "ws"
         if mat is not None:
             log.info(
-                "ws server listening on %s://%s:%s (fingerprint=%s)",
+                "ws server listening on %s://%s:%s (fingerprint=%s, ping=%ss/%ss)",
                 scheme,
                 self.host,
                 self.port,
                 mat.fingerprint,
+                self.ping_interval,
+                self.ping_timeout,
             )
         else:
-            log.info("ws server listening on %s://%s:%s", scheme, self.host, self.port)
+            log.info(
+                "ws server listening on %s://%s:%s (ping=%ss/%ss)",
+                scheme,
+                self.host,
+                self.port,
+                self.ping_interval,
+                self.ping_timeout,
+            )
         return self.port
 
     def _run(self) -> None:
+        if websockets is None:
+            log.error("websockets package unavailable; WsServer cannot listen")
+            return
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
 
@@ -208,8 +292,8 @@ class WsServer:
                     self.host,
                     self.port,
                     ssl=ssl_ctx,
-                    ping_interval=20,
-                    ping_timeout=60,
+                    ping_interval=self.ping_interval,
+                    ping_timeout=self.ping_timeout,
                     max_size=MAX_MESSAGE_BYTES,
                 )
             )
@@ -284,6 +368,19 @@ class WsServer:
     def _auth_mode(self) -> str:
         return self.link_store.get_auth_mode(self.cfg)
 
+    async def _invoke_handler(
+        self,
+        fn: Callable[..., Any],
+        ws: Any,
+        mid: str,
+        src: str,
+        data: dict[str, Any],
+        client_meta: dict[str, Any] | None,
+    ) -> None:
+        res = fn(ws, mid, src, data, client_meta)
+        if inspect.isawaitable(res):
+            await res
+
     async def _handle(self, ws, raw: str) -> None:
         try:
             msg = json.loads(raw)
@@ -300,42 +397,15 @@ class WsServer:
             data = {}
         src = str(msg.get("src", "unknown"))
 
-        # ── 1. Heartbeat & RTT (#11) ─────────────────────────
-        if mtype == "ping":
-            await self._send(
-                ws,
-                envelope(
-                    "pong",
-                    {
-                        "clientTs": data.get("clientTs", 0),
-                        "serverTs": int(time.time() * 1000),
-                    },
-                    reply_to=mid or None,
-                ),
-            )
-            return
+        entry = self._handlers.get(mtype)
 
-        if mtype == "link.rtt":
-            await self._send(
-                ws,
-                envelope(
-                    "link.rtt",
-                    {
-                        "seq": int(data.get("seq", 0) or 0),
-                        "clientTs": int(data.get("clientTs", 0) or 0),
-                        "serverTs": int(time.time() * 1000),
-                    },
-                    reply_to=mid or None,
-                ),
-            )
-            return
+        # ── 1. Pre-auth handlers (ping / link.rtt / hello) ───
+        if mtype == "ping" or mtype == "link.rtt" or mtype == "hello" or (entry is not None and not entry[1]):
+            if entry is not None and not entry[1]:
+                await self._invoke_handler(entry[0], ws, mid, src, data, self._authenticated_clients.get(ws))
+                return
 
-        # ── 2. Handshake & Token Auth (#01, #04, #75, #94) ───
-        if mtype == "hello":
-            await self._handle_hello(ws, mid, src, data)
-            return
-
-        # ── 3. Unauthenticated command gate (#02) ────────────
+        # ── 2. Unauthenticated command gate (#02) ────────────
         client_meta = self._authenticated_clients.get(ws)
         if client_meta is None:
             if mtype in PROTECTED_TYPES or mtype:
@@ -367,7 +437,7 @@ class WsServer:
         if dev_id:
             self.link_store.update_last_seen(dev_id)
 
-        # ── 4. Per-device permission matrix (#13) ────────────
+        # ── 3. Per-device permission matrix (#13) ────────────
         perm_key = PERMISSION_MAP.get(mtype)
         if perm_key and dev_id and not self.link_store.has_permission(dev_id, perm_key):
             self.audit_log.record(
@@ -400,172 +470,264 @@ class WsServer:
                 )
             return
 
-        # ── 5. Dispatch authenticated commands ───────────────
-        if mtype == "voice.command":
-            text = str(data.get("text", "")).strip()
-            source = str(data.get("source", "manual"))
-            if text and self.on_command:
-                ok = False
-                err_msg = ""
-                try:
-                    await asyncio.get_running_loop().run_in_executor(
-                        None, self.on_command, text, source
-                    )
-                    ok = True
-                except Exception as exc:
-                    err_msg = str(exc)[:120]
-                    log.exception("voice.command handling failed")
-                self.audit_log.record(
-                    msg_type="voice.command",
-                    result="allowed" if ok else "failed",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary=text[:120],
-                )
-                ack_data: dict[str, Any] = {"ok": ok}
-                if err_msg:
-                    ack_data["error"] = err_msg
-                await self._send(
-                    ws, envelope("command.ack", ack_data, reply_to=mid or None)
-                )
-            else:
-                self.audit_log.record(
-                    msg_type="voice.command",
-                    result="failed",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary="empty command or no handler",
-                )
-                await self._send(
-                    ws,
-                    envelope("command.ack", {"ok": False, "error": "empty_command"}, reply_to=mid or None),
-                )
+        # ── 4. Dispatch authenticated message via registry ───
+        if entry is not None:
+            await self._invoke_handler(entry[0], ws, mid, src, data, client_meta)
+        else:
+            log.debug("ws unhandled message type: %s", mtype)
 
-        elif mtype == "approval.response":
-            request_id = str(data.get("requestId", ""))
-            decision = str(data.get("decision", ""))
-            if request_id and decision in ("allow", "deny", "ask") and self.on_approval_response:
-                ok = False
-                try:
-                    self.on_approval_response(request_id, decision)
-                    ok = True
-                except Exception:
-                    log.exception("approval.response handling failed")
-                self.audit_log.record(
-                    msg_type="approval.response",
-                    result="allowed" if ok else "failed",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary=f"{request_id}:{decision}",
+    # ── default v1 message handlers ──────────────────────────
+    async def _handle_ping(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], _meta: dict[str, Any] | None
+    ) -> None:
+        await self._send(
+            ws,
+            envelope(
+                "pong",
+                {
+                    "clientTs": data.get("clientTs", 0),
+                    "serverTs": int(time.time() * 1000),
+                },
+                reply_to=mid or None,
+            ),
+        )
+
+    async def _handle_link_rtt(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        now_ms = int(time.time() * 1000)
+        client_ts = int(data.get("clientTs", 0) or 0)
+        seq = int(data.get("seq", 0) or 0)
+        dev_id = str((meta or {}).get("deviceId") or src or "")
+        if dev_id:
+            rtt_sample = data.get("lastRttMs")
+            entry: dict[str, Any] = {"seq": seq, "clientTs": client_ts, "serverTs": now_ms}
+            if isinstance(rtt_sample, (int, float)) and rtt_sample >= 0:
+                entry["rttMs"] = int(rtt_sample)
+            self._device_rtt_map[dev_id] = entry
+        await self._send(
+            ws,
+            envelope(
+                "link.rtt",
+                {
+                    "seq": seq,
+                    "clientTs": client_ts,
+                    "serverTs": now_ms,
+                },
+                reply_to=mid or None,
+            ),
+        )
+
+    async def _handle_hello_msg(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], _meta: dict[str, Any] | None
+    ) -> None:
+        await self._handle_hello(ws, mid, src, data)
+
+    async def _handle_voice_command(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        text = str(data.get("text", "")).strip()
+        source = str(data.get("source", "manual"))
+        if text and self.on_command:
+            ok = False
+            err_msg = ""
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, self.on_command, text, source
                 )
-
-        elif mtype == "pet.state":
-            state = str(data.get("state", ""))
-            reason = str(data.get("reason", ""))
-            if state and self.on_pet_state:
-                try:
-                    self.on_pet_state(state, reason)
-                except Exception:
-                    log.exception("pet.state handling failed")
-
-        elif mtype == "url.open":
-            url = str(data.get("url", "")).strip()
-            if url.startswith(("http://", "https://")):
-                ok = False
-                try:
-                    import webbrowser
-
-                    webbrowser.open(url[:500])
-                    ok = True
-                except Exception:
-                    log.exception("url.open failed")
-                self.audit_log.record(
-                    msg_type="url.open",
-                    result="allowed" if ok else "failed",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary=url[:120],
-                )
-            else:
-                self.audit_log.record(
-                    msg_type="url.open",
-                    result="rejected",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary=f"invalid scheme: {url[:60]}",
-                )
-
-        elif mtype == "clipboard.sync":
-            text = str(data.get("text", ""))
-            if text and self.cfg.get("clipboardSync"):
-                ok = False
-                try:
-                    from .win32_utils import set_clipboard_text
-
-                    if set_clipboard_text(text[:2000]):
-                        self.on_bubble("📋 Clipboard received from phone", "info")
-                        ok = True
-                except Exception:
-                    log.exception("clipboard.sync failed")
-                self.audit_log.record(
-                    msg_type="clipboard.sync",
-                    result="allowed" if ok else "failed",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary=f"{len(text)} chars",
-                )
-            else:
-                self.audit_log.record(
-                    msg_type="clipboard.sync",
-                    result="rejected",
-                    device_id=dev_id,
-                    device_name=dev_name,
-                    summary="clipboardSync disabled or empty",
-                )
-
-        elif mtype == "findmyphone.ring":
+                ok = True
+            except Exception as exc:
+                err_msg = str(exc)[:120]
+                log.exception("voice.command handling failed")
             self.audit_log.record(
-                msg_type="findmyphone.ring",
+                msg_type="voice.command",
+                result="allowed" if ok else "failed",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=text[:120],
+            )
+            ack_data: dict[str, Any] = {"ok": ok}
+            if err_msg:
+                ack_data["error"] = err_msg
+            await self._send(
+                ws, envelope("command.ack", ack_data, reply_to=mid or None)
+            )
+        else:
+            self.audit_log.record(
+                msg_type="voice.command",
+                result="failed",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary="empty command or no handler",
+            )
+            await self._send(
+                ws,
+                envelope("command.ack", {"ok": False, "error": "empty_command"}, reply_to=mid or None),
+            )
+
+    async def _handle_approval_response(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        request_id = str(data.get("requestId", ""))
+        decision = str(data.get("decision", ""))
+        if request_id and decision in ("allow", "deny", "ask") and self.on_approval_response:
+            ok = False
+            try:
+                self.on_approval_response(request_id, decision)
+                ok = True
+            except Exception:
+                log.exception("approval.response handling failed")
+            self.audit_log.record(
+                msg_type="approval.response",
+                result="allowed" if ok else "failed",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=f"{request_id}:{decision}",
+            )
+
+    async def _handle_pet_state(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], _meta: dict[str, Any] | None
+    ) -> None:
+        state = str(data.get("state", ""))
+        reason = str(data.get("reason", ""))
+        if state and self.on_pet_state:
+            try:
+                self.on_pet_state(state, reason)
+            except Exception:
+                log.exception("pet.state handling failed")
+
+    async def _handle_url_open(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        url = str(data.get("url", "")).strip()
+        if url.startswith(("http://", "https://")):
+            ok = False
+            try:
+                import webbrowser
+
+                webbrowser.open(url[:500])
+                ok = True
+            except Exception:
+                log.exception("url.open failed")
+            self.audit_log.record(
+                msg_type="url.open",
+                result="allowed" if ok else "failed",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=url[:120],
+            )
+        else:
+            self.audit_log.record(
+                msg_type="url.open",
+                result="rejected",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=f"invalid scheme: {url[:60]}",
+            )
+
+    async def _handle_clipboard_sync(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        text = str(data.get("text", ""))
+        if text and self.cfg.get("clipboardSync"):
+            ok = False
+            try:
+                from .win32_utils import set_clipboard_text
+
+                if set_clipboard_text(text[:2000]):
+                    self.on_bubble("📋 Clipboard received from phone", "info")
+                    ok = True
+            except Exception:
+                log.exception("clipboard.sync failed")
+            self.audit_log.record(
+                msg_type="clipboard.sync",
+                result="allowed" if ok else "failed",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary=f"{len(text)} chars",
+            )
+        else:
+            self.audit_log.record(
+                msg_type="clipboard.sync",
+                result="rejected",
+                device_id=dev_id,
+                device_name=dev_name,
+                summary="clipboardSync disabled or empty",
+            )
+
+    async def _handle_findmyphone_ring(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        self.audit_log.record(
+            msg_type="findmyphone.ring",
+            result="allowed",
+            device_id=dev_id,
+            device_name=dev_name,
+            summary=f"durationSec={data.get('durationSec', 30)}",
+        )
+
+    async def _handle_device_status(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        # #76: Only show bubble when battery delta >= 5% or charging state flips
+        battery = data.get("battery")
+        charging = bool(data.get("charging", False))
+        device = str(data.get("device", dev_name or "phone"))
+        status_key = dev_id or device
+        if isinstance(battery, (int, float)):
+            bat_int = int(battery)
+            self._device_status_map[status_key] = {
+                "deviceId": dev_id,
+                "device": device,
+                "battery": bat_int,
+                "charging": charging,
+                "ts": int(time.time() * 1000),
+            }
+            prev = self._last_device_status.get(status_key)
+            should_bubble = (
+                prev is None
+                or abs(bat_int - prev[0]) >= 5
+                or charging != prev[1]
+            )
+            if should_bubble:
+                self._last_device_status[status_key] = (bat_int, charging)
+                chg = " (charging ⚡)" if charging else ""
+                self.on_bubble(f"📱 {device} battery {bat_int}%{chg}", "info")
+            self.audit_log.record(
+                msg_type="device.status",
+                result="allowed",
+                device_id=dev_id,
+                device_name=device,
+                summary=f"battery={bat_int}% charging={charging}",
+            )
+
+    async def _handle_note_push(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        text = str(data.get("text", "")).strip()
+        if text:
+            self.audit_log.record(
+                msg_type="note.push",
                 result="allowed",
                 device_id=dev_id,
                 device_name=dev_name,
-                summary=f"durationSec={data.get('durationSec', 30)}",
+                summary=text[:120],
             )
-
-        elif mtype == "device.status":
-            # #76: Only show bubble when battery delta >= 5% or charging state flips
-            battery = data.get("battery")
-            charging = bool(data.get("charging", False))
-            device = str(data.get("device", dev_name or "phone"))
-            status_key = dev_id or device
-            if isinstance(battery, (int, float)):
-                bat_int = int(battery)
-                self._device_status_map[status_key] = {
-                    "deviceId": dev_id,
-                    "device": device,
-                    "battery": bat_int,
-                    "charging": charging,
-                    "ts": int(time.time() * 1000),
-                }
-                prev = self._last_device_status.get(status_key)
-                should_bubble = (
-                    prev is None
-                    or abs(bat_int - prev[0]) >= 5
-                    or charging != prev[1]
-                )
-                if should_bubble:
-                    self._last_device_status[status_key] = (bat_int, charging)
-                    chg = " (charging ⚡)" if charging else ""
-                    self.on_bubble(f"📱 {device} battery {bat_int}%{chg}", "info")
-                self.audit_log.record(
-                    msg_type="device.status",
-                    result="allowed",
-                    device_id=dev_id,
-                    device_name=device,
-                    summary=f"battery={bat_int}% charging={charging}",
-                )
-        else:
-            log.debug("ws unhandled message type: %s", mtype)
+            self.on_bubble(f"📝 {text[:120]}", "info")
 
     async def _handle_hello(self, ws, mid: str, src: str, data: dict[str, Any]) -> None:
         device_id = str(data.get("deviceId", "") or "").strip()
