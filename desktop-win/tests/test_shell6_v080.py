@@ -958,7 +958,14 @@ class Test83And84CiWorkflowsAndScripts(unittest.TestCase):
         self.assertIn("am start", sh_src)
         self.assertIn("FATAL EXCEPTION", sh_src)
         if shutil.which("bash"):
-            subprocess.run(["bash", "-n", str(smoke_sh)], check=True, timeout=10)
+            # Windows checkouts can materialise the script with CRLF (core.autocrlf)
+            # and WSL's bash then rejects every line's trailing \r (`$'\r': command
+            # not found`). Syntax-check an LF-normalised temp copy so the gate tests
+            # the script itself rather than the checkout's line endings.
+            with tempfile.TemporaryDirectory(prefix="ps_s6_sh_") as td:
+                normalized = Path(td) / "smoke_android.sh"
+                normalized.write_bytes(sh_src.replace("\r\n", "\n").encode("utf-8"))
+                subprocess.run(["bash", "-n", str(normalized)], check=True, timeout=10)
 
 
 class Test86RedactionAndDiagnosticsSpec(unittest.TestCase):
