@@ -350,6 +350,19 @@ class StateServer:
         return int(self._today_agent_tasks)
 
     def start(self, port: int = PORT) -> int:
+        # #27: honour a user-requested HTTP state port (persisted in shell2 prefs)
+        # when the caller did not pass an explicit port. Defaults to 47825, so
+        # existing launches and tests are unaffected.
+        if int(port) == PORT:
+            try:
+                from .dnd import load_shell2_prefs
+
+                requested = int(load_shell2_prefs().get("httpPortRequested", PORT) or PORT)
+                if 1024 <= requested <= 65535:
+                    port = requested
+            except Exception:
+                log.debug("httpPortRequested lookup failed; using default", exc_info=True)
+
         server_ref = self
 
         class Handler(BaseHTTPRequestHandler):

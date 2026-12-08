@@ -124,6 +124,9 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         prefs = dnd.load_shell2_prefs()
         ws_port = int(config_schema.get_by_path(cfg, "ws.port", 47826) or 47826)
         http_req = int(prefs.get("httpPortRequested", 47825) or 47825)
+        srv = getattr(self, "server", None)
+        httpd = getattr(srv, "_httpd", None) if srv is not None else None
+        active_http = int(getattr(httpd, "server_port", http_req) or http_req) if httpd is not None else http_req
         return {
             "wsEnabled": bool(config_schema.get_by_path(cfg, "ws.enabled", True)),
             "wsPort": ws_port,
@@ -135,7 +138,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
             "pingTimeoutSec": int(config_schema.get_by_path(cfg, "link.pingTimeoutSec", 60) or 60),
             "maxBackoffSec": int(config_schema.get_by_path(cfg, "link.maxBackoffSec", 30) or 30),
             "httpPort": http_req,
-            "activeHttpPort": 47825,
+            "activeHttpPort": active_http,
             "wsPortCheck": _check_port(self, ws_port, "0.0.0.0"),
             "httpPortCheck": _check_port(self, http_req, "127.0.0.1"),
         }
@@ -284,7 +287,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         }
 
     def export_settings_backup(self, dest_path: str = "", use_dialog: bool = False) -> str:
-        payload = self._build_backup_payload()
+        payload = _build_backup_payload(self)
         target: Path | None = Path(dest_path) if str(dest_path or "").strip() else None
 
         if target is None and use_dialog:

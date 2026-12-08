@@ -265,6 +265,11 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         if raw_idx >= 0 and fell_back:
             prefs = dnd.update_shell2_prefs({"notifyMonitorIndex": -1})
             raw_idx = -1
+            # Explicit mode is stored as `all` + monitorIndex; when the chosen
+            # monitor disappears, return to `primary` so UI and runtime agree.
+            if screen_mode == "all":
+                self.set_setting("notify.screenMode", "primary")
+                screen_mode = "primary"
 
         target_mon = win32_utils.resolve_target_monitor(
             screen_mode,
