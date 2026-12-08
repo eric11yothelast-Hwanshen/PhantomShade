@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhantomShade Notification</title>
+  <style>
+    :root {
+      --toast-bg: rgba(15, 23, 42, 0.86);
+      --toast-border: rgba(148, 163, 184, 0.28);
+      --toast-text: #f8fafc;
+      --toast-muted: #94a3b8;
+      --toast-accent: #38bdf8;
+      --toast-radius: 14px;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      font-family: "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+      color: var(--toast-text);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    body {
+      display: flex;
+      align-items: stretch;
+      justify-content: stretch;
+      padding: 4px;
+    }
+
+    .toast-card {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-radius: var(--toast-radius);
+      background: var(--toast-bg);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--toast-border);
+      box-shadow: 0 14px 32px rgba(2, 6, 23, 0.55);
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.2s ease, opacity 0.2s ease;
+    }
+
+    .toast-card:hover {
+      border-color: rgba(167, 139, 250, 0.55);
+    }
+
+    .toast-card.level-info { --toast-accent: #38bdf8; }
+    .toast-card.level-success { --toast-accent: #34d399; }
+    .toast-card.level-warning { --toast-accent: #fbbf24; }
+    .toast-card.level-error { --toast-accent: #f87171; }
+
+    .toast-card.size-small { padding: 9px 12px 11px 14px; }
+    .toast-card.size-medium { padding: 12px 14px 13px 16px; }
+    .toast-card.size-large { padding: 15px 18px 15px 18px; }
+
+    .accent-rail {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      background: var(--toast-accent);
+    }
+
+    .toast-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 20px;
+    }
+
+    .toast-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .source-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      color: var(--toast-accent);
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 140px;
+    }
+
+    .toast-time {
+      font-size: 11px;
+      color: var(--toast-muted);
+      white-space: nowrap;
+    }
+
+    .dismiss-btn {
+      flex-shrink: 0;
+      width: 22px;
+      height: 22px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 6px;
+      background: rgba(30, 41, 59, 0.72);
+      color: #cbd5e1;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .dismiss-btn:hover {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: rgba(248, 113, 113, 0.5);
+      color: #ffffff;
+    }
+
+    .toast-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+      min-height: 0;
+      margin: 4px 0;
+    }
+
+    .toast-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--toast-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toast-card.size-large .toast-title {
+      font-size: 14px;
+    }
+
+    .toast-body {
+      font-size: 12px;
+      line-height: 1.38;
+      color: #cbd5e1;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .toast-card.size-large .toast-body {
+      -webkit-line-clamp: 3;
+      font-size: 12.5px;
+    }
+
+    .toast-body.hidden {
+      display: none;
+    }
+
+    .progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(148, 163, 184, 0.15);
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--toast-accent);
+      transform-origin: left center;
+      transition: width 0.08s linear;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast-card" class="toast-card level-info size-medium" role="status" aria-live="polite">
+    <div class="accent-rail" aria-hidden="true"></div>
+    <div class="toast-header">
+      <div class="toast-meta">
+        <span id="toast-source" class="source-pill">PhantomShade</span>
+        <span id="toast-time" class="toast-time">--:--</span>
+      </div>
+      <button id="toast-dismiss" class="dismiss-btn" type="button" title="Dismiss" aria-label="Dismiss">✕</button>
+    </div>
+    <div class="toast-content">
+      <div id="toast-title" class="toast-title">PhantomShade Notification</div>
+      <div id="toast-body" class="toast-body">Ready for notifications</div>
+    </div>
+    <div class="progress-track" aria-hidden="true">
+      <div id="toast-progress" class="progress-fill"></div>
+    </div>
+  </div>
+
+  <script src="shared/bridge.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var i18nBundle = {};
+      var currentToast = null;
+      var timerId = null;
+      var totalMs = 5000;
+      var remainingMs = 5000;
+      var lastTick = 0;
+      var paused = false;
+
+      var cardEl = document.getElementById("toast-card");
+      var sourceEl = document.getElementById("toast-source");
+      var timeEl = document.getElementById("toast-time");
+      var titleEl = document.getElementById("toast-title");
+      var bodyEl = document.getElementById("toast-body");
+      var dismissEl = document.getElementById("toast-dismiss");
+      var progressEl = document.getElementById("toast-progress");
+
+      function t(key, fallback, vars) {
+        var str = (i18nBundle && Object.prototype.hasOwnProperty.call(i18nBundle, key))
+          ? i18nBundle[key]
+          : (fallback != null ? fallback : key);
+        if (vars && typeof str === "string") {
+          Object.keys(vars).forEach(function (k) {
+            str = str.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+          });
+        }
+        return str;
+      }
+
+      function sanitizeBgColor(raw) {
+        var val = String(raw || "").trim();
+        if (!val) return "";
+        if (/^#[0-9a-fA-F]{3,8}$/.test(val)) return val;
+        if (/^rgba?\(\s*[0-9.\s,%]+\)$/i.test(val)) return val;
+        return "";
+      }
+
+      function formatToastTime(tsMs, hour12) {
+        var d = tsMs ? new Date(Number(tsMs)) : new Date();
+        if (isNaN(d.getTime())) d = new Date();
+        var h = d.getHours();
+        var m = String(d.getMinutes()).padStart(2, "0");
+        if (hour12) {
+          var suffix = h >= 12 ? "PM" : "AM";
+          var h12 = h % 12 || 12;
+          return h12 + ":" + m + " " + suffix;
+        }
+        return String(h).padStart(2, "0") + ":" + m;
+      }
+
+      function clearCountdown() {
+        if (timerId) {
+          clearInterval(timerId);
+          timerId = null;
+        }
+      }
+
+      function renderDefaultWaiting() {
+        clearCountdown();
+        currentToast = null;
+        cardEl.className = "toast-card level-info size-medium";
+        cardEl.style.background = "";
+        sourceEl.textContent = "PhantomShade";
+        titleEl.textContent = t("notify.toast_default_title", "PhantomShade Notification");
+        bodyEl.textContent = t("notify.toast_waiting", "Ready for notifications");
+        bodyEl.classList.remove("hidden");
+        timeEl.textContent = formatToastTime(Date.now(), false);
+        progressEl.style.width = "100%";
+        dismissEl.title = t("notify.toast_dismiss", "Dismiss");
+        dismissEl.setAttribute("aria-label", dismissEl.title);
+      }
+
+      function renderToast(payload) {
+        if (!payload || typeof payload !== "object") {
+          renderDefaultWaiting();
+          return;
+        }
+        var level = String(payload.level || "info").toLowerCase();
+        if (["info", "success", "warning", "error"].indexOf(level) < 0) level = "info";
+        var size = String(payload.size || "medium").toLowerCase();
+        if (["small", "medium", "large"].indexOf(size) < 0) size = "medium";
+
+        cardEl.className = "toast-card level-" + level + " size-" + size;
+        var bg = sanitizeBgColor(payload.bgColor);
+        cardEl.style.background = bg || "";
+
+        var src = String(payload.source || "PhantomShade");
+        sourceEl.textContent = src;
+        timeEl.textContent = formatToastTime(payload.ts, Boolean(payload.hour12));
+
+        var contentLevel = String(payload.contentLevel || "sender_preview");
+        var defaultTitle = t("notify.toast_default_title", "PhantomShade Notification");
+        titleEl.textContent = String(payload.title || src || defaultTitle);
+
+        var bodyText = contentLevel === "full_preview"
+          ? String(payload.fullText || payload.text || "")
+          : String(payload.text || "");
+
+        if (contentLevel === "app_only" || !bodyText) {
+          bodyEl.textContent = "";
+          bodyEl.classList.add("hidden");
+        } else {
+          bodyEl.textContent = bodyText;
+          bodyEl.classList.remove("hidden");
+        }
+
+        dismissEl.title = t("notify.toast_dismiss", "Dismiss");
+        dismissEl.setAttribute("aria-label", dismissEl.title);
+      }
+
+      function startCountdown(durationSec) {
+        clearCountdown();
+        var sec = Number(durationSec || 5);
+        if (!isFinite(sec)) sec = 5;
+        sec = Math.max(3, Math.min(30, sec));
+        totalMs = sec * 1000;
+        remainingMs = totalMs;
+        lastTick = Date.now();
+        progressEl.style.width = "100%";
+
+        timerId = setInterval(function () {
+          var now = Date.now();
+          var dt = now - lastTick;
+          lastTick = now;
+          if (paused) return;
+          remainingMs = Math.max(0, remainingMs - dt);
+          var pct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
+          progressEl.style.width = pct.toFixed(1) + "%";
+          if (remainingMs <= 0) {
+            dismissToast();
+          }
+        }, 60);
+      }
+
+      function showToast(payload) {
+        if (!payload || typeof payload !== "object") {
+          renderDefaultWaiting();
+          return;
+        }
+        currentToast = payload;
+        paused = false;
+        renderToast(payload);
+        var sec = payload.durationSec || (payload.ttlMs ? Number(payload.ttlMs) / 1000 : 5);
+        startCountdown(sec);
+      }
+
+      function callSilent(method, args) {
+        if (!window.PhantomBridge) return Promise.resolve(null);
+        if (typeof window.PhantomBridge.safeBridgeCallWithOptions === "function") {
+          return window.PhantomBridge.safeBridgeCallWithOptions(method, args || [], { silent: true })
+            .catch(function () { return null; });
+        }
+        return window.PhantomBridge.safeBridgeCall.apply(window.PhantomBridge, [method].concat(args || []))
+          .catch(function () { return null; });
+      }
+
+      function jsonSilent(method, args) {
+        return callSilent(method, args).then(function (raw) {
+          if (raw == null || raw === "") return null;
+          if (typeof raw === "string") {
+            try { return JSON.parse(raw); } catch (_) { return null; }
+          }
+          return raw;
+        });
+      }
+
+      function dismissToast() {
+        clearCountdown();
+        currentToast = null;
+        callSilent("dismiss_toast", []);
+        renderDefaultWaiting();
+      }
+
+      function applyI18n(detail) {
+        if (detail && detail.bundle && typeof detail.bundle === "object") {
+          i18nBundle = detail.bundle;
+        }
+        if (currentToast) {
+          renderToast(currentToast);
+        } else {
+          renderDefaultWaiting();
+        }
+      }
+
+      function hydrateInitial() {
+        jsonSilent("get_shell_state", []).then(function (st) {
+          if (st && st.i18nBundle && typeof st.i18nBundle === "object") {
+            i18nBundle = st.i18nBundle;
+          }
+          if (currentToast) {
+            renderToast(currentToast);
+          } else {
+            renderDefaultWaiting();
+          }
+        });
+        jsonSilent("get_active_toast", []).then(function (data) {
+          if (data && typeof data === "object" && (data.title || data.text || data.id)) {
+            showToast(data);
+          }
+        });
+      }
+
+      dismissEl.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        dismissToast();
+      });
+
+      cardEl.addEventListener("click", function () {
+        callSilent("navigate_to_page", ["notifications"]);
+        callSilent("open_console", []);
+      });
+
+      cardEl.addEventListener("mouseenter", function () {
+        paused = true;
+      });
+
+      cardEl.addEventListener("mouseleave", function () {
+        paused = false;
+        lastTick = Date.now();
+      });
+
+      window.addEventListener("i18n.changed", function (ev) {
+        applyI18n(ev && ev.detail);
+      });
+
+      window.PhantomI18n = {
+        apply: applyI18n,
+        t: t,
+      };
+
+      window.PhantomToast = {
+        show: showToast,
+        dismiss: dismissToast,
+        formatTime: formatToastTime,
+      };
+
+      renderDefaultWaiting();
+      hydrateInitial();
+    })();
+  </script>
+</body>
+</html>
