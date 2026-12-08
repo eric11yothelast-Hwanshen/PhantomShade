@@ -533,6 +533,43 @@ class TestPositionHistoryPairingAndHooks(unittest.TestCase):
         check("explicit ttl_ms=0 is preserved (persistent bubble)", captured[-1]["data"]["ttlMs"] == 0, self)
 
 
+class TestV080Shell6Regression(unittest.TestCase):
+    """Append-only Shell 6 regression checks (#75, #79, #80, #84, #85, #86, #101)."""
+
+    def test_01_shell6_governance_and_contracts(self) -> None:
+        if _CLI_MODE:
+            print("== v0.8.0 Shell 6 governance & compatibility regressions ==")
+        sys.path.insert(0, str(REPO / "scripts"))
+        import check_i18n_parity as i18n_mod
+        import check_versions as cv_mod
+
+        ver_ok, ver_msgs = cv_mod.check_versions(REPO)
+        check("check_versions.py covers PhantomShade.iss and >=7 places", ver_ok and "PhantomShade.iss" in ver_msgs[0], self)
+
+        i18n_res = i18n_mod.check_i18n_parity(REPO)
+        check("check_i18n_parity passes with zero missing keys", bool(i18n_res["ok"]), self)
+
+        v2_schema = json.loads((REPO / "shared-protocol" / "schema" / "message-v2.json").read_text(encoding="utf-8"))
+        check(
+            "message-v2.json declares all 6 v2 extension types",
+            set(v2_schema.get("x-v2Types", []))
+            == {"notes.sync", "todo.sync", "macro.list", "skin.thumb.sync", "approval.push", "clipboard.history"},
+            self,
+        )
+
+        from phantomshade import config_schema as cs_mod
+
+        legacy = {"petScale": 1.3, "ui": {"bgTheme": "bad_theme"}}
+        cs_mod.migrate_and_fill(legacy, raw_stored={"petScale": 1.3, "ui": {"bgTheme": "bad_theme"}})
+        check("schema migration preserves petScale and resets invalid bgTheme", legacy["appearance"]["scale"] == 1.3 and legacy["ui"]["bgTheme"] == "midnight", self)
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import redact_rules
+
+        masked = redact_rules.redact_text("token=secret123456 ip=192.168.1.99 key=sk-proj-1234567890abcdef")
+        check("redact_rules masks token, LAN IP tail, and API keys", "secret123456" not in masked and "192.168.1.***" in masked and "1234567890abcdef" not in masked, self)
+
+
 def main() -> int:
     global PASS, FAIL, _CLI_MODE
     PASS = 0
@@ -546,6 +583,7 @@ def main() -> int:
         TestCommandIntents,
         TestUpdaterAndSelfUpdate,
         TestPositionHistoryPairingAndHooks,
+        TestV080Shell6Regression,
     ):
         suite.addTests(loader.loadTestsFromTestCase(cls))
     result = unittest.TestResult()

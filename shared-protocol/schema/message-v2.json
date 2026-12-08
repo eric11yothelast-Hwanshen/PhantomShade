@@ -1,0 +1,435 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "phantomshade://message-v2.json",
+  "title": "PhantomShade envelope v2 (backwards-compatible with v1)",
+  "description": "Extends message-v1.json with six v0.8.0 synchronization message types while remaining 100% backwards-compatible with v1 peers and forward-compatible with unknown future types.",
+  "type": "object",
+  "required": ["v", "type", "ts", "src"],
+  "x-v1Types": [
+    "hello",
+    "hello.ack",
+    "state.sync",
+    "bubble.notify",
+    "voice.command",
+    "command.ack",
+    "pet.state",
+    "approval.request",
+    "approval.response",
+    "ping",
+    "pong",
+    "link.rtt",
+    "error",
+    "findmyphone.ring",
+    "note.push",
+    "clipboard.sync",
+    "url.open",
+    "macros.sync",
+    "device.status",
+    "device.status.request"
+  ],
+  "x-v2Types": [
+    "notes.sync",
+    "todo.sync",
+    "macro.list",
+    "skin.thumb.sync",
+    "approval.push",
+    "clipboard.history"
+  ],
+  "properties": {
+    "v": {
+      "type": "integer",
+      "enum": [1, 2],
+      "description": "Protocol version (1 or 2; v2 receivers accept both)"
+    },
+    "id": {
+      "type": "string",
+      "description": "Message UUID"
+    },
+    "replyTo": {
+      "type": "string",
+      "description": "ID of the message this replies to"
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9._-]*$",
+      "description": "Message type identifier; unknown types are ignored cleanly for forward compatibility"
+    },
+    "ts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix epoch milliseconds"
+    },
+    "src": {
+      "type": "string",
+      "enum": ["desktop-win", "android-app", "agent-hook", "mcp"]
+    },
+    "dst": {
+      "type": "string",
+      "enum": ["desktop-win", "android-app", "broadcast"]
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "state.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "sessionId": { "type": "string" },
+              "state": { "type": "string", "enum": ["idle", "thinking", "coding", "building", "error", "done"] },
+              "toolPhase": { "type": "string", "enum": ["thinking", "start", "end", "finishing", "error"] },
+              "message": { "type": "string" },
+              "title": { "type": "string" },
+              "isBackground": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "bubble.notify" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "level": { "type": "string", "enum": ["info", "success", "warn", "error"] },
+              "ttlMs": { "type": "integer" },
+              "intent": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "voice.command" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "source": { "type": "string", "enum": ["kws", "asr", "manual"] },
+              "confidence": { "type": "number" },
+              "target": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "approval.response" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["requestId", "decision"],
+            "properties": {
+              "requestId": { "type": "string" },
+              "decision": { "type": "string", "enum": ["allow", "deny", "ask"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "findmyphone.ring" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "durationSec": { "type": "integer", "minimum": 1, "maximum": 60 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "note.push" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "clipboard.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "url.open" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+              "url": { "type": "string", "pattern": "^https?://" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "macros.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["macros"],
+            "properties": {
+              "macros": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "trigger"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "label": { "type": "string" },
+                    "trigger": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "device.status" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["battery"],
+            "properties": {
+              "device": { "type": "string" },
+              "battery": { "type": "integer", "minimum": -1, "maximum": 100 },
+              "charging": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "command.ack" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {
+              "ok": { "type": "boolean" },
+              "error": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "link.rtt" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["clientTs"],
+            "properties": {
+              "seq": { "type": "integer" },
+              "clientTs": { "type": "integer" },
+              "serverTs": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "error" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["code"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "forType": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "notes.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["notes"],
+            "properties": {
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "content"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "content": { "type": "string" },
+                    "pinned": { "type": "boolean" },
+                    "updatedAt": { "type": "integer", "minimum": 0 },
+                    "deleted": { "type": "boolean" }
+                  }
+                }
+              },
+              "revision": { "type": "integer", "minimum": 0 },
+              "full": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "todo.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["todos"],
+            "properties": {
+              "todos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "title"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "title": { "type": "string", "minLength": 1 },
+                    "done": { "type": "boolean" },
+                    "dueAt": { "type": ["integer", "null"] },
+                    "priority": { "type": ["integer", "string"] },
+                    "updatedAt": { "type": "integer", "minimum": 0 },
+                    "deleted": { "type": "boolean" }
+                  }
+                }
+              },
+              "revision": { "type": "integer", "minimum": 0 },
+              "full": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "macro.list" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["macros"],
+            "properties": {
+              "macros": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "trigger"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "label": { "type": "string" },
+                    "trigger": { "type": "string", "minLength": 1 }
+                  }
+                }
+              },
+              "updatedAt": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "skin.thumb.sync" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["skinId", "name"],
+            "properties": {
+              "skinId": { "type": "string", "minLength": 1 },
+              "name": { "type": "string", "minLength": 1 },
+              "mimeType": { "type": "string", "enum": ["image/png", "image/webp", "image/jpeg"] },
+              "thumbBase64": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "approval.push" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["requestId", "toolName", "summary"],
+            "properties": {
+              "requestId": { "type": "string", "minLength": 1 },
+              "toolName": { "type": "string", "minLength": 1 },
+              "summary": { "type": "string" },
+              "expiresInSec": { "type": "integer", "minimum": 1, "maximum": 300 },
+              "source": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "clipboard.history" } } },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": ["items"],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "text", "ts"],
+                  "properties": {
+                    "id": { "type": "string", "minLength": 1 },
+                    "text": { "type": "string" },
+                    "ts": { "type": "integer", "minimum": 0 },
+                    "src": { "type": "string" }
+                  }
+                }
+              },
+              "maxItems": { "type": "integer", "minimum": 1, "maximum": 500 }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
