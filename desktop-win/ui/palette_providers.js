@@ -53,7 +53,7 @@
           label: path + (desc && desc !== path ? " — " + desc : ""),
           keywords: "settings " + path + " " + desc,
           run: function (_it, bridgeObj) {
-            return bridgeObj.safeBridgeCall("navigate_to_page", "settings");
+            return bridgeObj.safeBridgeCall("navigate_to_page", "settings?anchor=" + encodeURIComponent(path));
           },
         };
       });
