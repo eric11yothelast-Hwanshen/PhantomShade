@@ -6,5 +6,8 @@
   "voice.applied_toast": "已套用並完成語音熱重載",
   "voice.applied_saved_only": "已儲存設定（語音喚醒未啟動或無麥克風）",
   "voice.reload_failed": "熱重載失敗：{error}",
-  "voice.mic_count": "可用麥克風數：{count}"
+  "voice.mic_count": "可用麥克風數：{count}",
+  "voice.history_empty_title": "??????",
+  "voice.history_empty_desc": "????????????????????????",
+  "voice.history_empty_cta": "????"
 }

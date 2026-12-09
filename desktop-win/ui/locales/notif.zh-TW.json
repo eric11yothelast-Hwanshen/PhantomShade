@@ -77,5 +77,8 @@
   "notify.dnd_whitelist_placeholder": "例：obs64.exe, zoom.exe, potplayermini64.exe",
   "notify.toast_dismiss": "關閉",
   "notify.toast_default_title": "PhantomShade 通知",
-  "notify.toast_waiting": "等待通知中"
+  "notify.toast_waiting": "等待通知中",
+  "notif.empty_title": "?????",
+  "notif.empty": "?????????????????????????",
+  "notif.empty_cta": "??????"
 }

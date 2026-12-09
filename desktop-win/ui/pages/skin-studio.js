@@ -999,6 +999,28 @@
       else if (ctx.refreshState) await ctx.refreshState();
     }
 
+    // #23 item 5: push drag-time appearance edits straight to the live desktop pet
+    var liveScaleTimer = null;
+    var liveAppearanceTimer = null;
+
+    function previewScaleLive(val) {
+      if (liveScaleTimer) clearTimeout(liveScaleTimer);
+      liveScaleTimer = setTimeout(function () {
+        liveScaleTimer = null;
+        if (!alive || !ctx.safeJson) return;
+        Promise.resolve(ctx.safeJson("set_pet_scale_quick", Number(val))).catch(function () {});
+      }, 120);
+    }
+
+    function previewAppearanceLive(patch) {
+      if (liveAppearanceTimer) clearTimeout(liveAppearanceTimer);
+      liveAppearanceTimer = setTimeout(function () {
+        liveAppearanceTimer = null;
+        if (!alive) return;
+        patchAppearance(patch);
+      }, 160);
+    }
+
     async function refreshPomodoroAndHealth() {
       if (!ctx.safeJson || !alive) return;
       try {
@@ -1502,6 +1524,7 @@
         state.scale = val;
         if (qs("#skin-scale-val")) qs("#skin-scale-val").textContent = Math.round(val * 100) + "%";
         if (previewHandle) previewHandle.setScale(val);
+        previewScaleLive(val);
       });
       scaleInp.addEventListener("change", function () { patchAppearance({ scale: Number(scaleInp.value) }); });
     }
@@ -1516,7 +1539,10 @@
       hoverOp.addEventListener("change", function () { patchAppearance({ hoverOpacity: Number(hoverOp.value) }); });
     }
     var glowInp = qs("#skin-glow");
-    if (glowInp) glowInp.addEventListener("change", function () { patchAppearance({ glowColor: glowInp.value }); });
+    if (glowInp) {
+      glowInp.addEventListener("input", function () { previewAppearanceLive({ glowColor: glowInp.value }); });
+      glowInp.addEventListener("change", function () { patchAppearance({ glowColor: glowInp.value }); });
+    }
     var glowAuto = qs("#skin-glow-auto");
     if (glowAuto) glowAuto.addEventListener("click", function () { patchAppearance({ glowColor: "" }); });
 
@@ -1597,6 +1623,8 @@
         clearInterval(timers[i]);
       }
       timers = [];
+      if (liveScaleTimer) { clearTimeout(liveScaleTimer); liveScaleTimer = null; }
+      if (liveAppearanceTimer) { clearTimeout(liveAppearanceTimer); liveAppearanceTimer = null; }
       if (previewHandle && typeof previewHandle.destroy === "function") {
         previewHandle.destroy();
         previewHandle = null;
