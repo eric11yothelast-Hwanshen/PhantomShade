@@ -3,8 +3,12 @@
   var mod = factory(root);
   if (typeof module !== "undefined" && module.exports) {
     module.exports = mod;
-  } else if (root.PhantomApp && root.PhantomApp.app) {
-    root.PhantomApp.app.registerPage(mod.id, mod);
+  } else if (root.PhantomApp) {
+    if (typeof root.PhantomApp.registerPage === "function") {
+      root.PhantomApp.registerPage(mod.id, mod);
+    } else if (root.PhantomApp.app && typeof root.PhantomApp.app.registerPage === "function") {
+      root.PhantomApp.app.registerPage(mod.id, mod);
+    }
   }
 })(typeof window !== "undefined" ? window : globalThis, function (root) {
   "use strict";
@@ -35,25 +39,60 @@
   ];
 
   var CATALOG = [
-    { id: "network_ports", cat: "CONNECTION", titleKey: "settings.sec.network", titleZh: "埠號、心跳與重連退避參數", titleEn: "Ports, Heartbeat & Reconnect Backoff", keywords: "port ws http 47825 47826 mdns ping backoff interval timeout reconnect tls auth 埠號 連接埠 心跳 重連 退避 伺服器" },
-    { id: "firewall_link", cat: "CONNECTION", titleKey: "settings.sec.firewall_link", titleZh: "跨端配對與 Windows 防火牆", titleEn: "Cross-Device Pairing & Firewall", keywords: "firewall pairing qr uac lan ip token 防火牆 配對 掃碼 連線 安全" },
-    { id: "pet_hover", cat: "PET_FLOATING", titleKey: "settings.sec.pet_hover", titleZh: "懸浮懸停資訊與滑鼠點擊動作", titleEn: "Hover Card & Click Actions", keywords: "hover action click double middle clickthrough petting motto 懸停 單擊 雙擊 中鍵 穿透 摸頭 座右銘 桌寵" },
-    { id: "pet_radial", cat: "PET_FLOATING", titleKey: "settings.sec.pet_radial", titleZh: "半圓環形快捷選單（4–6 個動作）", titleEn: "Semi-Circular Radial Menu (4–6 items)", keywords: "radial menu ring circular quick actions 半圓 環形 快捷選單 桌寵" },
-    { id: "pet_scale_widgets", cat: "PET_FLOATING", titleKey: "settings.sec.pet_scale_widgets", titleZh: "滾輪縮放與桌面輔助小卡", titleEn: "Wheel Zoom & Desktop Auxiliary Widgets", keywords: "scale wheel ctrl zoom 50 250 resident widget card mini dock edge snap 縮放 滾輪 駐守 快覽 小卡 迷你 停靠列" },
-    { id: "voice_macro", cat: "VOICE_MACRO", titleKey: "settings.sec.voice_macro", titleZh: "離線語音喚醒、ASR/TTS 與巨集", titleEn: "Offline Voice Wake, ASR/TTS & Macros", keywords: "voice wake kws threshold asr vad tts volume sound macro sync approval 語音 喚醒 音效 聲音 巨集 麥克風" },
-    { id: "notify_screen", cat: "NOTIFICATIONS", titleKey: "settings.sec.notify_screen", titleZh: "通知目標螢幕與鏡像模式", titleEn: "Target Monitor & Mirror Mode", keywords: "screen monitor primary mouse follow display mirror native toast bubble sound 螢幕 多螢幕 目標 鏡像 原生 彈窗 氣泡 音效" },
-    { id: "toast_custom", cat: "NOTIFICATIONS", titleKey: "settings.sec.toast_custom", titleZh: "右下角毛玻璃彈窗與氣泡自訂", titleEn: "Corner Toast & Bubble Customization", keywords: "toast size color duration ttl position above pet content preview test notification 彈窗 氣泡 尺寸 顏色 秒數 測試通知" },
-    { id: "dnd_schedule", cat: "NOTIFICATIONS", titleKey: "settings.sec.dnd_schedule", titleZh: "勿擾模式、自動排程與全螢幕規則", titleEn: "Do Not Disturb, Quiet Hours & Fullscreen Rules", keywords: "dnd quiet hours schedule 23:00 08:00 fullscreen whitelist process 勿擾 靜音 排程 全螢幕 白名單" },
-    { id: "theme", cat: "APPEARANCE", titleKey: "settings.sec.theme", titleZh: "背景與色彩主題", titleEn: "Background & Theme", keywords: "theme dark light system midnight aurora obsidian deep ocean high contrast 主題 深色 淺色 高對比 背景" },
-    { id: "custom_bg", cat: "APPEARANCE", titleKey: "settings.sec.custom_bg", titleZh: "自訂背景圖片與玻璃材質", titleEn: "Custom Background & Glass", keywords: "wallpaper custom background opacity scrim blur glass 透明度 不透明度 遮罩 毛玻璃 桌布 背景" },
-    { id: "accent", cat: "APPEARANCE", titleKey: "settings.sec.accent", titleZh: "強調色系統", titleEn: "Accent Color", keywords: "accent color hex purple blue green orange pink cyan 強調色 顏色 色碼" },
-    { id: "layout", cat: "APPEARANCE", titleKey: "settings.sec.layout", titleZh: "密度、字級與卡片外觀", titleEn: "Density, Scale & Cards", keywords: "density font scale bubble radius card glass flat 密度 字級 字體 圓角 卡片" },
-    { id: "motion", cat: "APPEARANCE", titleKey: "settings.sec.motion", titleZh: "動效與分頁轉場", titleEn: "Motion & Transitions", keywords: "animation motion power saver page transition fade slide scale 動畫 動效 省電 轉場" },
-    { id: "language_time", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.language", titleZh: "語言、時間格式與摘要預覽", titleEn: "Language, Time Format & Preview", keywords: "language locale zh-tw en english chinese 12h 24h hour12 time preview length 語言 繁中 英文 時間 12小時 24小時 預覽 長度" },
-    { id: "window_startup", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.window", titleZh: "視窗關閉、啟動與駐守", titleEn: "Window, Startup & Resident", keywords: "close tray exit startup tab autostart splash titlebar windows 關閉 系統匣 開機 自啟 起始頁" },
-    { id: "shortcuts", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.shortcuts", titleZh: "快捷鍵與全域熱鍵", titleEn: "Shortcuts & Global Hotkey", keywords: "hotkey shortcut ctrl+k keyboard 熱鍵 快捷鍵 面板" },
-    { id: "backup_reset", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.backup_reset", titleZh: "設定備份匯出、還原與重設", titleEn: "Backup, Folders & Reset", keywords: "backup export import json folder config log reset appearance 備份 匯出 匯入 還原 資料夾 日誌 重設" },
-    { id: "about_updates", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.about_updates", titleZh: "關於、新手引導與更新", titleEn: "About, Onboarding & Updates", keywords: "about version update channel stable beta onboarding wizard 關於 版本 更新 通道 引導 精靈" },
+    // Section-level anchors (preserved for existing compatibility)
+    { id: "network_ports", sectionId: "network_ports", controlId: "set-ws-port", cat: "CONNECTION", titleKey: "settings.sec.network", titleZh: "埠號、心跳與重連退避參數", titleEn: "Ports, Heartbeat & Reconnect Backoff", keywords: "port ws http 47825 47826 mdns ping backoff interval timeout reconnect tls auth 埠號 連接埠 心跳 重連 退避 伺服器" },
+    { id: "firewall_link", sectionId: "firewall_link", controlId: "set-open-pairing", cat: "CONNECTION", titleKey: "settings.sec.firewall_link", titleZh: "跨端配對與 Windows 防火牆", titleEn: "Cross-Device Pairing & Firewall", keywords: "firewall pairing qr uac lan ip token celebration 防火牆 配對 掃碼 連線 安全" },
+    { id: "pet_hover", sectionId: "pet_hover", controlId: "set-pet-hover", cat: "PET_FLOATING", titleKey: "settings.sec.pet_hover", titleZh: "懸浮懸停資訊與滑鼠點擊動作", titleEn: "Hover Card & Click Actions", keywords: "hover action click double middle clickthrough petting motto 懸停 單擊 雙擊 中鍵 穿透 摸頭 座右銘 桌寵" },
+    { id: "pet_radial", sectionId: "pet_radial", controlId: "set-entry-pet_radial", cat: "PET_FLOATING", titleKey: "settings.sec.pet_radial", titleZh: "半圓環形快捷選單（4–6 個動作）", titleEn: "Semi-Circular Radial Menu (4–6 items)", keywords: "radial menu ring circular quick actions 半圓 環形 快捷選單 桌寵" },
+    { id: "pet_scale_widgets", sectionId: "pet_scale_widgets", controlId: "set-pet-scale", cat: "PET_FLOATING", titleKey: "settings.sec.pet_scale_widgets", titleZh: "滾輪縮放與桌面輔助小卡", titleEn: "Wheel Zoom & Desktop Auxiliary Widgets", keywords: "scale wheel ctrl zoom 50 250 resident widget card mini dock edge snap 縮放 滾輪 駐守 快覽 小卡 迷你 停靠列" },
+    { id: "voice_macro", sectionId: "voice_macro", controlId: "set-voice-en", cat: "VOICE_MACRO", titleKey: "settings.sec.voice_macro", titleZh: "離線語音喚醒、ASR/TTS 與巨集", titleEn: "Offline Voice Wake, ASR/TTS & Macros", keywords: "voice wake kws threshold asr vad tts volume sound macro sync approval 語音 喚醒 音效 聲音 巨集 麥克風" },
+    { id: "notify_screen", sectionId: "notify_screen", controlId: "set-scr-mode", cat: "NOTIFICATIONS", titleKey: "settings.sec.notify_screen", titleZh: "通知目標螢幕與鏡像模式", titleEn: "Target Monitor & Mirror Mode", keywords: "screen monitor primary mouse follow display mirror native toast bubble sound 螢幕 多螢幕 目標 鏡像 原生 彈窗 氣泡 音效" },
+    { id: "toast_custom", sectionId: "toast_custom", controlId: "set-toast-size", cat: "NOTIFICATIONS", titleKey: "settings.sec.toast_custom", titleZh: "右下角毛玻璃彈窗與氣泡自訂", titleEn: "Corner Toast & Bubble Customization", keywords: "toast size color duration ttl position above pet content preview test notification 彈窗 氣泡 尺寸 顏色 秒數 測試通知" },
+    { id: "dnd_schedule", sectionId: "dnd_schedule", controlId: "set-dnd-manual", cat: "NOTIFICATIONS", titleKey: "settings.sec.dnd_schedule", titleZh: "勿擾模式、自動排程與全螢幕規則", titleEn: "Do Not Disturb, Quiet Hours & Fullscreen Rules", keywords: "dnd quiet hours schedule 23:00 08:00 fullscreen whitelist process 勿擾 靜音 排程 全螢幕 白名單" },
+    { id: "theme", sectionId: "theme", controlId: "set-theme", cat: "APPEARANCE", titleKey: "settings.sec.theme", titleZh: "背景與色彩主題", titleEn: "Background & Theme", keywords: "theme dark light system midnight aurora obsidian deep ocean high contrast 主題 深色 淺色 高對比 背景" },
+    { id: "custom_bg", sectionId: "custom_bg", controlId: "set-bg-pick", cat: "APPEARANCE", titleKey: "settings.sec.custom_bg", titleZh: "自訂背景圖片與玻璃材質", titleEn: "Custom Background & Glass", keywords: "wallpaper custom background opacity scrim blur glass 透明度 不透明度 遮罩 毛玻璃 桌布 背景" },
+    { id: "accent", sectionId: "accent", controlId: "set-accent-color", cat: "APPEARANCE", titleKey: "settings.sec.accent", titleZh: "強調色系統", titleEn: "Accent Color", keywords: "accent color hex purple blue green orange pink cyan 強調色 顏色 色碼" },
+    { id: "layout", sectionId: "layout", controlId: "set-density", cat: "APPEARANCE", titleKey: "settings.sec.layout", titleZh: "密度、字級與卡片外觀", titleEn: "Density, Scale & Cards", keywords: "density font scale bubble radius card glass flat 密度 字級 字體 圓角 卡片" },
+    { id: "motion", sectionId: "motion", controlId: "set-anim", cat: "APPEARANCE", titleKey: "settings.sec.motion", titleZh: "動效與分頁轉場", titleEn: "Motion & Transitions", keywords: "animation motion power saver page transition fade slide scale 動畫 動效 省電 轉場" },
+    { id: "language_time", sectionId: "language_time", controlId: "set-locale", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.language", titleZh: "語言、時間格式與摘要預覽", titleEn: "Language, Time Format & Preview", keywords: "language locale zh-tw en english chinese 12h 24h hour12 time preview length 語言 繁中 英文 時間 12小時 24小時 預覽 長度" },
+    { id: "window_startup", sectionId: "window_startup", controlId: "set-close-beh", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.window", titleZh: "視窗關閉、啟動與駐守", titleEn: "Window, Startup & Resident", keywords: "close tray exit startup tab autostart splash titlebar windows 關閉 系統匣 開機 自啟 起始頁" },
+    { id: "shortcuts", sectionId: "shortcuts", controlId: "set-hk-en", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.shortcuts", titleZh: "快捷鍵與全域熱鍵", titleEn: "Shortcuts & Global Hotkey", keywords: "hotkey shortcut ctrl+k keyboard 熱鍵 快捷鍵 面板" },
+    { id: "backup_reset", sectionId: "backup_reset", controlId: "set-export-json", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.backup_reset", titleZh: "設定備份匯出、還原與重設", titleEn: "Backup, Folders & Reset", keywords: "backup export import json folder config log reset appearance 備份 匯出 匯入 還原 資料夾 日誌 重設" },
+    { id: "about_updates", sectionId: "about_updates", controlId: "set-upd-ch", cat: "SYSTEM_ABOUT", titleKey: "settings.sec.about_updates", titleZh: "關於、新手引導與更新", titleEn: "About, Onboarding & Updates", keywords: "about version update channel stable beta onboarding wizard 關於 版本 更新 通道 引導 精靈" },
+
+    // Fine-grained per-control anchors (#23 Settings Search & Deep-Link Highlight)
+    { id: "ws_enabled", sectionId: "network_ports", controlId: "set-ws-en", schemaKey: "ws.enabled", cat: "CONNECTION", titleKey: "settings.ws_enabled", titleZh: "啟用 WebSocket 跨端伺服器", titleEn: "Enable WebSocket Server", keywords: "ws websocket server enable android 跨端 連線 伺服器" },
+    { id: "ws_port", sectionId: "network_ports", controlId: "set-ws-port", schemaKey: "ws.port", cat: "CONNECTION", titleKey: "settings.ws_port", titleZh: "WebSocket 連接埠 (47826)", titleEn: "WebSocket Port", keywords: "ws.port websocket port 47826 埠號 連接埠" },
+    { id: "http_port", sectionId: "network_ports", controlId: "set-http-port", schemaKey: "httpPort", cat: "CONNECTION", titleKey: "settings.http_port", titleZh: "HTTP 狀態埠 (47825)", titleEn: "HTTP State Port", keywords: "http port 47825 state server 埠號 狀態" },
+    { id: "ws_tls", sectionId: "network_ports", controlId: "set-ws-tls", schemaKey: "ws.tls", cat: "CONNECTION", titleKey: "settings.ws_tls", titleZh: "自簽 TLS 加密連線 (WSS)", titleEn: "Self-Signed TLS (WSS)", keywords: "ws.tls tls wss ssl encrypt 安全 憑證 加密" },
+    { id: "ws_auth_mode", sectionId: "network_ports", controlId: "set-ws-auth", schemaKey: "ws.authMode", cat: "CONNECTION", titleKey: "settings.ws_auth_mode", titleZh: "配對驗證模式 (嚴格 / 相容)", titleEn: "Auth Mode (Strict / Compatible)", keywords: "ws.authMode auth strict compatible token pairing 驗證 嚴格 相容" },
+    { id: "mdns_enabled", sectionId: "network_ports", controlId: "set-mdns-en", schemaKey: "mdns.enabled", cat: "CONNECTION", titleKey: "settings.mdns_enabled", titleZh: "區域網路 mDNS 自動探索廣播", titleEn: "mDNS Discovery Broadcast", keywords: "mdns.enabled mdns bonjour zeroconf discovery lan 廣播 探索" },
+    { id: "ping_heartbeat", sectionId: "network_ports", controlId: "set-ping-int", schemaKey: "link.pingIntervalSec", cat: "CONNECTION", titleKey: "settings.ping_interval", titleZh: "心跳間隔與斷線重連退避", titleEn: "Heartbeat Interval & Reconnect Backoff", keywords: "link.pingIntervalSec link.pingTimeoutSec link.maxBackoffSec heartbeat backoff timeout 心跳 重連" },
+    { id: "pet_hover_mode", sectionId: "pet_hover", controlId: "set-pet-hover", schemaKey: "pet.hoverAction", cat: "PET_FLOATING", titleKey: "settings.hover_action", titleZh: "桌寵懸停 1.5 秒顯示資訊模式", titleEn: "Pet Hover Card Mode (1.5s Dwell)", keywords: "pet.hoverAction hover battery todo notice motto 懸停 資訊卡 電量 待辦" },
+    { id: "pet_click_actions", sectionId: "pet_hover", controlId: "set-pet-click", schemaKey: "pet.clickAction", cat: "PET_FLOATING", titleKey: "settings.click_action", titleZh: "桌寵單擊 / 雙擊 / 中鍵觸發動作", titleEn: "Pet Click / Double / Middle Actions", keywords: "pet.clickAction pet.doubleClickAction pet.middleClickAction click middle mouse 單擊 雙擊 中鍵" },
+    { id: "pet_scale_zoom", sectionId: "pet_scale_widgets", controlId: "set-pet-scale", schemaKey: "appearance.scale", cat: "PET_FLOATING", titleKey: "settings.pet_scale", titleZh: "懸浮桌寵縮放比例 (50%–250%)", titleEn: "Floating Pet Scale (50%–250%)", keywords: "appearance.scale pet.scaleMode scale size zoom 50 250 縮放 大小" },
+    { id: "pet_widget_card", sectionId: "pet_scale_widgets", controlId: "set-widget-en", schemaKey: "widgetCard.enabled", cat: "PET_FLOATING", titleKey: "settings.widget_card_enabled", titleZh: "今日快覽桌面小卡", titleEn: "Today Overview Widget Card", keywords: "widget card overview pinned lock 小卡 今日快覽 鎖定" },
+    { id: "pet_mini_dock", sectionId: "pet_scale_widgets", controlId: "set-dock-en", schemaKey: "miniDock.enabled", cat: "PET_FLOATING", titleKey: "settings.mini_dock_enabled", titleZh: "螢幕貼邊迷你停靠控制列 (Mini Dock)", titleEn: "Screen-Edge Mini Dock Toolbar", keywords: "miniDock mini dock edge snap toolbar 迷你 停靠列 貼邊" },
+    { id: "voice_wake_en", sectionId: "voice_macro", controlId: "set-voice-en", schemaKey: "voice.enabled", cat: "VOICE_MACRO", titleKey: "settings.voice_enabled", titleZh: "離線語音喚醒 (KWS) 與靈敏度", titleEn: "Offline Voice Wake (KWS) & Sensitivity", keywords: "voice.enabled voice.keywordsThreshold voice wake kws sensitivity 語音 喚醒 靈敏度" },
+    { id: "voice_asr_vad", sectionId: "voice_macro", controlId: "set-asr-en", schemaKey: "voice.asrEnabled", cat: "VOICE_MACRO", titleKey: "settings.asr_enabled", titleZh: "離線語音辨識 (ASR) 與 VAD 門檻", titleEn: "Offline Speech Recognition (ASR) & VAD", keywords: "voice.asrEnabled voice.vadThreshold asr vad sherpa onnx 語音辨識" },
+    { id: "voice_tts_vol", sectionId: "voice_macro", controlId: "set-tts-en", schemaKey: "voice.ttsEnabled", cat: "VOICE_MACRO", titleKey: "settings.tts_enabled", titleZh: "離線語音回覆朗讀 (TTS) 與音量", titleEn: "Offline Voice Reply (TTS) & Volume", keywords: "voice.ttsEnabled voice.ttsVolume tts speak volume 朗讀 語音回覆 音量" },
+    { id: "macro_approval", sectionId: "voice_macro", controlId: "set-macro-sync", schemaKey: "macro.syncOnSave", cat: "VOICE_MACRO", titleKey: "settings.macro_sync", titleZh: "巨集存檔同步手機與腳本審批", titleEn: "Macro Phone Sync & Script Approval", keywords: "macro.syncOnSave macro.requireApprovalForScripts macro approval script 巨集 審批 同步" },
+    { id: "notify_monitor", sectionId: "notify_screen", controlId: "set-scr-mode", schemaKey: "notify.screenMode", cat: "NOTIFICATIONS", titleKey: "notify.screen_mode", titleZh: "通知目標螢幕與桌寵音效", titleEn: "Target Monitor & Notification Sound", keywords: "notify.screenMode notify.soundEnabled monitor display sound multi-screen 螢幕 音效 提示音" },
+    { id: "toast_style", sectionId: "toast_custom", controlId: "set-toast-dur", schemaKey: "toast.durationSec", cat: "NOTIFICATIONS", titleKey: "notify.toast_duration", titleZh: "彈窗停留秒數、位置與氣泡持續時間", titleEn: "Toast Duration, Corner Position & Bubble TTL", keywords: "toast.durationSec toast.size toast.position bubble.ttlSec toast bubble ttl 秒數 角落 彈窗" },
+    { id: "dnd_manual", sectionId: "dnd_schedule", controlId: "set-dnd-manual", schemaKey: "dnd", cat: "NOTIFICATIONS", titleKey: "notify.dnd_manual", titleZh: "手動切換勿擾模式", titleEn: "Manual Do Not Disturb", keywords: "dnd quiet mute manual 勿擾 靜音 開關" },
+    { id: "dnd_quiet_hours", sectionId: "dnd_schedule", controlId: "set-dnd-sched-en", schemaKey: "dndSchedule.enabled", cat: "NOTIFICATIONS", titleKey: "notify.dnd_sched_enabled", titleZh: "定時勿擾排程與全螢幕自動靜音", titleEn: "Scheduled Quiet Hours & Fullscreen Auto-Mute", keywords: "dndSchedule.enabled dndSchedule.scheduleStart dndSchedule.fullscreenAutoDnd quiet hours fullscreen 排程 全螢幕 白名單" },
+    { id: "theme_polarity", sectionId: "theme", controlId: "set-theme", schemaKey: "ui.theme", cat: "APPEARANCE", titleKey: "settings.theme_mode", titleZh: "深色 / 淺色 / 跟隨系統色彩模式", titleEn: "Dark / Light / System Color Mode", keywords: "ui.theme theme dark light system color mode polarity 深色 淺色 跟隨系統 主題" },
+    { id: "theme_high_contrast", sectionId: "theme", controlId: "set-hc", schemaKey: "ui.highContrast", cat: "APPEARANCE", titleKey: "settings.high_contrast", titleZh: "高對比文字模式 (WCAG AAA)", titleEn: "High-Contrast Text (WCAG AAA)", keywords: "ui.highContrast contrast accessibility wcag aaa 高對比 無障礙" },
+    { id: "glass_opacity", sectionId: "custom_bg", controlId: "set-op", schemaKey: "ui.surfaceOpacity", cat: "APPEARANCE", titleKey: "settings.surface_opacity", titleZh: "背景桌布、卡片不透明度與毛玻璃模糊", titleEn: "Custom Wallpaper, Surface Opacity & Blur", keywords: "ui.surfaceOpacity ui.scrimAlpha ui.blurLevel ui.bgTheme opacity scrim blur wallpaper 不透明度 透明度 毛玻璃 背景圖" },
+    { id: "accent_hex", sectionId: "accent", controlId: "set-accent-color", schemaKey: "ui.accent", cat: "APPEARANCE", titleKey: "settings.accent_hex", titleZh: "強調色盤與自訂 HEX 色碼", titleEn: "Accent Color Palette & Custom HEX", keywords: "ui.accent ui.accentPreset color hex purple blue green pink cyan 強調色 色碼" },
+    { id: "layout_font", sectionId: "layout", controlId: "set-font-scale", schemaKey: "ui.fontScale", cat: "APPEARANCE", titleKey: "settings.font_scale", titleZh: "介面密度、全域字體大小與卡片圓角", titleEn: "Density, Font Scale & Corner Radius", keywords: "ui.density ui.fontScale ui.bubbleFontScale ui.cardStyle ui.cornerRadius font scale radius density 字級 字體 圓角 密度" },
+    { id: "motion_level", sectionId: "motion", controlId: "set-anim", schemaKey: "ui.animMode", cat: "APPEARANCE", titleKey: "settings.anim_mode", titleZh: "動畫等級與分頁轉場效果", titleEn: "Animation Level & Page Transitions", keywords: "ui.animMode ui.pageTransition animation motion fade slide 動效 動畫 轉場" },
+    { id: "system_locale", sectionId: "language_time", controlId: "set-locale", schemaKey: "ui.locale", cat: "SYSTEM_ABOUT", titleKey: "settings.locale", titleZh: "介面語言 (繁體中文 / English)", titleEn: "Display Language (zh-TW / English)", keywords: "ui.locale ui.language locale language chinese english 語言 繁中 英文" },
+    { id: "system_time_fmt", sectionId: "language_time", controlId: "set-hour12", schemaKey: "time.hour12", cat: "SYSTEM_ABOUT", titleKey: "settings.hour12", titleZh: "時間格式 (12h / 24h) 與通知摘要長度", titleEn: "Time Format (12h / 24h) & Preview Length", keywords: "time.hour12 time.previewLength clock hour12 preview 時間 12小時 24小時 摘要" },
+    { id: "system_startup", sectionId: "window_startup", controlId: "set-autostart", schemaKey: "autostart", cat: "SYSTEM_ABOUT", titleKey: "settings.autostart", titleZh: "Windows 開機自啟、啟動分頁與關閉行為", titleEn: "Windows Autostart, Startup Tab & Close Behavior", keywords: "autostart ui.startupTab ui.closeBehavior ui.splash ui.useCustomTitleBar startup tray 開機自啟 關閉 系統匣 啟動頁" },
+    { id: "system_hotkey", sectionId: "shortcuts", controlId: "set-hk-preset", schemaKey: "hotkey.enabled", cat: "SYSTEM_ABOUT", titleKey: "settings.hotkey_enabled", titleZh: "全域命令列快捷鍵 (Ctrl+K) 與快速鍵總覽", titleEn: "Global Hotkey (Ctrl+K) & Shortcut Catalog", keywords: "hotkey.enabled hotkey.label shortcut ctrl+k palette 熱鍵 快捷鍵" },
+    { id: "system_reset", sectionId: "backup_reset", controlId: "set-reset-all", schemaKey: "backup", cat: "SYSTEM_ABOUT", titleKey: "settings.reset_all", titleZh: "重設外觀 / 重設全部設定 / 匯出備份", titleEn: "Backup Export, Import & Factory Reset", keywords: "backup export import reset config folder log 備份 匯出 匯入 重設 還原" },
+    { id: "system_updates", sectionId: "about_updates", controlId: "set-check-upd", schemaKey: "update.channel", cat: "SYSTEM_ABOUT", titleKey: "settings.update_channel", titleZh: "檢查版本更新、更新通道與新手引導精靈", titleEn: "App Updates, Channel & Onboarding Tour", keywords: "update.channel update beta stable onboarding wizard about version 更新 檢查更新 引導 關於" },
   ];
 
   var BG_THEMES = ["midnight", "aurora", "obsidian", "deep_ocean"];
@@ -83,6 +122,61 @@
     { id: "quit", key: "pet.menu.quit" },
   ];
 
+  // Android SettingsCatalog.kt IDs + Desktop C1 schema paths -> Desktop anchor entry
+  var ANCHOR_ALIASES = {
+    theme_mode: "theme_polarity",
+    accent_palette: "accent_hex",
+    high_contrast: "theme_high_contrast",
+    motion_mode: "motion_level",
+    custom_background: "glass_opacity",
+    app_language: "system_locale",
+    quick_pet: "pet_scale_zoom",
+    voice_wake: "voice_wake_en",
+    tts_dnd: "dnd_quiet_hours",
+    db_backup: "system_reset",
+    updates: "system_updates",
+    replay_onboarding: "system_updates",
+    about: "about_updates",
+    "link.celebrationEnabled": "firewall_link",
+    "dndSchedule.scheduleStart": "dnd_quiet_hours",
+    "dndSchedule.scheduleEnd": "dnd_quiet_hours",
+    "dndSchedule.fullscreenAutoDnd": "dnd_quiet_hours",
+    "dndSchedule.whitelist": "dnd_quiet_hours",
+    "pet.clickAction": "pet_click_actions",
+    "pet.doubleClickAction": "pet_click_actions",
+    "pet.middleClickAction": "pet_click_actions",
+    "pet.radialActions": "pet_radial",
+    "pet.residentEnabled": "pet_scale_widgets",
+    "ui.bgTheme": "theme",
+    "ui.scrimAlpha": "glass_opacity",
+    "ui.blurLevel": "glass_opacity",
+    "ui.accentPreset": "accent_hex",
+    "ui.density": "layout_font",
+    "ui.bubbleFontScale": "layout_font",
+    "ui.cardStyle": "layout_font",
+    "ui.cornerRadius": "layout_font",
+    "ui.pageTransition": "motion_level",
+    "ui.language": "system_locale",
+    "ui.startupTab": "system_startup",
+    "ui.closeBehavior": "system_startup",
+    "ui.useCustomTitleBar": "system_startup",
+    "ui.splash": "system_startup",
+    "link.pingTimeoutSec": "ping_heartbeat",
+    "link.maxBackoffSec": "ping_heartbeat",
+    "link.mdnsName": "mdns_enabled",
+    "voice.keywordsThreshold": "voice_wake_en",
+    "voice.vadThreshold": "voice_asr_vad",
+    "voice.ttsVolume": "voice_tts_vol",
+    "macro.requireApprovalForScripts": "macro_approval",
+    "notify.soundEnabled": "notify_monitor",
+    "toast.size": "toast_style",
+    "toast.position": "toast_style",
+    "toast.contentLevel": "toast_style",
+    "toast.bgColor": "toast_style",
+    "bubble.ttlSec": "toast_style",
+    "time.previewLength": "system_time_fmt",
+  };
+
   var _activeCat = "CONNECTION";
   var _searchQuery = "";
 
@@ -95,16 +189,77 @@
       .replace(/'/g, "&#39;");
   }
 
+  function resolveAnchor(rawAnchor) {
+    var raw = String(rawAnchor || "").trim();
+    if (!raw) return null;
+    var mappedId = ANCHOR_ALIASES[raw] || raw;
+    var found = null;
+    for (var i = 0; i < CATALOG.length; i++) {
+      var item = CATALOG[i];
+      if (item.id === mappedId || item.schemaKey === raw || item.controlId === raw) {
+        found = item;
+        break;
+      }
+    }
+    if (!found) {
+      var hits = searchSettings(raw);
+      if (hits.length) found = hits[0];
+    }
+    if (!found) return null;
+    return {
+      cat: found.cat,
+      entryId: found.sectionId || found.id,
+      controlId: found.controlId || "",
+      catalogId: found.id,
+      titleKey: found.titleKey,
+      titleZh: found.titleZh,
+      titleEn: found.titleEn,
+    };
+  }
+
+  function scoreCatalogEntry(entry, tokens, fullQuery) {
+    var eid = String(entry.id || "").toLowerCase();
+    var sk = String(entry.schemaKey || "").toLowerCase();
+    var tz = String(entry.titleZh || "").toLowerCase();
+    var te = String(entry.titleEn || "").toLowerCase();
+    var kw = String(entry.keywords || "").toLowerCase();
+    var hay = eid + " " + sk + " " + tz + " " + te + " " + kw;
+
+    for (var i = 0; i < tokens.length; i++) {
+      if (hay.indexOf(tokens[i]) < 0) return -1;
+    }
+
+    var score = 0;
+    if (eid === fullQuery || sk === fullQuery) score += 220;
+    else if (tz === fullQuery || te === fullQuery) score += 170;
+    else if (sk.indexOf(fullQuery) === 0 || eid.indexOf(fullQuery) === 0) score += 110;
+    else if (tz.indexOf(fullQuery) >= 0 || te.indexOf(fullQuery) >= 0) score += 70;
+
+    tokens.forEach(function (tok) {
+      if (tz.indexOf(tok) >= 0 || te.indexOf(tok) >= 0) score += 24;
+      else if (sk.indexOf(tok) >= 0 || eid.indexOf(tok) >= 0) score += 18;
+      else score += 8;
+    });
+    return score;
+  }
+
   function searchSettings(query) {
     var q = String(query || "").trim().toLowerCase();
     if (!q) return [];
-    return CATALOG.filter(function (entry) {
-      return (
-        entry.titleZh.toLowerCase().indexOf(q) >= 0 ||
-        entry.titleEn.toLowerCase().indexOf(q) >= 0 ||
-        entry.keywords.toLowerCase().indexOf(q) >= 0
-      );
+    var tokens = q.split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+    var scored = [];
+    for (var i = 0; i < CATALOG.length; i++) {
+      var sc = scoreCatalogEntry(CATALOG[i], tokens, q);
+      if (sc >= 0) {
+        scored.push({ entry: CATALOG[i], score: sc, idx: i });
+      }
+    }
+    scored.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.idx - b.idx;
     });
+    return scored.map(function (item) { return item.entry; });
   }
 
   function formatTimeSample(dateObj, hour12) {
@@ -125,9 +280,14 @@
     st.textContent =
       ".set-search-bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--popup-bg);border:1px solid var(--border);border-radius:var(--card-radius);backdrop-filter:blur(var(--glass-blur))}" +
       ".set-search-input{flex:1;min-width:160px}" +
-      ".set-search-results{display:flex;flex-direction:column;gap:6px;margin-top:8px}" +
+      ".set-kbd{display:inline-flex;align-items:center;padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface-elevated);color:var(--text-secondary);font-size:11px;font-family:var(--font-mono,monospace)}" +
+      ".set-search-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}" +
+      ".set-search-results{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:280px;overflow-y:auto}" +
       ".set-search-hit{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elevated);color:var(--text-primary);cursor:pointer;text-align:left}" +
-      ".set-search-hit:hover{border-color:var(--accent);background:var(--selected-bg)}" +
+      ".set-search-hit:hover,.set-search-hit.is-focused{border-color:var(--accent);background:var(--selected-bg)}" +
+      ".set-hit-meta{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}" +
+      ".set-located-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:8px;border-radius:10px;border:1px solid var(--accent);background:var(--selected-bg);color:var(--text-primary);font-size:12.5px}" +
+      ".set-located-banner.hidden{display:none}" +
       ".set-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;align-items:start}" +
       "@media(max-width:860px){.set-layout{grid-template-columns:1fr}}" +
       ".set-cat-rail{position:sticky;top:68px;display:flex;flex-direction:column;gap:5px;padding:8px}" +
@@ -137,8 +297,8 @@
       ".set-pane{display:flex;flex-direction:column;gap:var(--list-gap)}" +
       ".set-radial-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px;width:100%}" +
       ".set-radial-item{display:flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface-elevated);font-size:12px;cursor:pointer}" +
-      "@keyframes setPulse{0%{box-shadow:0 0 0 2px var(--accent),0 0 18px var(--accent)}100%{box-shadow:none}}" +
-      ".set-highlight-pulse{border-color:var(--accent)!important;animation:setPulse 1.8s ease-out}" +
+      "@keyframes setPulse{0%{box-shadow:0 0 0 2px var(--accent),0 0 18px var(--accent)}100%{box-shadow:0 0 0 1px rgba(167,139,250,0.45)}}" +
+      ".set-highlight-pulse{border-color:var(--accent)!important;border-radius:10px;background:rgba(167,139,250,0.09);animation:setPulse 1.8s ease-out forwards}" +
       ".set-modal-bg{position:fixed;inset:0;z-index:8800;background:rgba(5,9,18,0.68);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:18px}" +
       ".set-modal{width:min(440px,95vw);background:var(--popup-bg);border:1px solid var(--error);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}";
     document.head.appendChild(st);
@@ -637,12 +797,19 @@
       '<div class="set-search-bar">' +
       '  <span>🔍</span>' +
       '  <input id="set-search-input" class="set-search-input" type="search" value="' + esc(_searchQuery) + '" placeholder="' + esc(t("settings.search_placeholder", "Search settings…")) + '" />' +
+      '  <kbd class="set-kbd" title="' + esc(t("settings.search_shortcut_hint", "Press / to search")) + '">/</kbd>' +
       '  <button id="set-search-clear" type="button" class="btn sm">' + esc(t("settings.search_clear", "Clear")) + '</button>' +
       '</div>' +
       '<div id="set-search-panel"></div>' +
       '<div class="set-layout">' +
       '  <aside class="card set-cat-rail">' + catButtons + '</aside>' +
-      '  <div id="set-cat-stage" class="set-pane">' + renderCategoryPane(_activeCat, ctx, null) + '</div>' +
+      '  <div class="set-stage-col">' +
+      '    <div id="set-located-banner" class="set-located-banner hidden" role="status">' +
+      '      <span id="set-located-text"></span>' +
+      '      <button id="set-located-dismiss" type="button" class="btn sm">' + esc(t("settings.located_dismiss", "Dismiss")) + '</button>' +
+      '    </div>' +
+      '    <div id="set-cat-stage" class="set-pane">' + renderCategoryPane(_activeCat, ctx, null) + '</div>' +
+      '  </div>' +
       '</div>'
     );
   }
@@ -652,19 +819,45 @@
     injectStyles();
     var alive = true;
     var extras = { network: null, notify: null, petCfg: null, widget: null, dock: null };
+    var _searchFocusIdx = -1;
+    var _currentHits = [];
+    var _pendingHighlight = null;
     function qs(sel) { return rootEl.querySelector(sel); }
 
     function previewTheme(patch) {
       var st = ctx.getState();
       if (!st || !st.config) return;
-      var ui = st.config.ui || (st.config.ui = {});
-      Object.assign(ui, patch || {});
-      if (ctx.applyTheme) ctx.applyTheme(ui, st.customBgDataUrl || "");
+      var uiState = st.config.ui || (st.config.ui = {});
+      Object.assign(uiState, patch || {});
+      if (ctx.applyTheme) ctx.applyTheme(uiState, st.customBgDataUrl || "");
     }
 
     async function saveSetting(key, val, uiPatch) {
       if (uiPatch) previewTheme(uiPatch);
       if (ctx.safeCall) await ctx.safeCall("set_setting", key, val);
+    }
+
+    function updateLocatedBanner(visible, text) {
+      var banner = qs("#set-located-banner");
+      var txtEl = qs("#set-located-text");
+      if (!banner) return;
+      if (!visible) {
+        banner.classList.add("hidden");
+        return;
+      }
+      var t = ctx.t || function (_k, fb) { return fb || ""; };
+      if (txtEl) {
+        txtEl.textContent = "📍 " + t("settings.located_banner", "Located setting: {label}", { label: text || "" });
+      }
+      banner.classList.remove("hidden");
+    }
+
+    function activateSearchHit(idx) {
+      var hit = _currentHits[idx];
+      if (!hit) return;
+      var t = ctx.t || function (_k, fb) { return fb || ""; };
+      var hitLabel = t(hit.titleKey, hit.titleEn || hit.titleZh || hit.id);
+      selectCategory(hit.cat, hit.sectionId || hit.id, hit.controlId || "", hitLabel);
     }
 
     function renderSearchBox() {
@@ -673,11 +866,14 @@
       var t = ctx.t || function (_k, fb) { return fb || ""; };
       var q = String(_searchQuery || "").trim();
       if (!q) {
+        _currentHits = [];
+        _searchFocusIdx = -1;
         panel.innerHTML = "";
         return;
       }
-      var hits = searchSettings(q);
-      if (!hits.length) {
+      _currentHits = searchSettings(q);
+      if (!_currentHits.length) {
+        _searchFocusIdx = -1;
         panel.innerHTML =
           '<div id="set-search-empty" class="card">' +
           '  <div class="card-head"><h3>' + esc(t("settings.search_empty_title", "No matching settings")) + '</h3>' +
@@ -692,38 +888,68 @@
         });
         return;
       }
-      var rowsHtml = hits.map(function (h) {
+      if (_searchFocusIdx >= _currentHits.length) _searchFocusIdx = 0;
+      var rowsHtml = _currentHits.map(function (h, i) {
         var catObj = CATEGORIES.find(function (c) { return c.id === h.cat; });
         var catLbl = catObj ? t(catObj.titleKey, catObj.titleEn) : h.cat;
-        return '<button type="button" class="set-search-hit" data-hit-id="' + h.id + '" data-hit-cat="' + h.cat + '">' +
+        var keyBadge = h.schemaKey ? ('<span class="set-kbd">' + esc(h.schemaKey) + '</span>') : "";
+        var focusCls = i === _searchFocusIdx ? " is-focused" : "";
+        return '<button type="button" class="set-search-hit' + focusCls + '" data-hit-idx="' + i + '" data-hit-id="' + esc(h.sectionId || h.id) + '" data-ctrl-id="' + esc(h.controlId || "") + '" data-hit-cat="' + esc(h.cat) + '">' +
           '<span>' + esc(t(h.titleKey, h.titleEn)) + '</span>' +
-          '<span class="badge">' + esc(catLbl) + '</span></button>';
+          '<span class="set-hit-meta">' + keyBadge + '<span class="badge">' + esc(catLbl) + '</span></span></button>';
       }).join("");
       panel.innerHTML =
-        '<div class="card"><div class="muted">' + esc(t("settings.search_results", "{count} match(es)", { count: hits.length })) + '</div>' +
-        '<div class="set-search-results">' + rowsHtml + '</div></div>';
+        '<div class="card">' +
+        '  <div class="set-search-head">' +
+        '    <span class="muted">' + esc(t("settings.search_results", "{count} match(es)", { count: _currentHits.length })) + '</span>' +
+        '    <span class="muted" style="font-size:11.5px">' + esc(t("settings.search_kbd_hint", "↑↓ Navigate · Enter Jump · Esc Clear")) + '</span>' +
+        '  </div>' +
+        '  <div class="set-search-results">' + rowsHtml + '</div>' +
+        '</div>';
       panel.querySelectorAll(".set-search-hit").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          var targetCat = btn.getAttribute("data-hit-cat") || "CONNECTION";
-          var targetId = btn.getAttribute("data-hit-id") || "";
-          selectCategory(targetCat, targetId);
+          var hitIdx = Number(btn.getAttribute("data-hit-idx"));
+          if (Number.isFinite(hitIdx)) {
+            _searchFocusIdx = hitIdx;
+            activateSearchHit(hitIdx);
+          } else {
+            var targetCat = btn.getAttribute("data-hit-cat") || "CONNECTION";
+            var targetId = btn.getAttribute("data-hit-id") || "";
+            var ctrlId = btn.getAttribute("data-ctrl-id") || "";
+            selectCategory(targetCat, targetId, ctrlId, btn.textContent || "");
+          }
         });
       });
     }
 
-    function highlightEntry(entryId) {
-      if (!entryId) return;
-      var el = qs("#set-entry-" + entryId);
-      if (!el) return;
-      if (typeof el.scrollIntoView === "function") el.scrollIntoView({ behavior: "smooth", block: "center" });
-      if (el.classList) {
-        el.classList.remove("set-highlight-pulse");
-        el.classList.add("set-highlight-pulse");
+    function highlightEntry(entryId, controlId, label) {
+      if (!entryId && !controlId) return;
+      _pendingHighlight = {
+        cat: _activeCat,
+        entryId: entryId || "",
+        controlId: controlId || "",
+        label: label || entryId || controlId,
+      };
+      updateLocatedBanner(true, _pendingHighlight.label);
+      var ctrlNode = controlId ? qs("#" + controlId) : null;
+      var rowNode = (ctrlNode && typeof ctrlNode.closest === "function") ? (ctrlNode.closest(".row") || ctrlNode.closest(".ctrl")) : null;
+      var secNode = entryId ? qs("#set-entry-" + entryId) : null;
+      var targetEl = rowNode || ctrlNode || secNode;
+      if (!targetEl) return;
+      if (typeof targetEl.scrollIntoView === "function") targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (targetEl.classList) {
+        targetEl.classList.remove("set-highlight-pulse");
+        void targetEl.offsetWidth;
+        targetEl.classList.add("set-highlight-pulse");
       }
     }
 
-    function selectCategory(catId, focusEntryId) {
+    function selectCategory(catId, focusEntryId, controlId, label) {
       _activeCat = catId;
+      if (!focusEntryId && !controlId) {
+        _pendingHighlight = null;
+        updateLocatedBanner(false, "");
+      }
       rootEl.querySelectorAll(".set-cat-btn").forEach(function (b) {
         if (b.classList) b.classList.toggle("active", b.getAttribute("data-cat") === catId);
       });
@@ -731,7 +957,7 @@
       if (stage) {
         stage.innerHTML = renderCategoryPane(catId, ctx, extras);
         bindPaneEvents();
-        if (focusEntryId) highlightEntry(focusEntryId);
+        if (focusEntryId || controlId) highlightEntry(focusEntryId, controlId, label);
       }
     }
 
@@ -1179,18 +1405,113 @@
       });
     });
 
-    if (qs("#set-search-input")) qs("#set-search-input").addEventListener("input", function () {
-      _searchQuery = qs("#set-search-input").value || "";
-      renderSearchBox();
-    });
+    var searchInput = qs("#set-search-input");
+    if (searchInput) {
+      searchInput.addEventListener("input", function () {
+        _searchQuery = searchInput.value || "";
+        _searchFocusIdx = -1;
+        renderSearchBox();
+      });
+      searchInput.addEventListener("keydown", function (kbdEvt) {
+        if (!_currentHits.length) {
+          if (kbdEvt.key === "Escape" && _searchQuery) {
+            _searchQuery = "";
+            searchInput.value = "";
+            renderSearchBox();
+          }
+          return;
+        }
+        if (kbdEvt.key === "ArrowDown") {
+          kbdEvt.preventDefault();
+          _searchFocusIdx = (_searchFocusIdx + 1) % _currentHits.length;
+          renderSearchBox();
+        } else if (kbdEvt.key === "ArrowUp") {
+          kbdEvt.preventDefault();
+          _searchFocusIdx = (_searchFocusIdx <= 0 ? _currentHits.length - 1 : _searchFocusIdx - 1);
+          renderSearchBox();
+        } else if (kbdEvt.key === "Enter") {
+          kbdEvt.preventDefault();
+          var targetIdx = _searchFocusIdx >= 0 ? _searchFocusIdx : 0;
+          activateSearchHit(targetIdx);
+        } else if (kbdEvt.key === "Escape") {
+          kbdEvt.preventDefault();
+          _searchQuery = "";
+          _searchFocusIdx = -1;
+          searchInput.value = "";
+          renderSearchBox();
+        }
+      });
+    }
     if (qs("#set-search-clear")) qs("#set-search-clear").addEventListener("click", function () {
       _searchQuery = "";
+      _searchFocusIdx = -1;
       if (qs("#set-search-input")) qs("#set-search-input").value = "";
       renderSearchBox();
     });
+    if (qs("#set-located-dismiss")) qs("#set-located-dismiss").addEventListener("click", function () {
+      _pendingHighlight = null;
+      updateLocatedBanner(false, "");
+      rootEl.querySelectorAll(".set-highlight-pulse").forEach(function (node) {
+        if (node.classList) node.classList.remove("set-highlight-pulse");
+      });
+    });
+
+    function applyRouteParams(paramObj) {
+      if (!paramObj || typeof paramObj !== "object") return;
+      if (paramObj.q != null && String(paramObj.q).trim()) {
+        _searchQuery = String(paramObj.q).trim();
+        if (searchInput) searchInput.value = _searchQuery;
+      }
+      if (paramObj.anchor) {
+        var resolved = resolveAnchor(paramObj.anchor);
+        if (resolved) {
+          var t = ctx.t || function (_k, fb) { return fb || ""; };
+          var lbl = t(resolved.titleKey, resolved.titleEn || resolved.titleZh || resolved.catalogId);
+          selectCategory(resolved.cat, resolved.entryId, resolved.controlId, lbl);
+        }
+      }
+      renderSearchBox();
+    }
+
+    function handleWindowKeydown(kbdEvt) {
+      if (!alive || !kbdEvt) return;
+      var kLow = String(kbdEvt.key || "").toLowerCase();
+      if ((kbdEvt.ctrlKey || kbdEvt.metaKey) && kLow === "f") {
+        if (searchInput) {
+          kbdEvt.preventDefault();
+          searchInput.focus();
+          if (typeof searchInput.select === "function") searchInput.select();
+        }
+        return;
+      }
+      if (kbdEvt.key === "/" && !kbdEvt.ctrlKey && !kbdEvt.metaKey && !kbdEvt.altKey) {
+        var activeTag = document.activeElement && document.activeElement.tagName
+          ? document.activeElement.tagName.toLowerCase()
+          : "";
+        if (activeTag !== "input" && activeTag !== "textarea" && activeTag !== "select" && searchInput) {
+          kbdEvt.preventDefault();
+          searchInput.focus();
+          if (typeof searchInput.select === "function") searchInput.select();
+        }
+      }
+    }
+
+    function handlePageParams(ev) {
+      if (!alive || !ev || !ev.detail) return;
+      if (ev.detail.pageId === "settings" && ev.detail.params) {
+        applyRouteParams(ev.detail.params);
+      }
+    }
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("keydown", handleWindowKeydown);
+      window.addEventListener("page.params", handlePageParams);
+    }
 
     renderSearchBox();
     bindPaneEvents();
+    var initialParams = typeof ctx.consumePageParams === "function" ? ctx.consumePageParams("settings") : null;
+    if (initialParams) applyRouteParams(initialParams);
 
     // Hydrate dynamic Shell 2 settings asynchronously without blocking initial render (anti-blank)
     Promise.all([
@@ -1210,11 +1531,18 @@
       if (stage) {
         stage.innerHTML = renderCategoryPane(_activeCat, ctx, extras);
         bindPaneEvents();
+        if (_pendingHighlight && _pendingHighlight.cat === _activeCat) {
+          highlightEntry(_pendingHighlight.entryId, _pendingHighlight.controlId, _pendingHighlight.label);
+        }
       }
     }).catch(function () {});
 
     return function unmount() {
       alive = false;
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("keydown", handleWindowKeydown);
+        window.removeEventListener("page.params", handlePageParams);
+      }
     };
   }
 
@@ -1226,6 +1554,7 @@
     title: "Settings",
     CATEGORIES: CATEGORIES,
     CATALOG: CATALOG,
+    resolveAnchor: resolveAnchor,
     searchSettings: searchSettings,
     formatTimeSample: formatTimeSample,
     render: renderPage,

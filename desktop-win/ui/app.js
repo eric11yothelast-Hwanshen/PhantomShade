@@ -533,10 +533,54 @@
     }
   }
 
+  var _pendingPageParams = {};
+
+  function parseHashRoute(rawInput) {
+    var src = rawInput != null
+      ? String(rawInput)
+      : (typeof location !== "undefined" ? String(location.hash || "") : "");
+    var cleaned = src.replace(/^#?\/?/, "").trim();
+    if (!cleaned) return { pageId: "", params: {}, hasParams: false };
+    var qIdx = cleaned.indexOf("?");
+    var pageId = (qIdx >= 0 ? cleaned.slice(0, qIdx) : cleaned).trim();
+    var qsStr = qIdx >= 0 ? cleaned.slice(qIdx + 1) : "";
+    var params = {};
+    if (qsStr) {
+      qsStr.split("&").forEach(function (pair) {
+        if (!pair) return;
+        var eq = pair.indexOf("=");
+        var k = eq >= 0 ? pair.slice(0, eq) : pair;
+        var v = eq >= 0 ? pair.slice(eq + 1) : "";
+        try { k = decodeURIComponent(k.replace(/\+/g, " ")); } catch (_) {}
+        try { v = decodeURIComponent(v.replace(/\+/g, " ")); } catch (_) {}
+        if (k) params[k] = v;
+      });
+    }
+    return { pageId: pageId, params: params, hasParams: Object.keys(params).length > 0 };
+  }
+
+  function encodeHashQuery(params) {
+    if (!params || typeof params !== "object") return "";
+    var parts = [];
+    Object.keys(params).forEach(function (k) {
+      var val = params[k];
+      if (val != null && val !== "") {
+        parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(String(val)));
+      }
+    });
+    return parts.join("&");
+  }
+
+  function consumePageParams(pageId) {
+    var pid = String(pageId || _activePageId || "").trim();
+    if (!pid || !Object.prototype.hasOwnProperty.call(_pendingPageParams, pid)) return null;
+    var out = _pendingPageParams[pid];
+    delete _pendingPageParams[pid];
+    return out;
+  }
+
   function parseHashPageId() {
-    if (typeof location === "undefined") return "";
-    var raw = String(location.hash || "").replace(/^#\/?/, "").split("?")[0].trim();
-    return raw;
+    return parseHashRoute().pageId;
   }
 
   function makePageContext() {
@@ -550,7 +594,8 @@
       toast: b ? b.showToast : function () {},
       renderSkeleton: b ? b.renderSkeleton : function () {},
       renderError: b ? b.renderErrorCard : function () {},
-      navigate: function (id) { return appApi.navigate(id); },
+      navigate: function (id, opts) { return appApi.navigate(id, opts); },
+      consumePageParams: function (id) { return consumePageParams(id || _activePageId); },
       applyTheme: applyTheme,
     };
   }
@@ -925,9 +970,9 @@
     });
 
     window.addEventListener("hashchange", function () {
-      var hid = parseHashPageId();
-      if (hid && hid !== _activePageId && registry.getPage(hid)) {
-        appApi.navigate(hid, { skipHash: true });
+      var parsed = parseHashRoute();
+      if (parsed.pageId && registry.getPage(parsed.pageId) && (parsed.pageId !== _activePageId || parsed.hasParams)) {
+        appApi.navigate(parsed.pageId, { skipHash: true, params: parsed.hasParams ? parsed.params : null });
       }
     });
 
@@ -944,14 +989,33 @@
     },
     listPages: function () { return registry.listPages(); },
     getActivePageId: function () { return _activePageId; },
+    consumePageParams: function (id) { return consumePageParams(id || _activePageId); },
+    parseHashRoute: parseHashRoute,
     getState: function () { return _state; },
     navigate: function (id, opts) {
-      var target = String(id || "").trim();
+      var parsed = parseHashRoute(id);
+      var target = parsed.pageId;
       var pg = registry.getPage(target) || registry.listPages()[0];
       if (!pg) return false;
+      var mergedParams = Object.assign({}, parsed.params || {}, (opts && opts.params) || {});
+      var hasParams = Object.keys(mergedParams).length > 0;
+      if (hasParams) {
+        _pendingPageParams[pg.id] = mergedParams;
+      }
+      var qsSuffix = hasParams ? ("?" + encodeHashQuery(mergedParams)) : "";
+      var nextHash = "#/" + pg.id + qsSuffix;
+      var samePage = _activePageId === pg.id;
+      if (samePage && hasParams && !(opts && opts.forceRerender) && _initialized) {
+        if (!(opts && opts.skipHash) && typeof location !== "undefined" && location.hash !== nextHash) {
+          location.hash = nextHash;
+        }
+        if (typeof window !== "undefined" && typeof CustomEvent === "function") {
+          window.dispatchEvent(new CustomEvent("page.params", { detail: { pageId: pg.id, params: mergedParams } }));
+        }
+        return true;
+      }
       _activePageId = pg.id;
       if (!(opts && opts.skipHash) && typeof location !== "undefined") {
-        var nextHash = "#/" + pg.id;
         if (location.hash !== nextHash) location.hash = nextHash;
       }
       renderCurrentPage(false);
@@ -962,10 +1026,10 @@
       return true;
     },
     toggleSidebar: async function () {
-      var ui = (_state && _state.config && _state.config.ui) || {};
-      var next = !Boolean(ui.sidebarCollapsed);
-      ui.sidebarCollapsed = next;
-      applySidebarLayout(ui);
+      var uiCfgObj = (_state && _state.config && _state.config.ui) || {};
+      var next = !Boolean(uiCfgObj.sidebarCollapsed);
+      uiCfgObj.sidebarCollapsed = next;
+      applySidebarLayout(uiCfgObj);
       var b = bridge();
       if (b) {
         await b.safeBridgeCallWithOptions("set_setting", ["ui.sidebarCollapsed", next], { silent: true }).catch(function () {});
@@ -1008,7 +1072,8 @@
 
       var stage = document.getElementById("page-stage");
       var b = bridge();
-      var hashId = parseHashPageId();
+      var initialRoute = parseHashRoute();
+      var hashId = initialRoute.pageId;
 
       // Render skeleton immediately before waiting on pywebview bridge (C2 anti-blank guarantee)
       if (stage && b) b.renderSkeleton(stage, 3);
@@ -1018,7 +1083,11 @@
         await appApi.refreshShellState();
         var uiCfg = (_state && _state.config && _state.config.ui) || {};
         var initialTab = hashId || uiCfg.startupTab || "home";
-        appApi.navigate(registry.getPage(initialTab) ? initialTab : "home");
+        var targetPage = registry.getPage(initialTab) ? initialTab : "home";
+        appApi.navigate(targetPage, {
+          skipHash: initialRoute.hasParams && targetPage === hashId,
+          params: (initialRoute.hasParams && targetPage === hashId) ? initialRoute.params : null,
+        });
       } catch (err) {
         if (stage && b) {
           b.renderErrorCard(stage, err.message || String(err), function () {
