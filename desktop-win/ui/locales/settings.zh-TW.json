@@ -206,5 +206,7 @@
   "settings.onboard_test_voice": "啟動語音喚醒",
   "settings.onboard_test_notify": "發送測試通知",
   "settings.onboard_fw_ok": "防火牆規則已放行",
-  "settings.onboard_fw_missing": "尚未偵測到防火牆放行規則，請點擊一鍵放行"
+  "settings.onboard_fw_missing": "尚未偵測到防火牆放行規則，請點擊一鍵放行",
+  "settings.link_celebration": "QR 配對成功慶祝動效",
+  "settings.link_celebration_desc": "手機配對完成時顯示桌面慶祝彈窗與桌寵開心反應"
 }

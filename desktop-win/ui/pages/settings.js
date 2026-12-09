@@ -172,6 +172,8 @@
       var pingTo = net.pingTimeoutSec || (cfg.link && cfg.link.pingTimeoutSec) || 60;
       var maxBo = net.maxBackoffSec || (cfg.link && cfg.link.maxBackoffSec) || 30;
 
+      var linkCfg = cfg.link || {};
+      var celEn = linkCfg.celebrationEnabled !== false;
       return (
         '<section id="set-entry-network_ports" class="card">' +
         '  <div class="card-head"><h3>' + esc(t("settings.sec.network", "Ports, Heartbeat & Reconnect Backoff")) + '</h3>' +
@@ -204,6 +206,8 @@
         '</section>' +
         '<section id="set-entry-firewall_link" class="card">' +
         '  <h3>' + esc(t("settings.sec.firewall_link", "Cross-Device Pairing & Firewall")) + '</h3>' +
+        '  <div class="row"><div class="row-label"><label for="set-link-celebration">' + esc(t("settings.link_celebration", "Pairing Success Celebration")) + '</label><span class="muted">' + esc(t("settings.link_celebration_desc", "Show celebration toast and pet animation after QR pairing")) + '</span></div>' +
+        '    <input id="set-link-celebration" type="checkbox"' + (celEn ? " checked" : "") + ' /></div>' +
         '  <div class="ctrl"><button id="set-open-pairing" type="button" class="btn">' + esc(t("settings.open_pairing", "Open Link & Firewall Page")) + '</button></div>' +
         '</section>'
       );
@@ -796,6 +800,9 @@
           if (qs("#set-net-msg")) qs("#set-net-msg").textContent = msg;
           ctx.toast(msg, "success");
         }
+      });
+      if (qs("#set-link-celebration")) qs("#set-link-celebration").addEventListener("change", function () {
+        saveSetting("link.celebrationEnabled", Boolean(qs("#set-link-celebration").checked));
       });
       if (qs("#set-open-pairing")) qs("#set-open-pairing").addEventListener("click", function () { ctx.navigate("link"); });
 

@@ -119,6 +119,7 @@ class WsServer:
         audit_log: AuditLog | None = None,
         tls_material: TlsMaterial | None = None,
         use_tls: bool | None = None,
+        on_device_paired: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         ws_cfg = cfg.get("ws", {}) if isinstance(cfg, dict) else {}
         link_cfg = cfg.get("link", {}) if isinstance(cfg, dict) else {}
@@ -138,6 +139,7 @@ class WsServer:
         self.on_command = on_command
         self.on_pet_state = on_pet_state
         self.on_approval_response = on_approval_response
+        self.on_device_paired = on_device_paired
         self.on_bubble: Callable[[str, str], None] = lambda text, level: None  # injected by main thread
 
         self._clients: set = set()
@@ -772,6 +774,17 @@ class WsServer:
                     dst=src,
                 ),
             )
+            if reason in ("paired", "repaired") and callable(self.on_device_paired):
+                try:
+                    self.on_device_paired(
+                        {
+                            "deviceId": eff_id,
+                            "deviceName": rec.get("name", device_name),
+                            "reason": reason,
+                        }
+                    )
+                except Exception:
+                    log.debug("on_device_paired callback failed", exc_info=True)
             return
 
         if auth_mode == "compatible":

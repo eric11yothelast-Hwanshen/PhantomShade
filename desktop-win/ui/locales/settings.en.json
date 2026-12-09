@@ -206,5 +206,7 @@
   "settings.onboard_test_voice": "Start Voice Wake",
   "settings.onboard_test_notify": "Send Test Notification",
   "settings.onboard_fw_ok": "Firewall rule active",
-  "settings.onboard_fw_missing": "Firewall rule not detected — allow access for phone pairing"
+  "settings.onboard_fw_missing": "Firewall rule not detected — allow access for phone pairing",
+  "settings.link_celebration": "Pairing Success Celebration",
+  "settings.link_celebration_desc": "Play celebration toast and pet animation when QR pairing succeeds"
 }

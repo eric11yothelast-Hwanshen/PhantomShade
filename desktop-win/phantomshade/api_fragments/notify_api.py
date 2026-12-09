@@ -189,6 +189,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
             "ttlMs": dur_sec * 1000,
             "hour12": bool(config_schema.get_by_path(cfg, "time.hour12", False)),
             "soundEnabled": bool(config_schema.get_by_path(cfg, "notify.soundEnabled", True)),
+            "celebration": bool(payload.get("celebration", False)),
             "ts": now_ms,
             "x": tx,
             "y": ty,
@@ -497,6 +498,99 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         )
         return json.dumps({"items": list(reversed(rows)), "total": len(rows)}, ensure_ascii=False)
 
+    def trigger_pairing_celebration(self, device_name: str = "", force: bool = False) -> str:
+        """Dispatch desktop pairing celebration (toast + pet reaction + SPA event) unless disabled."""
+        cfg = self.cfg if isinstance(getattr(self, "cfg", None), dict) else {}
+        enabled = bool(config_schema.get_by_path(cfg, "link.celebrationEnabled", True))
+        if not enabled and not bool(force):
+            return json.dumps({"ok": True, "skipped": True, "reason": "disabled"}, ensure_ascii=False)
+
+        dev = str(device_name or "").strip() or i18n.tr("pet.hover.phone", default="Phone")
+        title = i18n.tr("link.celebration.title", default="Pairing Complete!")
+        body = i18n.tr(
+            "link.celebration.toast_body",
+            default="{device} is now paired and connected.",
+            device=dev,
+        )
+
+        srv_obj = getattr(self, "server", None)
+        if srv_obj is not None and hasattr(srv_obj, "_store"):
+            try:
+                srv_obj._store.add_or_touch(body, level="success", source="phone")
+            except Exception:
+                log.debug("pairing celebration history store skipped", exc_info=True)
+
+        res = _dispatch_toast(
+            {
+                "title": title,
+                "text": body,
+                "fullText": body,
+                "level": "success",
+                "source": "phone",
+                "celebration": True,
+                "mirrorMode": "toast",
+            }
+        )
+
+        pet_payload = {
+            "deviceName": dev,
+            "title": title,
+            "message": i18n.tr(
+                "pet.celebration.paired",
+                default="🎉 Paired with {device}!",
+                device=dev,
+            ),
+        }
+        pet_json = json.dumps(pet_payload, ensure_ascii=False)
+        pet_targets: list[Any] = []
+        seen_ids: set[int] = set()
+        if getattr(self, "window", None) is not None:
+            seen_ids.add(id(self.window))
+            pet_targets.append(self.window)
+        pm = getattr(self, "pet_manager", None)
+        if pm is not None and hasattr(pm, "active_windows"):
+            try:
+                for pw in pm.active_windows():
+                    if pw is not None and id(pw) not in seen_ids:
+                        seen_ids.add(id(pw))
+                        pet_targets.append(pw)
+            except Exception:
+                pass
+        for win in pet_targets:
+            eval_fn = getattr(win, "evaluate_js", None)
+            if callable(eval_fn):
+                try:
+                    eval_fn(
+                        f"window.Phantom && window.Phantom.onPairingSuccess && window.Phantom.onPairingSuccess({pet_json})"
+                    )
+                except Exception:
+                    log.debug("pet pairing celebration eval skipped", exc_info=True)
+
+        for main_attr in ("main_window", "console_window"):
+            mwin = getattr(self, main_attr, None)
+            eval_fn = getattr(mwin, "evaluate_js", None) if mwin is not None else None
+            if callable(eval_fn):
+                try:
+                    eval_fn(
+                        f"window.dispatchEvent(new CustomEvent('phantom.pairing_success',{{detail:{pet_json}}}))"
+                    )
+                except Exception:
+                    log.debug("main pairing celebration eval skipped", exc_info=True)
+
+        return json.dumps(
+            {
+                "ok": True,
+                "skipped": False,
+                "deviceName": dev,
+                "toast": res.get("toast"),
+            },
+            ensure_ascii=False,
+        )
+
+    api.on_device_paired_celebrate = lambda info: api.trigger_pairing_celebration(
+        str((info or {}).get("deviceName") or ""), False
+    )
+
     for fn_name, fn in (
         ("get_notify_settings", get_notify_settings),
         ("set_notify_prefs", set_notify_prefs),
@@ -506,5 +600,6 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         ("get_active_toast", get_active_toast),
         ("dismiss_toast", dismiss_toast),
         ("query_history_advanced", query_history_advanced),
+        ("trigger_pairing_celebration", trigger_pairing_celebration),
     ):
         register(fn_name, fn)

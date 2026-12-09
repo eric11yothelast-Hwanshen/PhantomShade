@@ -43,5 +43,13 @@
   "link.audit.empty": "目前尚無任何跨端稽核事件。",
   "link.audit.allowed": "已允許",
   "link.audit.blocked": "權限攔截",
-  "link.audit.rejected": "已拒絕"
+  "link.audit.rejected": "已拒絕",
+  "link.celebration.title": "配對完成！",
+  "link.celebration.toast_body": "已與 {device} 完成安全握手連線，跨端連動已啟用。",
+  "link.celebration.banner_title": "手機配對成功！",
+  "link.celebration.banner_desc": "裝置 {device} 已完成 QR 配對並連線就緒。",
+  "link.celebration.toggle": "配對成功時顯示慶祝動效",
+  "link.celebration.preview_btn": "🎉 預覽動效",
+  "link.celebration.dismiss": "收起",
+  "link.celebration.disabled_hint": "已關閉配對慶祝動效，可在開關重新啟用。"
 }

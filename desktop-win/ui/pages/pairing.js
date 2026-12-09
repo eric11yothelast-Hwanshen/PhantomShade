@@ -85,6 +85,18 @@
       "  </div>" +
       "</div>" +
       '<div id="link-error-slot"></div>' +
+      '<section id="link-celebration-banner" class="card hidden" role="status" aria-live="polite" style="border-color:var(--success);background:linear-gradient(135deg, rgba(52,211,153,0.16), rgba(167,139,250,0.12))">' +
+      '  <div class="card-head">' +
+      '    <div class="ctrl" style="gap:10px">' +
+      '      <span style="font-size:22px" aria-hidden="true">🎉</span>' +
+      '      <div>' +
+      '        <strong id="link-cel-title">' + esc(t("link.celebration.banner_title", "Device Paired Successfully!")) + '</strong>' +
+      '        <div id="link-cel-desc" class="muted">' + esc(t("link.celebration.banner_desc", "{device} has completed handshake pairing.", { device: "Android" })) + '</div>' +
+      '      </div>' +
+      '    </div>' +
+      '    <button id="link-cel-dismiss" type="button" class="btn sm">' + esc(t("link.celebration.dismiss", "Dismiss")) + '</button>' +
+      '  </div>' +
+      '</section>' +
       '<div class="grid-2">' +
       // QR Card
       '  <section class="card">' +
@@ -100,6 +112,10 @@
       '            <button id="link-mode-strict" type="button" class="btn sm opt">' + esc(t("link.qr.strict", "Strict")) + "</button>" +
       '            <button id="link-mode-compat" type="button" class="btn sm opt">' + esc(t("link.qr.compatible", "Compatible")) + "</button>" +
       "          </div></div>" +
+      '        <div class="row" style="padding:4px 0;border:none">' +
+      '          <label class="ctrl" style="cursor:pointer"><input id="link-celebration-toggle" type="checkbox" checked /><span>' + esc(t("link.celebration.toggle", "Celebration animation on pairing")) + '</span></label>' +
+      '          <button id="link-celebration-preview" type="button" class="btn sm">' + esc(t("link.celebration.preview_btn", "🎉 Preview")) + '</button>' +
+      '        </div>' +
       '        <div class="ctrl">' +
       '          <button id="link-copy-qr" type="button" class="btn primary sm">' + esc(t("link.qr.copy_payload", "Copy Pairing Code")) + "</button>" +
       '          <button id="link-reset-key" type="button" class="btn sm danger">' + esc(t("link.qr.reset_key", "Reset Pairing Key")) + "</button>" +
@@ -148,7 +164,31 @@
     var alive = true;
     var t = ctx.t || function (_k, fb) { return fb || ""; };
     var currentPayload = "";
+    var lastDevices = [];
+    var knownDeviceIds = null;
+    var celHideTimer = null;
     function qs(sel) { return rootEl.querySelector(sel); }
+
+    function isCelebrationEnabled() {
+      var chk = qs("#link-celebration-toggle");
+      if (chk) return Boolean(chk.checked);
+      var st = ctx.getState && ctx.getState();
+      var linkCfg = st && st.config && st.config.link;
+      return !linkCfg || linkCfg.celebrationEnabled !== false;
+    }
+
+    function showCelebrationBanner(deviceName) {
+      var banner = qs("#link-celebration-banner");
+      if (!banner) return;
+      var dev = String(deviceName || "").trim() || t("pet.hover.phone", "Phone");
+      if (qs("#link-cel-title")) qs("#link-cel-title").textContent = t("link.celebration.banner_title", "Device Paired Successfully!");
+      if (qs("#link-cel-desc")) qs("#link-cel-desc").textContent = t("link.celebration.banner_desc", "{device} has completed handshake pairing.", { device: dev });
+      banner.classList.remove("hidden");
+      if (celHideTimer) clearTimeout(celHideTimer);
+      celHideTimer = setTimeout(function () {
+        if (alive && banner) banner.classList.add("hidden");
+      }, 5500);
+    }
 
     async function refreshPairing() {
       if (!ctx.safeJson) return;
@@ -222,15 +262,34 @@
       if (!ctx.safeJson) return;
       var list = await ctx.safeJson("list_paired_devices");
       if (!alive) return;
+      var devList = Array.isArray(list) ? list : [];
+      var prevKnown = knownDeviceIds;
+      var nextKnown = {};
+      var newlyPaired = null;
+      devList.forEach(function (d) {
+        if (d && d.deviceId) {
+          nextKnown[d.deviceId] = true;
+          if (prevKnown && !prevKnown[d.deviceId] && !newlyPaired) {
+            newlyPaired = d;
+          }
+        }
+      });
+      knownDeviceIds = nextKnown;
+      lastDevices = devList;
+
+      if (newlyPaired && isCelebrationEnabled()) {
+        showCelebrationBanner(newlyPaired.name || newlyPaired.deviceId || "");
+      }
+
       var wrap = qs("#link-devices-list");
       var cntBadge = qs("#link-dev-count");
       var sel = qs("#link-audit-filter");
-      if (cntBadge) cntBadge.textContent = t("link.devices.count", "{count} device(s)", { count: (list || []).length });
+      if (cntBadge) cntBadge.textContent = t("link.devices.count", "{count} device(s)", { count: devList.length });
 
       if (sel) {
         var prevVal = sel.value;
         sel.innerHTML = '<option value="">' + esc(t("link.audit.all_devices", "All devices")) + "</option>";
-        (list || []).forEach(function (d) {
+        devList.forEach(function (d) {
           var opt = document.createElement("option");
           opt.value = d.deviceId || "";
           opt.textContent = d.name || d.deviceId || "";
@@ -241,12 +300,12 @@
 
       if (!wrap) return;
       wrap.innerHTML = "";
-      if (!list || !list.length) {
+      if (!devList.length) {
         wrap.innerHTML = '<div class="muted">' + esc(t("link.devices.empty", "No paired devices yet.")) + "</div>";
         return;
       }
 
-      list.forEach(function (d) {
+      devList.forEach(function (d) {
         var row = document.createElement("div");
         row.className = "device-row";
 
@@ -349,6 +408,43 @@
       }
     }
 
+    var celToggle = qs("#link-celebration-toggle");
+    if (celToggle) {
+      var initState = ctx.getState && ctx.getState();
+      var initLink = initState && initState.config && initState.config.link;
+      celToggle.checked = !initLink || initLink.celebrationEnabled !== false;
+      celToggle.addEventListener("change", async function () {
+        await ctx.safeCall("set_setting", "link.celebrationEnabled", Boolean(celToggle.checked));
+        if (ctx.refreshState) await ctx.refreshState();
+      });
+    }
+    if (qs("#link-celebration-preview")) {
+      qs("#link-celebration-preview").addEventListener("click", async function () {
+        var targetName = (lastDevices[0] && (lastDevices[0].name || lastDevices[0].deviceId)) || "";
+        var res = await ctx.safeJson("trigger_pairing_celebration", targetName, false);
+        if (!alive) return;
+        if (res && res.skipped) {
+          ctx.toast(t("link.celebration.disabled_hint", "Pairing celebration is currently turned off."), "info");
+        } else {
+          showCelebrationBanner((res && res.deviceName) || targetName);
+        }
+      });
+    }
+    if (qs("#link-cel-dismiss")) {
+      qs("#link-cel-dismiss").addEventListener("click", function () {
+        if (qs("#link-celebration-banner")) qs("#link-celebration-banner").classList.add("hidden");
+      });
+    }
+
+    function onPairingSuccessEvent(ev) {
+      if (!alive || !isCelebrationEnabled()) return;
+      var detail = (ev && ev.detail) || {};
+      showCelebrationBanner(detail.deviceName || "");
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("phantom.pairing_success", onPairingSuccessEvent);
+    }
+
     if (qs("#link-btn-refresh")) qs("#link-btn-refresh").addEventListener("click", loadAll);
     if (qs("#link-mode-strict")) qs("#link-mode-strict").addEventListener("click", async function () {
       await ctx.safeJson("set_auth_mode", "strict");
@@ -400,6 +496,10 @@
     return function unmount() {
       alive = false;
       clearInterval(timer);
+      if (celHideTimer) clearTimeout(celHideTimer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("phantom.pairing_success", onPairingSuccessEvent);
+      }
     };
   }
 

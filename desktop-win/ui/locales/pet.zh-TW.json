@@ -124,5 +124,6 @@
   "pet.dock.pin": "釘選展開",
   "pet.dock.edge_toggle": "切換貼邊方向",
   "pet.dock.drag": "上下拖曳調整位置",
-  "pet.dock.close": "關閉迷你停靠列"
+  "pet.dock.close": "關閉迷你停靠列",
+  "pet.celebration.paired": "🎉 已成功與 {device} 配對連線！"
 }

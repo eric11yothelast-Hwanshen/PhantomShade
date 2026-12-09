@@ -735,6 +735,7 @@ def main() -> None:
             on_approval_response=lambda rid, decision: server.approvals.resolve(rid, decision),
         )
         ws.on_bubble = lambda text, level: server.push_bubble(text, level, 8000, source="phone")
+        ws.on_device_paired = lambda info: getattr(api, "on_device_paired_celebrate", lambda _i: None)(info)
         ws.start()
         router.ws = ws
         api.ws = ws

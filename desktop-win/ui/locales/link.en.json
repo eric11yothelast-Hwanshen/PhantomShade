@@ -43,5 +43,13 @@
   "link.audit.empty": "No audit events recorded yet.",
   "link.audit.allowed": "Allowed",
   "link.audit.blocked": "Blocked",
-  "link.audit.rejected": "Rejected"
+  "link.audit.rejected": "Rejected",
+  "link.celebration.title": "Pairing Complete!",
+  "link.celebration.toast_body": "{device} handshake verified — cross-device link active.",
+  "link.celebration.banner_title": "Device Paired Successfully!",
+  "link.celebration.banner_desc": "{device} is now linked and ready.",
+  "link.celebration.toggle": "Celebration feedback on pairing",
+  "link.celebration.preview_btn": "🎉 Preview",
+  "link.celebration.dismiss": "Dismiss",
+  "link.celebration.disabled_hint": "Pairing celebration is disabled in settings."
 }

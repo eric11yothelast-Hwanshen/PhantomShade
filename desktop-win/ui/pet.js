@@ -542,6 +542,41 @@ if (typeof document !== "undefined") {
         if (!panelEl.classList.contains("hidden") && activePanelName) openPanel(activePanelName);
       },
 
+      onPairingSuccess: function (payload) {
+        const p = (payload && typeof payload === "object") ? payload : {};
+        const devName = String(p.deviceName || "").trim() || t("pet.hover.phone", "Phone");
+        const petEl = document.getElementById("pet");
+        document.body.classList.add("celebrating");
+        if (window._psCelebrateTimer) clearTimeout(window._psCelebrateTimer);
+        window._psCelebrateTimer = setTimeout(function () {
+          document.body.classList.remove("celebrating");
+        }, 2600);
+
+        if (petEl) {
+          const ring = document.createElement("span");
+          ring.className = "pet-celebrate-ring";
+          petEl.appendChild(ring);
+          setTimeout(function () { if (ring.parentNode) ring.parentNode.removeChild(ring); }, 1150);
+
+          const glyphs = ["🎉", "✨", "🔗", "💫", "💚", "⭐", "✨", "🎊"];
+          for (let i = 0; i < glyphs.length; i++) {
+            const sp = document.createElement("span");
+            sp.className = "pet-celebrate-spark";
+            sp.textContent = glyphs[i];
+            const angle = (-155 + (i * (130 / (glyphs.length - 1)))) * (Math.PI / 180);
+            const dist = 34 + (i % 3) * 14;
+            sp.style.setProperty("--sx", Math.round(Math.cos(angle) * dist) + "px");
+            sp.style.setProperty("--sy", Math.round(Math.sin(angle) * dist) + "px");
+            sp.style.animationDelay = (i * 35) + "ms";
+            petEl.appendChild(sp);
+            setTimeout(function () { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 1650);
+          }
+        }
+        playSkinSound("done");
+        const msg = p.message || t("pet.celebration.paired", "🎉 Paired with {device}!", { device: devName });
+        showBubble(msg, "success", 6000);
+      },
+
       registerLive2dRenderer: function (fn) {
         if (typeof fn === "function") live2dRenderers.push(fn);
       },

@@ -63,6 +63,7 @@ object ShadePrefs {
     const val KEY_RECENT_SEARCHES = "globalRecentSearches"
     const val KEY_RECENT_SETTINGS = "recentSettingIds"
     const val KEY_DND_ENABLED = "dndEnabled"
+    const val KEY_PAIRING_CELEBRATION = "pairingCelebrationEnabled"
     const val KEY_LAST_NOTES_REVISION = "notesSyncRevision"
     const val KEY_LAST_TODO_REVISION = "todosSyncRevision"
 
@@ -162,6 +163,14 @@ object ShadePrefs {
 
     fun setDndEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_DND_ENABLED, enabled).apply()
+        ShadeSettingsBus.notifyChanged()
+    }
+
+    fun isPairingCelebrationEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PAIRING_CELEBRATION, true)
+
+    fun setPairingCelebrationEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_PAIRING_CELEBRATION, enabled).apply()
         ShadeSettingsBus.notifyChanged()
     }
 
