@@ -3,21 +3,30 @@
   var mod = factory(root);
   if (typeof module !== "undefined" && module.exports) {
     module.exports = mod;
-  } else if (root.PhantomApp && root.PhantomApp.app) {
-    root.PhantomApp.app.registerPage(mod.id, mod);
+  } else if (root.PhantomApp) {
+    // v0.9.0 (#17): accept both the flat API (PhantomApp.registerPage) and the
+    // legacy namespaced one (PhantomApp.app.registerPage).
+    var regApi = (root.PhantomApp.app && typeof root.PhantomApp.app.registerPage === "function")
+      ? root.PhantomApp.app
+      : root.PhantomApp;
+    if (regApi && typeof regApi.registerPage === "function") regApi.registerPage(mod.id, mod);
   }
 })(typeof window !== "undefined" ? window : globalThis, function (root) {
   "use strict";
 
   // Browser-only aux-window routing & onboarding loader (preserves ui/app.html untouched)
   if (typeof window !== "undefined" && typeof document !== "undefined" && document.head) {
-    var rawHash = (typeof location !== "undefined" && location.hash) ? String(location.hash) : "";
-    if (rawHash.indexOf("aux=widget_card") >= 0 && typeof location.replace === "function") {
-      location.replace("widget_card.html");
-    } else if (rawHash.indexOf("aux=toast") >= 0 && typeof location.replace === "function") {
-      location.replace("toast.html");
+    // v0.9.0 (#17): only an explicit aux entry switches document. A plain hash the
+    // user typed (or an in-app deep link) must never replace the main window.
+    var auxMatch = /[?&]aux=(widget_card|toast)\b/.exec(
+      (typeof location !== "undefined" ? String(location.search || "") + String(location.hash || "") : "")
+    );
+    var isAuxWindow = auxMatch !== null || (typeof window !== "undefined" && window.name === "ps-aux");
+    if (isAuxWindow && typeof location.replace === "function") {
+      if (auxMatch && auxMatch[1] === "widget_card") location.replace("widget_card.html");
+      else if (auxMatch && auxMatch[1] === "toast") location.replace("toast.html");
     }
-    if (!document.getElementById("ps-onboarding-script") && rawHash.indexOf("aux=") < 0) {
+    if (!document.getElementById("ps-onboarding-script") && !isAuxWindow) {
       var obScript = document.createElement("script");
       obScript.id = "ps-onboarding-script";
       obScript.src = "pages/onboarding.js";
