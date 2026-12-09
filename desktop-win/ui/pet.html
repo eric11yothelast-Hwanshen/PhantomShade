@@ -50,10 +50,12 @@
     <div id="panel" class="hidden">
       <div id="panel-header">
         <span id="panel-title"></span>
-        <button id="panel-close" type="button">✕</button>
+        <button id="panel-close" type="button" data-i18n-tip="pet.tip.panel_close" data-kbd="Esc">✕</button>
       </div>
       <div id="panel-body"></div>
     </div>
+
+    <div id="quick-tooltip" class="hidden" role="tooltip"></div>
 
     <div id="commander" class="hidden">
       <input id="command-input" type="text" data-i18n-placeholder="pet.input.placeholder" placeholder="Ask or type a command…" />

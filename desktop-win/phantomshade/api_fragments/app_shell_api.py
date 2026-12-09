@@ -559,12 +559,19 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
 
     def get_shortcuts_catalog(self) -> str:
         hk = self.cfg.get("hotkey", {}) if isinstance(self.cfg, dict) else {}
+        pet_cfg = self.cfg.get("pet", {}) if isinstance(self.cfg, dict) else {}
+        ct_mod = str(pet_cfg.get("clickThroughModifier", "Alt") or "Alt")
         items = [
-            {"combo": str(hk.get("label", "Ctrl+K")), "desc": i18n.tr("shortcuts.palette"), "scope": "global"},
-            {"combo": "Ctrl+B", "desc": i18n.tr("shortcuts.sidebar"), "scope": "window"},
-            {"combo": "Ctrl+1..8", "desc": i18n.tr("shortcuts.tabs"), "scope": "window"},
-            {"combo": "Ctrl+,", "desc": i18n.tr("shortcuts.settings"), "scope": "window"},
-            {"combo": "Ctrl+R", "desc": i18n.tr("shortcuts.refresh"), "scope": "window"},
+            {"combo": str(hk.get("label", "Ctrl+K")), "desc": i18n.tr("shortcuts.palette"), "scope": "global", "action": "palette"},
+            {"combo": "Ctrl+B", "desc": i18n.tr("shortcuts.sidebar"), "scope": "window", "action": "sidebar"},
+            {"combo": "Ctrl+1..8", "desc": i18n.tr("shortcuts.tabs"), "scope": "window", "action": "tabs"},
+            {"combo": "Ctrl+,", "desc": i18n.tr("shortcuts.settings"), "scope": "window", "action": "settings"},
+            {"combo": "Ctrl+R", "desc": i18n.tr("shortcuts.refresh"), "scope": "window", "action": "refresh"},
+            {"combo": "Esc", "desc": i18n.tr("shortcuts.pet_escape", default="Close radial menu or quick panel"), "scope": "pet", "action": "close_popup"},
+            {"combo": "Ctrl+Wheel", "desc": i18n.tr("shortcuts.pet_scale", default="Zoom floating pet (50%–250%)"), "scope": "pet", "action": "scale"},
+            {"combo": "Double-Click", "desc": i18n.tr("shortcuts.pet_dblclick", default="Open quick command box"), "scope": "pet", "action": "command"},
+            {"combo": "Middle-Click", "desc": i18n.tr("shortcuts.pet_midclick", default="Toggle Do Not Disturb"), "scope": "pet", "action": "dnd"},
+            {"combo": ct_mod, "desc": i18n.tr("shortcuts.pet_ct_unlock", default="Hold to unlock click-through"), "scope": "pet", "action": "clickthrough"},
         ]
         return json.dumps(items, ensure_ascii=False)
 
