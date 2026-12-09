@@ -249,6 +249,7 @@ REQUIRED_BRIDGE_METHODS: tuple[str, ...] = (
     "tools_push_reminder_to_phone",
     "tools_push_url_to_phone",
     "tools_toggle_phone_pet",
+    "trigger_pairing_celebration",
     "trigger_petting",
     "update_center_apply",
     "update_center_cancel",

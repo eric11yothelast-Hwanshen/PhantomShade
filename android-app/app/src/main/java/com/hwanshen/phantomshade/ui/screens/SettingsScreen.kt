@@ -723,6 +723,9 @@ private fun SettingsCategoryDetailScreen(
                 }
 
                 SettingsCategory.LINK -> {
+                    var celebrationEnabled by remember {
+                        mutableStateOf(ShadePrefs.isPairingCelebrationEnabled(context))
+                    }
                     GlassCard {
                         SettingsSwitchRow(
                             title = stringResource(R.string.settings_autoconnect_title),
@@ -738,6 +741,17 @@ private fun SettingsCategoryDetailScreen(
                             checked = state.clipboardSync,
                             onCheckedChange = { state.updateClipboardSync(it) },
                             modifier = Modifier.highlightBorder(SettingsCatalog.ID_CLIPBOARD_SYNC, highlightedId),
+                        )
+                        HorizontalDivider(color = semantic.cardBorder)
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.settings_pairing_celebration_title),
+                            subtitle = stringResource(R.string.settings_pairing_celebration_subtitle),
+                            checked = celebrationEnabled,
+                            onCheckedChange = { enabled ->
+                                celebrationEnabled = enabled
+                                ShadePrefs.setPairingCelebrationEnabled(context, enabled)
+                            },
+                            modifier = Modifier.highlightBorder(SettingsCatalog.ID_PAIRING_CELEBRATION, highlightedId),
                         )
                     }
                 }

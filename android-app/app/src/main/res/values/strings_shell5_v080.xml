@@ -302,4 +302,11 @@
     <string name="widget_macro_slot_label">Slot %1$d</string>
     <string name="widget_macro_clear_slot">Clear</string>
     <string name="notes_sync_just_now">Synced</string>
+
+    <!-- Issue #23: Pairing Success Celebration -->
+    <string name="link_celebration_title">Pairing Complete!</string>
+    <string name="link_celebration_desc">Connected with %1$s</string>
+    <string name="link_celebration_dismiss">Dismiss</string>
+    <string name="settings_pairing_celebration_title">QR pairing celebration</string>
+    <string name="settings_pairing_celebration_subtitle">Show a lightweight celebration animation when QR pairing finishes</string>
 </resources>

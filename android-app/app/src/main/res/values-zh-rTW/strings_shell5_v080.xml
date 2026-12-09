@@ -302,4 +302,11 @@
     <string name="widget_macro_slot_label">插槽 %1$d</string>
     <string name="widget_macro_clear_slot">清除</string>
     <string name="notes_sync_just_now">已同步</string>
+
+    <!-- Issue #23: 配對成功慶祝動效 -->
+    <string name="link_celebration_title">配對成功！</string>
+    <string name="link_celebration_desc">已與 %1$s 完成安全連線</string>
+    <string name="link_celebration_dismiss">關閉</string>
+    <string name="settings_pairing_celebration_title">QR 配對成功慶祝動效</string>
+    <string name="settings_pairing_celebration_subtitle">掃碼配對完成時顯示輕量慶祝動畫與成功提示</string>
 </resources>

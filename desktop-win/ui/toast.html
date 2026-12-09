@@ -199,6 +199,48 @@
       transform-origin: left center;
       transition: width 0.08s linear;
     }
+
+    .toast-card.celebration {
+      --toast-accent: #34d399;
+      border-color: rgba(52, 211, 153, 0.72);
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(15, 23, 42, 0.94) 52%, rgba(139, 92, 246, 0.28)), #0f172a;
+      box-shadow: 0 14px 36px rgba(16, 185, 129, 0.28), 0 0 22px rgba(167, 139, 250, 0.22);
+      animation: toastCelebratePop 420ms cubic-bezier(0.22, 1.25, 0.36, 1);
+    }
+
+    @keyframes toastCelebratePop {
+      0% { transform: scale(0.92) translateY(8px); }
+      65% { transform: scale(1.02) translateY(-1px); }
+      100% { transform: scale(1) translateY(0); }
+    }
+
+    .toast-confetti-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 2;
+    }
+
+    .confetti-dot {
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      border-radius: 2px;
+      opacity: 0;
+      animation: toastConfettiBurst 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes toastConfettiBurst {
+      0% { opacity: 0.95; transform: translate(0, 0) scale(0.6) rotate(0deg); }
+      70% { opacity: 0.95; }
+      100% { opacity: 0; transform: translate(var(--tx, 18px), var(--ty, -28px)) scale(1.05) rotate(220deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .toast-card.celebration { animation: none; }
+      .confetti-dot { display: none; }
+    }
   </style>
 </head>
 <body>
@@ -296,6 +338,32 @@
         dismissEl.setAttribute("aria-label", dismissEl.title);
       }
 
+      function spawnCelebrationConfetti() {
+        var old = cardEl.querySelector(".toast-confetti-layer");
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var layer = document.createElement("div");
+        layer.className = "toast-confetti-layer";
+        layer.setAttribute("aria-hidden", "true");
+        var colors = ["#34d399", "#a78bfa", "#38bdf8", "#fbbf24", "#f472b6"];
+        for (var i = 0; i < 10; i++) {
+          var dot = document.createElement("span");
+          dot.className = "confetti-dot";
+          dot.style.background = colors[i % colors.length];
+          dot.style.left = (12 + (i * 8)) + "%";
+          dot.style.top = (45 + ((i % 3) * 12)) + "%";
+          var angle = ((i / 9) * 180 - 180) * (Math.PI / 180);
+          var dist = 24 + (i % 4) * 10;
+          dot.style.setProperty("--tx", Math.round(Math.cos(angle) * dist) + "px");
+          dot.style.setProperty("--ty", Math.round(Math.sin(angle) * dist) + "px");
+          dot.style.animationDelay = (i * 25) + "ms";
+          layer.appendChild(dot);
+        }
+        cardEl.appendChild(layer);
+        setTimeout(function () {
+          if (layer.parentNode) layer.parentNode.removeChild(layer);
+        }, 1850);
+      }
+
       function renderToast(payload) {
         if (!payload || typeof payload !== "object") {
           renderDefaultWaiting();
@@ -306,12 +374,13 @@
         var size = String(payload.size || "medium").toLowerCase();
         if (["small", "medium", "large"].indexOf(size) < 0) size = "medium";
 
-        cardEl.className = "toast-card level-" + level + " size-" + size;
+        var isCelebration = Boolean(payload.celebration);
+        cardEl.className = "toast-card level-" + level + " size-" + size + (isCelebration ? " celebration" : "");
         var bg = sanitizeBgColor(payload.bgColor);
         cardEl.style.background = bg || "";
 
         var src = String(payload.source || "PhantomShade");
-        sourceEl.textContent = src;
+        sourceEl.textContent = isCelebration ? ("🎉 " + src) : src;
         timeEl.textContent = formatToastTime(payload.ts, Boolean(payload.hour12));
 
         var contentLevel = String(payload.contentLevel || "sender_preview");
@@ -328,6 +397,13 @@
         } else {
           bodyEl.textContent = bodyText;
           bodyEl.classList.remove("hidden");
+        }
+
+        if (isCelebration) {
+          spawnCelebrationConfetti();
+        } else {
+          var prevLayer = cardEl.querySelector(".toast-confetti-layer");
+          if (prevLayer && prevLayer.parentNode) prevLayer.parentNode.removeChild(prevLayer);
         }
 
         dismissEl.title = t("notify.toast_dismiss", "Dismiss");

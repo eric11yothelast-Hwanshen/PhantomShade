@@ -6,7 +6,19 @@ import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +54,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hwanshen.phantomshade.R
@@ -64,11 +81,15 @@ import com.hwanshen.phantomshade.ui.components.StatusPill
 import com.hwanshen.phantomshade.ui.components.StatusTone
 import com.hwanshen.phantomshade.ui.theme.ShadeTokens
 import com.hwanshen.phantomshade.ui.theme.shadeSemantic
+import com.hwanshen.phantomshade.util.ShadePrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Tab 2: Desktop WebSocket link status, QR Scan / Paste Pairing, WSS TLS & RTT diagnostics,
@@ -85,6 +106,25 @@ fun LinkScreen(
     val live by LinkClient.liveState.collectAsState()
     var pairingFeedback by remember { mutableStateOf<String?>(null) }
     var tryingFallback by remember { mutableStateOf(false) }
+    var pendingCelebrationHost by remember { mutableStateOf<String?>(null) }
+    var celebratingHost by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.connected, pendingCelebrationHost) {
+        val pending = pendingCelebrationHost
+        if (state.connected && pending != null) {
+            pendingCelebrationHost = null
+            if (ShadePrefs.isPairingCelebrationEnabled(context)) {
+                celebratingHost = pending
+            }
+        }
+    }
+
+    LaunchedEffect(celebratingHost) {
+        if (celebratingHost != null) {
+            delay(2600L)
+            celebratingHost = null
+        }
+    }
 
     fun applyPairingCode(raw: String?) {
         when (val parsed = QrPairingParser.parse(raw)) {
@@ -94,6 +134,7 @@ fun LinkScreen(
                 state.host = p.ip
                 state.port = p.port.toString()
                 pairingFeedback = context.getString(R.string.link_qr_paired, p.name, p.ip, p.port)
+                pendingCelebrationHost = p.name.ifBlank { p.ip }
                 state.connectManual()
             }
             is QrParseResult.VersionMismatch -> {
@@ -192,14 +233,15 @@ fun LinkScreen(
         DisconnectReason.NONE -> null
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // ── Connection Status + RTT + QR Pairing + Manual Controls Card ──
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // ── Connection Status + RTT + QR Pairing + Manual Controls Card ──
         GlassCard(tier = GlassTier.FLOATING) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -561,6 +603,159 @@ fun LinkScreen(
                 actionLabel = stringResource(R.string.link_battery_btn),
                 onAction = { state.reportBattery() },
             )
+        }
+        }
+
+        val powerSaver = ShadePrefs.getMotionMode(context) == ShadePrefs.MOTION_POWER_SAVER
+        AnimatedVisibility(
+            visible = celebratingHost != null,
+            enter = if (powerSaver) {
+                fadeIn(animationSpec = tween(160))
+            } else {
+                fadeIn(animationSpec = tween(220)) + scaleIn(
+                    initialScale = 0.9f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
+            },
+            exit = fadeOut(animationSpec = tween(180)) + scaleOut(targetScale = 0.95f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            PairingCelebrationOverlay(
+                hostLabel = celebratingHost.orEmpty(),
+                reduceMotion = powerSaver,
+                onDismiss = { celebratingHost = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PairingCelebrationOverlay(
+    hostLabel: String,
+    reduceMotion: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val badgeScale = remember { Animatable(if (reduceMotion) 1f else 0.45f) }
+    val burstProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+
+    LaunchedEffect(hostLabel, reduceMotion) {
+        if (!reduceMotion) {
+            badgeScale.snapTo(0.45f)
+            burstProgress.snapTo(0f)
+            launch {
+                badgeScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+            launch {
+                burstProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 1200),
+                )
+            }
+        }
+    }
+
+    val colors = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.shadeSemantic.statusOk,
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onDismiss),
+    ) {
+        if (!reduceMotion) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val p = burstProgress.value
+                val alpha = (1f - p).coerceIn(0f, 1f) * 0.85f
+                if (alpha > 0.01f) {
+                    val cx = size.width * 0.14f
+                    val cy = size.height * 0.5f
+                    for (i in 0 until 12) {
+                        val angle = (i * 30.0) * (Math.PI / 180.0)
+                        val radius = (18f + (i % 3) * 10f) + p * (72f + (i % 4) * 18f)
+                        val px = cx + (cos(angle) * radius).toFloat()
+                        val py = cy + (sin(angle) * radius).toFloat()
+                        drawCircle(
+                            color = colors[i % colors.size].copy(alpha = alpha),
+                            radius = (5f - 2f * p).coerceAtLeast(1.5f),
+                            center = Offset(px, py),
+                        )
+                    }
+                }
+            }
+        }
+
+        GlassCard(
+            tier = GlassTier.FLOATING,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.5.dp,
+                    color = MaterialTheme.colorScheme.shadeSemantic.statusOk.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(ShadeTokens.CardCorner),
+                ),
+            contentPadding = 14.dp,
+            verticalSpacing = 6.dp,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = badgeScale.value
+                            scaleY = badgeScale.value
+                        }
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.shadeSemantic.statusOk.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.shadeSemantic.statusOk,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.link_celebration_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.link_celebration_desc,
+                            hostLabel.ifBlank { stringResource(R.string.link_status_connected) },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(text = stringResource(R.string.link_celebration_dismiss))
+                }
+            }
         }
     }
 }

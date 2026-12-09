@@ -124,5 +124,6 @@
   "pet.dock.pin": "Pin Open",
   "pet.dock.edge_toggle": "Switch Edge",
   "pet.dock.drag": "Drag vertically",
-  "pet.dock.close": "Close Mini Dock"
+  "pet.dock.close": "Close Mini Dock",
+  "pet.celebration.paired": "🎉 Paired with {device}! Welcome aboard~"
 }
