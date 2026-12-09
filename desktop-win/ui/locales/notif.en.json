@@ -77,5 +77,8 @@
   "notify.dnd_whitelist_placeholder": "e.g. obs64.exe, zoom.exe, teams.exe",
   "notify.toast_dismiss": "Dismiss",
   "notify.toast_default_title": "PhantomShade Notification",
-  "notify.toast_waiting": "Ready for notifications"
+  "notify.toast_waiting": "Ready for notifications",
+  "notif.empty_title": "All quiet here",
+  "notif.empty": "No notifications found. Send a test bubble to preview the center.",
+  "notif.empty_cta": "Send a test notification"
 }

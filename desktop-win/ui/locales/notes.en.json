@@ -15,7 +15,7 @@
   "notes.btn_edit": "Edit",
   "notes.btn_save": "Save",
   "notes.btn_delete": "Delete",
-  "notes.empty_notes": "No notes yet. Drag notes to reorder once added.",
+  "notes.empty_notes": "No notes yet. Capture a thought and it will sync across your devices.",
   "notes.sec_todos": "Todos",
   "notes.todo_placeholder": "Add a todo item…",
   "notes.todo_priority_0": "Normal",
@@ -23,7 +23,7 @@
   "notes.todo_priority_2": "Urgent",
   "notes.btn_add_todo": "Add Todo",
   "notes.show_completed": "Show Completed",
-  "notes.empty_todos": "No todos yet.",
+  "notes.empty_todos": "No todos yet. Add one to keep your focus on track.",
   "notes.drag_hint": "Drag items to reorder",
   "notes.clip_title": "Cross-Device Clipboard History",
   "notes.clip_max_label": "Max Entries",
@@ -38,5 +38,11 @@
   "notes.clip_otp_badge": "OTP Protected",
   "notes.clip_otp_confirm": "This entry looks like an OTP code. Push anyway?",
   "notes.clip_image_temp": "Temp image cleared on exit",
-  "notes.clip_empty": "Clipboard history is empty."
+  "notes.clip_empty": "Clipboard history is empty. Copy something or add text to sync it with your phone.",
+  "notes.empty_notes_title": "Your first idea starts here",
+  "notes.empty_notes_cta": "Write a note",
+  "notes.empty_todos_title": "Nothing on your plate",
+  "notes.empty_todos_cta": "Add a todo",
+  "notes.clip_empty_title": "Clipboard is clear",
+  "notes.clip_empty_cta": "Add text now"
 }

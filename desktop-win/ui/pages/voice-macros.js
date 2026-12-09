@@ -35,6 +35,25 @@
       .replace(/"/g, "&quot;");
   }
 
+  var EMPTY_ART =
+    '<svg viewBox="0 0 96 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M30 34a18 18 0 0 1 36 0" opacity="0.55"/>' +
+    '<rect x="41" y="16" width="14" height="26" rx="7"/>' +
+    '<path d="M36 36a12 12 0 0 0 24 0M48 48v10M40 58h16" opacity="0.85"/>' +
+    '<path d="M74 22l3 3M22 22l-3 3" opacity="0.6"/>' +
+    "</svg>";
+
+  function emptyStateHtml(title, desc, cta) {
+    return (
+      '<div class="empty-state">' +
+      '  <div class="empty-state-art" aria-hidden="true">' + EMPTY_ART + "</div>" +
+      "  <h4>" + esc(title) + "</h4>" +
+      '  <p class="muted">' + esc(desc) + "</p>" +
+      '  <button type="button" class="btn primary sm empty-state-cta">' + esc(cta) + "</button>" +
+      "</div>"
+    );
+  }
+
   function buildMacroAction(actType, actVal) {
     var tp = String(actType || "open_url").trim();
     var val = String(actVal || "").trim();
@@ -437,7 +456,13 @@
           var hl = qs("#vm-hist-list");
           hl.innerHTML = "";
           if (!histData || !histData.length) {
-            hl.innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+            hl.innerHTML = emptyStateHtml(
+              t("voice.history_empty_title", "No voice history yet"),
+              t("voice.history_empty_desc", "Say a wake word or run a command and the transcript will show up here."),
+              t("voice.history_empty_cta", "Refresh")
+            );
+            var histCta = hl.querySelector(".empty-state-cta");
+            if (histCta) histCta.addEventListener("click", function () { loadAll(); });
           } else {
             histData.forEach(function (h) {
               var row = document.createElement("div");
@@ -557,7 +582,16 @@
 
     if (qs("#vm-hist-clear")) qs("#vm-hist-clear").addEventListener("click", async function () {
       await ctx.safeCall("voice_history_clear");
-      if (alive && qs("#vm-hist-list")) qs("#vm-hist-list").innerHTML = '<div class="muted">' + esc(t("common.empty", "No items yet")) + "</div>";
+      if (alive && qs("#vm-hist-list")) {
+        var hlBox = qs("#vm-hist-list");
+        hlBox.innerHTML = emptyStateHtml(
+          t("voice.history_empty_title", "No voice history yet"),
+          t("voice.history_empty_desc", "Say a wake word or run a command and the transcript will show up here."),
+          t("voice.history_empty_cta", "Refresh")
+        );
+        var cta = hlBox.querySelector(".empty-state-cta");
+        if (cta) cta.addEventListener("click", function () { loadAll(); });
+      }
     });
 
     if (qs("#vm-al-add")) qs("#vm-al-add").addEventListener("click", async function () {

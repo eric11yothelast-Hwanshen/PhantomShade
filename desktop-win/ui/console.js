@@ -317,7 +317,24 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
       lastHistoryKey = key;
       const scroll = box.scrollTop;
       if (!filtered.length) {
-        box.innerHTML = "<div class='empty'>" + escapeHtml(t("notif.empty", "No notifications found")) + "</div>";
+        box.innerHTML =
+          "<div class='empty-state'>" +
+          "  <div class='empty-state-art' aria-hidden='true'>" +
+          "    <svg viewBox='0 0 96 72' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" +
+          "      <path d='M30 48V34a18 18 0 0 1 36 0v14l6 8H24l6-8Z' opacity='0.65'/>" +
+          "      <path d='M42 58a6 6 0 0 0 12 0' opacity='0.9'/>" +
+          "      <path d='M74 22l3-3M22 22l-3-3' opacity='0.55'/>" +
+          "    </svg>" +
+          "  </div>" +
+          "  <h4>" + escapeHtml(t("notif.empty_title", "All quiet here")) + "</h4>" +
+          "  <p>" + escapeHtml(t("notif.empty", "No notifications found. Send a test bubble to preview the center.")) + "</p>" +
+          "  <button type='button' class='btn sm primary empty-state-cta'>" + escapeHtml(t("notif.empty_cta", "Send a test notification")) + "</button>" +
+          "</div>";
+        var emptyCta = box.querySelector(".empty-state-cta");
+        if (emptyCta) emptyCta.addEventListener("click", function () {
+          var testBtn = $("hist-test");
+          if (testBtn) testBtn.click();
+        });
         return;
       }
       let html = "";

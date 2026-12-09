@@ -19,6 +19,43 @@
       .replace(/'/g, "&#39;");
   }
 
+  var EMPTY_STATE_ART =
+    '<svg viewBox="0 0 96 72" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="22" y="14" width="52" height="46" rx="8" opacity="0.55"/>' +
+    '<path d="M32 28h32M32 38h24M32 48h16" opacity="0.8"/>' +
+    '<circle cx="72" cy="18" r="7" fill="currentColor" stroke="none" opacity="0.18"/>' +
+    '<path d="M72 14v8M68 18h8" opacity="0.9"/>' +
+    "</svg>";
+
+  function emptyStateHtml(title, desc, cta, action, compact) {
+    return (
+      '<div class="empty-state' + (compact ? " empty-state-compact" : "") + '">' +
+      '  <div class="empty-state-art" aria-hidden="true">' + EMPTY_STATE_ART + "</div>" +
+      "  <h4>" + esc(title) + "</h4>" +
+      '  <p class="muted">' + esc(desc) + "</p>" +
+      '  <button type="button" class="btn primary sm empty-state-cta" data-empty-action="' + esc(action) + '">' + esc(cta) + "</button>" +
+      "</div>"
+    );
+  }
+
+  function wireEmptyStateCtas(container, qs) {
+    if (!container || typeof container.querySelectorAll !== "function" || typeof qs !== "function") return;
+    container.querySelectorAll(".empty-state-cta").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var action = btn.getAttribute("data-empty-action") || "";
+        var target = qs(
+          action === "todo" ? "#todo-add-input" :
+          action === "clip" ? "#clip-text-input" :
+          "#note-add-input"
+        );
+        if (target) {
+          target.scrollIntoView({ block: "nearest", behavior: "smooth" });
+          target.focus();
+        }
+      });
+    });
+  }
+
   function reorderIdList(ids, draggedId, targetId) {
     var list = Array.isArray(ids) ? ids.slice() : [];
     var fromIdx = list.indexOf(draggedId);
@@ -115,7 +152,13 @@
 
       var notesRows = "";
       if (!notesList.length) {
-        notesRows = '<div class="muted">' + esc(t("notes.empty_notes", "No notes yet.")) + "</div>";
+        notesRows = emptyStateHtml(
+          t("notes.empty_notes_title", "Your first idea starts here"),
+          t("notes.empty_notes", "No notes yet. Capture a thought and it will sync across your devices."),
+          t("notes.empty_notes_cta", "Write a note"),
+          "note",
+          true
+        );
       } else {
         notesRows = notesList.map(function (n) {
           var isEditing = editingNoteId === n.id;
@@ -144,7 +187,13 @@
       var visibleTodos = showCompleted ? todosList : todosList.filter(function (td) { return !td.done; });
       var todoRows = "";
       if (!visibleTodos.length) {
-        todoRows = '<div class="muted">' + esc(t("notes.empty_todos", "No todos yet.")) + "</div>";
+        todoRows = emptyStateHtml(
+          t("notes.empty_todos_title", "Nothing on your plate"),
+          t("notes.empty_todos", "No todos yet. Add one to keep your focus on track."),
+          t("notes.empty_todos_cta", "Add a todo"),
+          "todo",
+          true
+        );
       } else {
         todoRows = visibleTodos.map(function (td) {
           var prioBadge = td.priority === 2
@@ -188,6 +237,8 @@
         '    <div id="todos-list-box">' + todoRows + "</div>" +
         "  </div>" +
         "</div>";
+
+      wireEmptyStateCtas(body, qs);
 
       // Wire note actions
       if (qs("#note-add-btn")) qs("#note-add-btn").addEventListener("click", async function () {
@@ -283,7 +334,12 @@
 
       var listHtml = "";
       if (!clipItems.length) {
-        listHtml = '<div class="muted">' + esc(t("notes.clip_empty", "Clipboard history is empty.")) + "</div>";
+        listHtml = emptyStateHtml(
+          t("notes.clip_empty_title", "Clipboard is clear"),
+          t("notes.clip_empty", "Clipboard history is empty. Copy something or add text to sync it with your phone."),
+          t("notes.clip_empty_cta", "Add text now"),
+          "clip"
+        );
       } else {
         listHtml = clipItems.map(function (it) {
           var isImg = it.kind === "image";
@@ -324,6 +380,8 @@
         '  <div class="ctrl"><input id="clip-text-input" type="text" style="flex:1;" placeholder="' + esc(t("notes.clip_add_placeholder", "Paste or type text…")) + '" /><button id="clip-add-btn" type="button" class="btn primary">' + esc(t("notes.clip_add_btn", "Add Text")) + "</button></div>" +
         '  <div style="display:flex;flex-direction:column;gap:8px;">' + listHtml + "</div>" +
         "</div>";
+
+      wireEmptyStateCtas(body, qs);
 
       if (qs("#clip-max-btn")) qs("#clip-max-btn").addEventListener("click", async function () {
         var val = parseInt(qs("#clip-max-input") ? qs("#clip-max-input").value : 30, 10);

@@ -6,5 +6,8 @@
   "voice.applied_toast": "Applied voice settings & hot-reloaded",
   "voice.applied_saved_only": "Saved (voice wake is idle or no microphone present)",
   "voice.reload_failed": "Hot-reload failed: {error}",
-  "voice.mic_count": "Microphones: {count}"
+  "voice.mic_count": "Microphones: {count}",
+  "voice.history_empty_title": "No voice history yet",
+  "voice.history_empty_desc": "Say a wake word or run a command and the transcript will show up here.",
+  "voice.history_empty_cta": "Refresh"
 }
