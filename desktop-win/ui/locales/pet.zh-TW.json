@@ -124,5 +124,11 @@
   "pet.dock.pin": "釘選展開",
   "pet.dock.edge_toggle": "切換貼邊方向",
   "pet.dock.drag": "上下拖曳調整位置",
-  "pet.dock.close": "關閉迷你停靠列"
+  "pet.dock.close": "關閉迷你停靠列",
+  "pet.phone.finding_bubble": "📡 正在讓 {device} 響鈴… 請聆聽提示音！",
+  "pet.phone.incoming_call_bubble": "📞 手機來電：{caller}",
+  "pet.phone.incoming_call_unknown": "📞 手機正在響鈴（來電中）！",
+  "pet.phone.hover_finding": "📡 找手機響鈴中",
+  "pet.phone.hover_call": "📞 來電響鈴中",
+  "pet.phone.hover_call_caller": "📞 來電：{caller}"
 }

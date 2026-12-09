@@ -631,6 +631,120 @@ body[data-state="petting"]    #badge { background: #f472b6; box-shadow: 0 0 8px 
 }
 #command-send:hover { background: #1d4ed8; }
 
+/* ── Phone linked reactions: find_phone sonar & incoming_call wiggle (Issue #23) ── */
+#reaction-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  margin-top: -48px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), inset 0 0 12px rgba(56, 189, 248, 0.22);
+  pointer-events: none;
+  z-index: 1;
+}
+#reaction-ring.hidden { display: none; }
+#reaction-ring::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.55);
+  pointer-events: none;
+}
+
+#reaction-badge {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid #38bdf8;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.25;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), 0 0 10px rgba(56, 189, 248, 0.45);
+  pointer-events: none;
+  z-index: 4;
+}
+#reaction-badge.hidden { display: none; }
+
+@keyframes sonarRing {
+  0% { transform: scale(0.75); opacity: 0.95; }
+  70% { transform: scale(1.62); opacity: 0.25; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+@keyframes callWave {
+  0% { transform: scale(0.85); opacity: 0.95; }
+  50% { transform: scale(1.38); opacity: 0.55; }
+  100% { transform: scale(1.72); opacity: 0; }
+}
+
+@keyframes petFindHop {
+  0%, 100% { transform: scaleX(var(--pet-flip-x)) translateY(0) scale(1); }
+  30% { transform: scaleX(var(--pet-flip-x)) translateY(-13px) scale(1.06); }
+  55% { transform: scaleX(var(--pet-flip-x)) translateY(-3px) scale(0.97); }
+  75% { transform: scaleX(var(--pet-flip-x)) translateY(-9px) scale(1.04); }
+}
+
+@keyframes petCallWiggle {
+  0%, 100% { transform: scaleX(var(--pet-flip-x)) rotate(0deg) scale(1.02); }
+  15% { transform: scaleX(var(--pet-flip-x)) rotate(-11deg) scale(1.07); }
+  30% { transform: scaleX(var(--pet-flip-x)) rotate(11deg) scale(1.07); }
+  45% { transform: scaleX(var(--pet-flip-x)) rotate(-9deg) scale(1.05); }
+  60% { transform: scaleX(var(--pet-flip-x)) rotate(9deg) scale(1.05); }
+  75% { transform: scaleX(var(--pet-flip-x)) rotate(-4deg) scale(1.03); }
+}
+
+@keyframes badgePop {
+  0%, 100% { transform: translateX(-50%) translateY(0) scale(1); }
+  50% { transform: translateX(-50%) translateY(-4px) scale(1.1); }
+}
+
+body[data-reaction="find_phone"] #pet #pet-renderer {
+  animation: petFindHop 0.85s ease-in-out infinite;
+  filter: drop-shadow(0 0 14px #38bdf8);
+}
+body[data-reaction="find_phone"] #reaction-ring {
+  border-color: rgba(56, 189, 248, 0.9);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.6), inset 0 0 12px rgba(56, 189, 248, 0.25);
+  animation: sonarRing 1.3s ease-out infinite;
+}
+body[data-reaction="find_phone"] #reaction-ring::after {
+  border-color: rgba(34, 211, 238, 0.7);
+  animation: sonarRing 1.3s ease-out 0.55s infinite;
+}
+body[data-reaction="find_phone"] #reaction-badge {
+  border-color: #38bdf8;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), 0 0 12px rgba(56, 189, 248, 0.65);
+  animation: badgePop 1.1s ease-in-out infinite;
+}
+
+body[data-reaction="incoming_call"] #pet #pet-renderer {
+  animation: petCallWiggle 0.68s ease-in-out infinite;
+  filter: drop-shadow(0 0 15px #fbbf24);
+}
+body[data-reaction="incoming_call"] #reaction-ring {
+  border-color: rgba(251, 191, 36, 0.92);
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.65), inset 0 0 12px rgba(52, 211, 153, 0.22);
+  animation: callWave 1.05s ease-out infinite;
+}
+body[data-reaction="incoming_call"] #reaction-ring::after {
+  border-color: rgba(52, 211, 153, 0.7);
+  animation: callWave 1.05s ease-out 0.45s infinite;
+}
+body[data-reaction="incoming_call"] #reaction-badge {
+  border-color: #fbbf24;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), 0 0 12px rgba(251, 191, 36, 0.7);
+  animation: badgePop 0.8s ease-in-out infinite;
+}
+
 /* ── narrow-viewport fallback (125%/150% DPI) ── */
 @media (max-width: 230px) {
   #bubble { font-size: 12px; padding: 8px 10px; border-radius: 10px; }
@@ -646,6 +760,7 @@ body[data-state="petting"]    #badge { background: #f472b6; box-shadow: 0 0 8px 
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #pet-renderer, body[data-state] #pet-renderer { animation: none !important; }
+  #pet-renderer, body[data-state] #pet-renderer, body[data-reaction] #pet #pet-renderer,
+  #reaction-ring, #reaction-ring::after, #reaction-badge { animation: none !important; }
   .radial-btn { transition: none !important; }
 }

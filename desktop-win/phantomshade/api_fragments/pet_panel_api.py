@@ -167,8 +167,106 @@ def _read_phone_summary(api: Any) -> dict[str, Any]:
     }
 
 
+def build_phone_reaction_payload(
+    event_kind: str,
+    *,
+    caller: str = "",
+    device_name: str = "",
+    duration_sec: int = 15,
+) -> dict[str, Any]:
+    """Build normalized desktop pet interaction hook payload for phone events (Issue #23)."""
+    kind = str(event_kind or "").strip().lower()
+    clean_caller = str(caller or "").strip()[:64]
+    clean_device = str(device_name or "").strip()[:64]
+    dur = max(3, min(30, int(duration_sec or 15)))
+    if kind == "find_phone":
+        dev_label = clean_device or i18n.tr("pet.hover.phone", default="Phone")
+        msg = i18n.tr(
+            "pet.phone.finding_bubble",
+            default="📡 Ringing {device}… listen for the chime!",
+            device=dev_label,
+        )
+        return {
+            "type": "phone_reaction",
+            "event": "find_phone",
+            "badge": "📡",
+            "deviceName": dev_label,
+            "durationSec": dur,
+            "durationMs": min(dur * 1000, 8000),
+            "message": msg,
+            "ts": int(time.time() * 1000),
+        }
+    if kind == "incoming_call":
+        if clean_caller:
+            msg = i18n.tr(
+                "pet.phone.incoming_call_bubble",
+                default="📞 Incoming call: {caller}",
+                caller=clean_caller,
+            )
+        else:
+            msg = i18n.tr(
+                "pet.phone.incoming_call_unknown",
+                default="📞 Phone is ringing (incoming call)!",
+            )
+        return {
+            "type": "phone_reaction",
+            "event": "incoming_call",
+            "badge": "📞",
+            "caller": clean_caller,
+            "deviceName": clean_device,
+            "durationSec": dur,
+            "durationMs": min(dur * 1000, 12000),
+            "message": msg,
+            "ts": int(time.time() * 1000),
+        }
+    return {
+        "type": "phone_reaction",
+        "event": "call_ended",
+        "badge": "",
+        "caller": clean_caller,
+        "deviceName": clean_device,
+        "durationSec": 0,
+        "durationMs": 0,
+        "message": "",
+        "ts": int(time.time() * 1000),
+    }
+
+
+def dispatch_phone_reaction(
+    api: Any,
+    event_kind: str,
+    *,
+    caller: str = "",
+    device_name: str = "",
+    duration_sec: int = 15,
+) -> dict[str, Any]:
+    """Store active phone reaction state for hover card and push hook to live pet windows."""
+    payload = build_phone_reaction_payload(
+        event_kind,
+        caller=caller,
+        device_name=device_name,
+        duration_sec=duration_sec,
+    )
+    if api is not None:
+        if payload["event"] == "call_ended":
+            api._active_phone_event = None
+        else:
+            ttl = max(3, int(payload.get("durationSec") or 10))
+            api._active_phone_event = {
+                **payload,
+                "expiresAt": time.time() + ttl,
+            }
+        raw = json.dumps(payload, ensure_ascii=False)
+        _eval_pet_windows(
+            api,
+            f"window.Phantom && window.Phantom.onInteractionHook && window.Phantom.onInteractionHook({raw})",
+        )
+    return payload
+
+
 def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> None:
     """Attach Shell 2 pet interaction, radial menu, widget card, mini dock & tray i18n methods."""
+    api._dispatch_phone_reaction = lambda kind, **kw: dispatch_phone_reaction(api, kind, **kw)
 
     def _build_pet_config(self) -> dict[str, Any]:
         cfg = self.cfg if isinstance(self.cfg, dict) else {}
@@ -322,6 +420,22 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
                     line = i18n.tr("pet.hover.waiting_pc_bat", default="Waiting for phone · PC {pct}%", pct=pc_bat["percent"])
                 else:
                     line = i18n.tr("pet.hover.waiting_phone", default="Waiting for phone link")
+            active_ev = getattr(self, "_active_phone_event", None)
+            if isinstance(active_ev, dict) and float(active_ev.get("expiresAt", 0) or 0) > time.time():
+                phone["phoneEvent"] = active_ev
+                ev_kind = str(active_ev.get("event") or "")
+                if ev_kind == "find_phone":
+                    line += " · " + i18n.tr("pet.phone.hover_finding", default="📡 Ringing phone")
+                elif ev_kind == "incoming_call":
+                    caller = str(active_ev.get("caller") or "").strip()
+                    if caller:
+                        line += " · " + i18n.tr("pet.phone.hover_call_caller", default="📞 Call: {caller}", caller=caller)
+                    else:
+                        line += " · " + i18n.tr("pet.phone.hover_call", default="📞 Incoming call")
+            else:
+                if active_ev is not None:
+                    self._active_phone_event = None
+                phone["phoneEvent"] = None
             return json.dumps(
                 {
                     "action": action,

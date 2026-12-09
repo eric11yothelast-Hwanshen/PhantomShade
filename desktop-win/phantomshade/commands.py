@@ -92,6 +92,7 @@ class CommandHandler:
         tts_engine=None,
         app_catalog_fn: Callable[[], list[dict[str, str]]] | None = None,
         app_launcher_fn: Callable[[dict[str, str]], tuple[bool, str]] | None = None,
+        on_phone_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self.server = server  # StateServer: push_state / push_bubble
         self.ws = ws  # WsServer (set later; broadcasts bubble.notify / pet.state)
@@ -108,6 +109,7 @@ class CommandHandler:
         # v0.8.0 (Shell 3): Injectable catalog/launcher for pure-logic app launching tests (#41).
         self.app_catalog_fn = app_catalog_fn
         self.app_launcher_fn = app_launcher_fn
+        self.on_phone_event = on_phone_event
         self.record_history = True
         self._last_matched_id: str = ""
         self._listening = False
@@ -409,6 +411,11 @@ class CommandHandler:
         if re.search(r"找手機|找手机|尋找手機|寻找手机|find.{0,6}phone|手機在哪|手机在哪|where.{0,8}phone|ring my phone", low):
             if self.ws and self.ws.client_count:
                 self.ws.broadcast("findmyphone.ring", {"durationSec": 15})
+                if callable(self.on_phone_event):
+                    try:
+                        self.on_phone_event("find_phone", {"durationSec": 15})
+                    except Exception:
+                        pass
                 return "Ringing your phone 🔔 (15s)"
             return "No phone connected: link the desktop from the Android console first"
 

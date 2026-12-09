@@ -124,5 +124,11 @@
   "pet.dock.pin": "Pin Open",
   "pet.dock.edge_toggle": "Switch Edge",
   "pet.dock.drag": "Drag vertically",
-  "pet.dock.close": "Close Mini Dock"
+  "pet.dock.close": "Close Mini Dock",
+  "pet.phone.finding_bubble": "📡 Ringing {device}… listen for the chime!",
+  "pet.phone.incoming_call_bubble": "📞 Incoming call: {caller}",
+  "pet.phone.incoming_call_unknown": "📞 Phone is ringing (incoming call)!",
+  "pet.phone.hover_finding": "📡 Ringing phone",
+  "pet.phone.hover_call": "📞 Incoming call",
+  "pet.phone.hover_call_caller": "📞 Call: {caller}"
 }
