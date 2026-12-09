@@ -631,6 +631,76 @@ body[data-state="petting"]    #badge { background: #f472b6; box-shadow: 0 0 8px 
 }
 #command-send:hover { background: #1d4ed8; }
 
+/* ── Quick Panel & Radial Tooltips + Shortcut Legend (Issue #23) ── */
+#quick-tooltip {
+  position: fixed;
+  z-index: 30;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  color: var(--text-primary);
+  font-size: 11px;
+  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.65);
+  pointer-events: none;
+}
+#quick-tooltip.hidden { display: none; }
+#quick-tooltip .qt-txt { color: var(--text-primary); }
+
+.kbd-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  background: rgba(30, 41, 59, 0.92);
+  color: #93c5fd;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.shortcuts-legend {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.shortcuts-legend-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #93c5fd;
+  margin-bottom: 2px;
+}
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  padding: 2px 0;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.14);
+}
+.shortcut-row:last-child { border-bottom: none; }
+.shortcut-desc {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ── narrow-viewport fallback (125%/150% DPI) ── */
 @media (max-width: 230px) {
   #bubble { font-size: 12px; padding: 8px 10px; border-radius: 10px; }

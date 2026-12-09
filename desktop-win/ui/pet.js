@@ -654,7 +654,85 @@ if (typeof document !== "undefined") {
     const panelEl = document.getElementById("panel");
     const panelTitle = document.getElementById("panel-title");
     const panelBody = document.getElementById("panel-body");
+    const quickTooltipEl = document.getElementById("quick-tooltip");
+    const stageEl = document.getElementById("stage");
     let aboutInfo = null;
+
+    const RADIAL_TIPS = {
+      open_main: { tipKey: "pet.tip.open_main", tipFb: "Open PhantomShade desktop main window", kbd: "" },
+      command: { tipKey: "pet.tip.command", tipFb: "Run natural-language command or quick query", kbd: "Double-Click" },
+      dnd: { tipKey: "pet.tip.dnd", tipFb: "Silence desktop popups & alerts temporarily", kbd: "Middle-Click" },
+      clickthrough: { tipKey: "pet.tip.clickthrough", tipFb: "Let mouse clicks pass through the pet", kbd: "Alt" },
+      history: { tipKey: "pet.tip.history", tipFb: "Inspect recent desktop & phone notices", kbd: "" },
+      hide: { tipKey: "pet.tip.hide", tipFb: "Hide floating pet (restore from tray)", kbd: "" },
+      voice: { tipKey: "pet.tip.voice", tipFb: "Toggle offline voice wake listening", kbd: "" },
+      palette: { tipKey: "pet.tip.palette", tipFb: "Open global Command Palette", kbd: "Ctrl+K" },
+      find_phone: { tipKey: "pet.tip.find_phone", tipFb: "Ring linked phone loudly to locate it", kbd: "" },
+      settings: { tipKey: "pet.tip.settings", tipFb: "Open quick floating pet controls", kbd: "Ctrl+," },
+      tools: { tipKey: "pet.tip.tools", tipFb: "Open Skin Studio & extension windows", kbd: "" },
+      about: { tipKey: "pet.tip.about", tipFb: "View version details & check updates", kbd: "" },
+      widget_card: { tipKey: "pet.tip.widget_card", tipFb: "Show or hide Today Overview card", kbd: "" },
+      mini_dock: { tipKey: "pet.tip.mini_dock", tipFb: "Show or hide screen-edge Mini Dock", kbd: "" },
+      quit: { tipKey: "pet.tip.quit", tipFb: "Exit PhantomShade completely", kbd: "" },
+    };
+
+    function hideQuickTooltip() {
+      if (quickTooltipEl) quickTooltipEl.classList.add("hidden");
+    }
+
+    function showQuickTooltipFor(target) {
+      if (!quickTooltipEl || !target) return;
+      const tipKey = target.getAttribute("data-i18n-tip");
+      const tipText = tipKey ? t(tipKey, target.dataset.tip || "") : (target.dataset.tip || target.getAttribute("title") || "");
+      const kbdText = target.dataset.kbd || target.getAttribute("data-kbd") || "";
+      if (!tipText && !kbdText) { hideQuickTooltip(); return; }
+      quickTooltipEl.innerHTML = "";
+      if (tipText) {
+        const sp = document.createElement("span");
+        sp.className = "qt-txt";
+        sp.textContent = tipText;
+        quickTooltipEl.appendChild(sp);
+      }
+      if (kbdText) {
+        const kb = document.createElement("kbd");
+        kb.className = "kbd-chip";
+        kb.textContent = kbdText;
+        quickTooltipEl.appendChild(kb);
+      }
+      quickTooltipEl.classList.remove("hidden");
+      if (typeof target.getBoundingClientRect === "function") {
+        const tr = target.getBoundingClientRect();
+        const tw = quickTooltipEl.offsetWidth || 180;
+        const th = quickTooltipEl.offsetHeight || 28;
+        const vw = window.innerWidth || 320;
+        const vh = window.innerHeight || 340;
+        let left = tr.left + tr.width / 2 - tw / 2;
+        left = Math.max(6, Math.min(vw - tw - 6, left));
+        let top = tr.top - th - 6;
+        if (top < 6) top = Math.min(vh - th - 6, tr.bottom + 6);
+        quickTooltipEl.style.left = Math.round(left) + "px";
+        quickTooltipEl.style.top = Math.round(top) + "px";
+      }
+    }
+
+    if (stageEl) {
+      stageEl.addEventListener("mouseover", function (e) {
+        const el = e.target && e.target.closest ? e.target.closest("[data-tip],[data-i18n-tip]") : null;
+        if (el) showQuickTooltipFor(el);
+      });
+      stageEl.addEventListener("focusin", function (e) {
+        const el = e.target && e.target.closest ? e.target.closest("[data-tip],[data-i18n-tip]") : null;
+        if (el) showQuickTooltipFor(el);
+      });
+      stageEl.addEventListener("mouseout", function (e) {
+        const rel = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("[data-tip],[data-i18n-tip]") : null;
+        if (!rel) hideQuickTooltip();
+      });
+      stageEl.addEventListener("focusout", function (e) {
+        const rel = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("[data-tip],[data-i18n-tip]") : null;
+        if (!rel) hideQuickTooltip();
+      });
+    }
 
     function closeAllPopups() {
       radialMenuEl.classList.remove("open");
@@ -664,6 +742,7 @@ if (typeof document !== "undefined") {
       panelEl.classList.add("hidden");
       activePanelName = "";
       hideHoverCard();
+      hideQuickTooltip();
     }
 
     function renderRadialMenuItems() {
@@ -706,7 +785,12 @@ if (typeof document !== "undefined") {
         tx.className = "r-tx";
         tx.textContent = label;
         btn.append(ic, tx);
-        btn.title = label;
+        const tipSpec = RADIAL_TIPS[actId] || { tipKey: "pet.tip." + actId, tipFb: label, kbd: "" };
+        const tipStr = t(tipSpec.tipKey, tipSpec.tipFb || label);
+        btn.dataset.tip = tipStr;
+        if (tipSpec.kbd) btn.dataset.kbd = tipSpec.kbd;
+        btn.title = tipStr + (tipSpec.kbd ? " [" + tipSpec.kbd + "]" : "");
+        btn.setAttribute("aria-label", label);
         radialMenuEl.appendChild(btn);
       });
     }
@@ -901,12 +985,16 @@ if (typeof document !== "undefined") {
       });
     }
 
-    function setRow(label, ctrlHtml) {
-      return "<div class='set-row'><span class='set-label'>" + escapeHtml(label) + "</span><span class='set-ctrl'>" + ctrlHtml + "</span></div>";
+    function setRow(label, ctrlHtml, tipText, kbdText) {
+      const tipAttr = tipText ? (" data-tip='" + escapeHtml(tipText) + "'") : "";
+      const kbdAttr = kbdText ? (" data-kbd='" + escapeHtml(kbdText) + "'") : "";
+      return "<div class='set-row'" + tipAttr + kbdAttr + "><span class='set-label'>" + escapeHtml(label) + "</span><span class='set-ctrl'>" + ctrlHtml + "</span></div>";
     }
 
-    function toggle(id, on) {
-      return "<button class='toggle" + (on ? " on" : "") + "' id='" + id + "' role='switch' aria-checked='" + !!on + "'>" +
+    function toggle(id, on, tipText, kbdText) {
+      const tipAttr = tipText ? (" data-tip='" + escapeHtml(tipText) + "'") : "";
+      const kbdAttr = kbdText ? (" data-kbd='" + escapeHtml(kbdText) + "'") : "";
+      return "<button class='toggle" + (on ? " on" : "") + "' id='" + id + "' role='switch' aria-checked='" + !!on + "'" + tipAttr + kbdAttr + ">" +
         "<span class='knob'></span></button>";
     }
 
@@ -924,14 +1012,24 @@ if (typeof document !== "undefined") {
       }
       const scroll = panelBody.scrollTop;
       const scaleVal = clampPetScale(app.scale != null ? app.scale : info.petScale);
+      const tipOpenFull = t("pet.tip.panel_open_full", "Open full 6-category Settings Center");
+      const tipScale = t("pet.tip.panel_scale", "Resize floating pet live (50%–250%)");
+      const tipTtl = t("pet.tip.panel_ttl", "How long speech bubbles remain on screen");
+      const tipDnd = t("pet.tip.panel_dnd", "Pause toast popups & desktop bubbles");
+      const tipCt = t("pet.tip.panel_ct", "Pass mouse clicks straight through the pet");
+      const tipAuto = t("pet.tip.panel_autostart", "Launch PhantomShade automatically at login");
+      const tipReset = t("pet.tip.panel_resetpos", "Move floating pet back to bottom-right");
+      const ctMod = String(appearance.clickThroughModifier || "Alt");
+
       panelBody.innerHTML =
-        "<button class='panel-btn' id='set-open-full'>" + escapeHtml(t("pet.panel.open_full_settings", "Open Full Settings")) + "</button>" +
-        setRow(t("pet.panel.scale", "Scale"), "<input type='range' id='set-scale' min='0.5' max='2.5' step='0.05' value='" + scaleVal + "'><span id='set-scale-val' class='muted'>" + Math.round(scaleVal * 100) + "%</span>") +
-        setRow(t("pet.panel.bubble_ttl", "Bubble Duration"), "<input type='range' id='set-ttl' min='3' max='20' step='1' value='" + info.bubbleTtl + "'><span id='set-ttl-val' class='muted'>" + info.bubbleTtl + "s</span>") +
-        setRow(t("pet.panel.dnd", "Do Not Disturb"), toggle("set-dnd", info.dnd)) +
-        setRow(t("pet.panel.click_through", "Click-Through"), toggle("set-ct", app.clickThrough)) +
-        setRow(t("pet.panel.autostart", "Start with Windows"), toggle("set-autostart", info.autostart)) +
-        "<button class='panel-btn outline' id='set-resetpos'>📍 " + escapeHtml(t("pet.menu.reset_pos", "Reset Position")) + "</button>";
+        "<button class='panel-btn' id='set-open-full' data-tip='" + escapeHtml(tipOpenFull) + "' data-kbd='Ctrl+,'>" + escapeHtml(t("pet.panel.open_full_settings", "Open Full Settings")) + "</button>" +
+        setRow(t("pet.panel.scale", "Scale"), "<input type='range' id='set-scale' min='0.5' max='2.5' step='0.05' value='" + scaleVal + "'><span id='set-scale-val' class='muted'>" + Math.round(scaleVal * 100) + "%</span>", tipScale, "Ctrl+Wheel") +
+        setRow(t("pet.panel.bubble_ttl", "Bubble Duration"), "<input type='range' id='set-ttl' min='3' max='20' step='1' value='" + info.bubbleTtl + "'><span id='set-ttl-val' class='muted'>" + info.bubbleTtl + "s</span>", tipTtl, "") +
+        setRow(t("pet.panel.dnd", "Do Not Disturb"), toggle("set-dnd", info.dnd, tipDnd, "Middle-Click"), tipDnd, "Middle-Click") +
+        setRow(t("pet.panel.click_through", "Click-Through"), toggle("set-ct", app.clickThrough, tipCt, ctMod), tipCt, ctMod) +
+        setRow(t("pet.panel.autostart", "Start with Windows"), toggle("set-autostart", info.autostart, tipAuto, ""), tipAuto, "") +
+        "<button class='panel-btn outline' id='set-resetpos' data-tip='" + escapeHtml(tipReset) + "'>📍 " + escapeHtml(t("pet.menu.reset_pos", "Reset Position")) + "</button>" +
+        "<div id='panel-shortcuts-legend' class='shortcuts-legend'></div>";
 
       const bind = function (id, fn) { const el = document.getElementById(id); if (el) el.addEventListener("click", fn); };
       bind("set-open-full", function () { callBridge("navigate_to_page", "settings").catch(function () {}); callBridge("open_console").catch(function () {}); });
@@ -953,6 +1051,33 @@ if (typeof document !== "undefined") {
       bindToggle("set-ct", async function () { await saveAppearancePatch({ clickThrough: !app.clickThrough }); await renderSettings(); });
       bindToggle("set-autostart", async function () { await callBridge("set_setting", "autostart", !info.autostart); await renderSettings(); });
       bind("set-resetpos", function () { callBridge("reset_position").catch(function () {}); });
+
+      const legendEl = document.getElementById("panel-shortcuts-legend");
+      if (legendEl) {
+        const titleRow = document.createElement("div");
+        titleRow.className = "shortcuts-legend-title";
+        titleRow.textContent = "⌨ " + t("pet.panel.shortcuts_title", "Keyboard & Pet Shortcuts");
+        legendEl.appendChild(titleRow);
+        const catalog = await callBridgeJson("get_shortcuts_catalog").catch(function () { return null; });
+        const list = Array.isArray(catalog) && catalog.length ? catalog : [
+          { combo: "Ctrl+K", desc: t("shortcuts.palette", "Open Command Palette"), scope: "global" },
+          { combo: "Ctrl+Wheel", desc: t("shortcuts.pet_scale", "Zoom floating pet"), scope: "pet" },
+          { combo: "Middle-Click", desc: t("shortcuts.pet_midclick", "Toggle Do Not Disturb"), scope: "pet" },
+          { combo: "Esc", desc: t("shortcuts.pet_escape", "Close popup"), scope: "pet" },
+        ];
+        list.filter(function (s) { return s && s.combo; }).slice(0, 6).forEach(function (item) {
+          const row = document.createElement("div");
+          row.className = "shortcut-row";
+          const desc = document.createElement("span");
+          desc.className = "shortcut-desc";
+          desc.textContent = item.desc || item.action || "";
+          const kb = document.createElement("kbd");
+          kb.className = "kbd-chip";
+          kb.textContent = item.combo;
+          row.append(desc, kb);
+          legendEl.appendChild(row);
+        });
+      }
       panelBody.scrollTop = scroll;
     }
 

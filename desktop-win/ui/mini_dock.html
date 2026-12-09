@@ -205,9 +205,46 @@
     body.collapsed .collapsed-handle {
       display: flex;
     }
+
+    .dock-tooltip {
+      position: fixed;
+      z-index: 40;
+      max-width: 310px;
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--dk-border);
+      background: rgba(15, 23, 42, 0.96);
+      color: var(--dk-text);
+      font-size: 11px;
+      line-height: 1.35;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 8px 20px rgba(2, 6, 23, 0.65);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .dock-tooltip.hidden {
+      display: none !important;
+    }
+
+    .kbd-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 5px;
+      border-radius: 5px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(30, 41, 59, 0.95);
+      color: #93c5fd;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 10px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
+  <div id="dock-tooltip" class="dock-tooltip hidden" role="tooltip"></div>
   <div id="dock-handle" class="collapsed-handle edge-right" role="button" tabindex="0" title="Hover to expand Mini Dock" aria-label="Hover to expand Mini Dock">
     <span id="handle-dot" class="handle-dot"></span>
     <span class="handle-bar" aria-hidden="true"></span>
@@ -275,6 +312,60 @@
       var pinBtn = document.getElementById("dk-pin");
       var edgeBtn = document.getElementById("dk-edge");
       var closeBtn = document.getElementById("dk-close");
+      var dockTooltipEl = document.getElementById("dock-tooltip");
+
+      function hideDockTooltip() {
+        if (dockTooltipEl) dockTooltipEl.classList.add("hidden");
+      }
+
+      function showDockTooltip(target) {
+        if (!dockTooltipEl || !target) return;
+        var tipText = target.dataset.tip || target.getAttribute("title") || "";
+        var kbdText = target.dataset.kbd || "";
+        if (!tipText && !kbdText) { hideDockTooltip(); return; }
+        dockTooltipEl.innerHTML = "";
+        if (tipText) {
+          var sp = document.createElement("span");
+          sp.textContent = tipText;
+          dockTooltipEl.appendChild(sp);
+        }
+        if (kbdText) {
+          var kb = document.createElement("kbd");
+          kb.className = "kbd-chip";
+          kb.textContent = kbdText;
+          dockTooltipEl.appendChild(kb);
+        }
+        dockTooltipEl.classList.remove("hidden");
+        if (typeof target.getBoundingClientRect === "function") {
+          var r = target.getBoundingClientRect();
+          var tw = dockTooltipEl.offsetWidth || 180;
+          var th = dockTooltipEl.offsetHeight || 26;
+          var vw = window.innerWidth || 360;
+          var vh = window.innerHeight || 60;
+          var left = Math.max(4, Math.min(vw - tw - 4, r.left + r.width / 2 - tw / 2));
+          var top = r.top - th - 5;
+          if (top < 2) top = Math.min(vh - th - 2, r.bottom + 5);
+          dockTooltipEl.style.left = Math.round(left) + "px";
+          dockTooltipEl.style.top = Math.round(top) + "px";
+        }
+      }
+
+      dockBarEl.addEventListener("mouseover", function (ev) {
+        var el = ev.target && ev.target.closest ? ev.target.closest("[data-tip]") : null;
+        if (el) showDockTooltip(el);
+      });
+      dockBarEl.addEventListener("focusin", function (ev) {
+        var el = ev.target && ev.target.closest ? ev.target.closest("[data-tip]") : null;
+        if (el) showDockTooltip(el);
+      });
+      dockBarEl.addEventListener("mouseout", function (ev) {
+        var rel = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest("[data-tip]") : null;
+        if (!rel) hideDockTooltip();
+      });
+      dockBarEl.addEventListener("focusout", function (ev) {
+        var rel = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest("[data-tip]") : null;
+        if (!rel) hideDockTooltip();
+      });
 
       function t(key, fallback, vars) {
         var str = (i18nBundle && Object.prototype.hasOwnProperty.call(i18nBundle, key))
@@ -313,6 +404,15 @@
         document.body.classList.toggle("collapsed", collapsed);
       }
 
+      function setDockButtonTip(el, titleText, tipText, kbdText) {
+        if (!el) return;
+        el.title = titleText + (kbdText ? " [" + kbdText + "]" : "");
+        el.setAttribute("aria-label", titleText);
+        el.dataset.tip = tipText || titleText;
+        if (kbdText) el.dataset.kbd = kbdText;
+        else delete el.dataset.kbd;
+      }
+
       function renderMacros() {
         macrosEl.innerHTML = "";
         var list = Array.isArray(state.macros) ? state.macros.slice(0, 3) : [];
@@ -332,8 +432,9 @@
           btn.type = "button";
           btn.className = "btn macro-btn";
           var name = String(m.name || m.trigger || m.id);
-          btn.title = t("pet.dock.run_macro", "Run Macro: {name}", { name: name });
-          btn.setAttribute("aria-label", btn.title);
+          var titleTxt = t("pet.dock.run_macro", "Run Macro: {name}", { name: name });
+          var tipTxt = t("pet.dock.tip_macro", "Run this automation macro immediately");
+          setDockButtonTip(btn, titleTxt, tipTxt + " (" + name + ")", "");
           var lbl = document.createElement("span");
           lbl.className = "macro-label";
           lbl.textContent = "⚡" + name;
@@ -357,39 +458,29 @@
         handleDotEl.classList.toggle("listening", Boolean(state.voiceRunning));
         handleDotEl.classList.toggle("dnd", Boolean(state.dnd));
 
-        dragEl.title = t("pet.dock.drag", "Drag vertically");
-        dragEl.setAttribute("aria-label", dragEl.title);
-
-        petBtn.title = t("pet.dock.toggle_pet", "Show / Hide Pet");
-        petBtn.setAttribute("aria-label", petBtn.title);
+        setDockButtonTip(dragEl, t("pet.dock.drag", "Drag vertically"), t("pet.dock.tip_drag", "Drag vertically along screen edge"), "");
+        setDockButtonTip(petBtn, t("pet.dock.toggle_pet", "Show / Hide Pet"), t("pet.dock.tip_pet", "Toggle floating pet visibility"), "");
         petBtn.classList.toggle("active", Boolean(state.petResident && state.petVisible));
 
-        micBtn.title = t("pet.dock.toggle_mic", "Mute / Unmute Mic");
-        micBtn.setAttribute("aria-label", micBtn.title);
+        setDockButtonTip(micBtn, t("pet.dock.toggle_mic", "Mute / Unmute Mic"), t("pet.dock.tip_mic", "Start or stop offline voice wake"), "");
         micBtn.classList.toggle("active", Boolean(state.voiceRunning));
 
-        ctBtn.title = t("pet.dock.toggle_ct", "Toggle Click-Through");
-        ctBtn.setAttribute("aria-label", ctBtn.title);
+        setDockButtonTip(ctBtn, t("pet.dock.toggle_ct", "Toggle Click-Through"), t("pet.dock.tip_ct", "Toggle transparent click-through mode"), "Alt");
         ctBtn.classList.toggle("hidden", !state.hasClickThrough);
         ctBtn.classList.toggle("active", Boolean(state.clickThrough));
 
-        dndBtn.title = t("pet.dock.toggle_dnd", "Do Not Disturb");
-        dndBtn.setAttribute("aria-label", dndBtn.title);
+        setDockButtonTip(dndBtn, t("pet.dock.toggle_dnd", "Do Not Disturb"), t("pet.dock.tip_dnd", "Silence desktop popup notifications"), "Middle-Click");
         dndBtn.classList.toggle("active", Boolean(state.dnd));
 
-        consoleBtn.title = t("pet.dock.open_main", "Open Main Window");
-        consoleBtn.setAttribute("aria-label", consoleBtn.title);
+        setDockButtonTip(consoleBtn, t("pet.dock.open_main", "Open Main Window"), t("pet.dock.tip_console", "Focus PhantomShade main console"), "");
 
-        pinBtn.title = t("pet.dock.pin", "Pin Open");
-        pinBtn.setAttribute("aria-label", pinBtn.title);
+        setDockButtonTip(pinBtn, t("pet.dock.pin", "Pin Open"), t("pet.dock.tip_pin", "Keep Mini Dock pinned open"), "");
         pinBtn.classList.toggle("active", Boolean(state.pinned));
 
-        edgeBtn.title = t("pet.dock.edge_toggle", "Switch Edge");
-        edgeBtn.setAttribute("aria-label", edgeBtn.title);
         edgeBtn.textContent = state.edge === "left" ? "↦" : "↤";
+        setDockButtonTip(edgeBtn, t("pet.dock.edge_toggle", "Switch Edge"), t("pet.dock.tip_edge", "Snap Mini Dock between left/right edges"), "");
 
-        closeBtn.title = t("pet.dock.close", "Close Mini Dock");
-        closeBtn.setAttribute("aria-label", closeBtn.title);
+        setDockButtonTip(closeBtn, t("pet.dock.close", "Close Mini Dock"), t("pet.dock.tip_close", "Hide Mini Dock (re-open via pet/tray)"), "");
 
         renderMacros();
       }
