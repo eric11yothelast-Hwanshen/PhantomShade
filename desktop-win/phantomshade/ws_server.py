@@ -119,6 +119,7 @@ class WsServer:
         audit_log: AuditLog | None = None,
         tls_material: TlsMaterial | None = None,
         use_tls: bool | None = None,
+        on_phone_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         ws_cfg = cfg.get("ws", {}) if isinstance(cfg, dict) else {}
         link_cfg = cfg.get("link", {}) if isinstance(cfg, dict) else {}
@@ -138,6 +139,7 @@ class WsServer:
         self.on_command = on_command
         self.on_pet_state = on_pet_state
         self.on_approval_response = on_approval_response
+        self.on_phone_event = on_phone_event
         self.on_bubble: Callable[[str, str], None] = lambda text, level: None  # injected by main thread
 
         self._clients: set = set()
@@ -190,6 +192,7 @@ class WsServer:
         self.register_handler("findmyphone.ring", self._handle_findmyphone_ring, require_auth=True)
         self.register_handler("device.status", self._handle_device_status, require_auth=True)
         self.register_handler("note.push", self._handle_note_push, require_auth=True)
+        self.register_handler("phone.call", self._handle_phone_call, require_auth=True)
 
     @property
     def tls_fingerprint(self) -> str:
@@ -599,6 +602,15 @@ class WsServer:
                 self.on_pet_state(state, reason)
             except Exception:
                 log.exception("pet.state handling failed")
+        low = state.strip().lower()
+        if callable(self.on_phone_event):
+            try:
+                if low in ("incoming_call", "ringing"):
+                    self.on_phone_event("incoming_call", {"caller": reason})
+                elif low in ("call_ended", "ended"):
+                    self.on_phone_event("call_ended", {})
+            except Exception:
+                log.exception("pet.state phone reaction hook failed")
 
     async def _handle_url_open(
         self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
@@ -668,6 +680,7 @@ class WsServer:
     ) -> None:
         dev_id = str((meta or {}).get("deviceId", ""))
         dev_name = str((meta or {}).get("deviceName", src))
+        dur = int(data.get("durationSec") or 30)
         self.audit_log.record(
             msg_type="findmyphone.ring",
             result="allowed",
@@ -675,6 +688,41 @@ class WsServer:
             device_name=dev_name,
             summary=f"durationSec={data.get('durationSec', 30)}",
         )
+        if callable(self.on_phone_event):
+            try:
+                self.on_phone_event("find_phone", {"durationSec": dur, "deviceName": dev_name})
+            except Exception:
+                log.exception("findmyphone.ring phone reaction hook failed")
+
+    async def _handle_phone_call(
+        self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
+    ) -> None:
+        dev_id = str((meta or {}).get("deviceId", ""))
+        dev_name = str((meta or {}).get("deviceName", src))
+        call_state = str(data.get("state") or "ringing").strip().lower()
+        caller = str(data.get("caller") or data.get("name") or "").strip()[:64]
+        dur = int(data.get("durationSec") or 15)
+        if call_state in ("ringing", "incoming"):
+            mapped = "incoming_call"
+        elif call_state in ("ended", "idle", "missed"):
+            mapped = "call_ended"
+        else:
+            mapped = ""
+        self.audit_log.record(
+            msg_type="phone.call",
+            result="allowed" if mapped else "ignored",
+            device_id=dev_id,
+            device_name=dev_name,
+            summary=f"state={call_state}" + (f" caller={caller}" if caller else ""),
+        )
+        if mapped and callable(self.on_phone_event):
+            try:
+                self.on_phone_event(
+                    mapped,
+                    {"caller": caller, "deviceName": dev_name, "durationSec": dur},
+                )
+            except Exception:
+                log.exception("phone.call reaction hook failed")
 
     async def _handle_device_status(
         self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None
@@ -712,6 +760,21 @@ class WsServer:
                 device_name=device,
                 summary=f"battery={bat_int}% charging={charging}",
             )
+        call_state = str(data.get("callState") or "").strip().lower()
+        caller = str(data.get("caller") or data.get("callerName") or "").strip()[:64]
+        if call_state in ("ringing", "incoming") and callable(self.on_phone_event):
+            try:
+                self.on_phone_event(
+                    "incoming_call",
+                    {"caller": caller, "deviceName": device, "durationSec": int(data.get("durationSec") or 15)},
+                )
+            except Exception:
+                log.exception("device.status incoming_call hook failed")
+        elif call_state in ("ended", "idle", "missed") and callable(self.on_phone_event):
+            try:
+                self.on_phone_event("call_ended", {"caller": caller, "deviceName": device})
+            except Exception:
+                log.exception("device.status call_ended hook failed")
 
     async def _handle_note_push(
         self, ws: Any, mid: str, src: str, data: dict[str, Any], meta: dict[str, Any] | None

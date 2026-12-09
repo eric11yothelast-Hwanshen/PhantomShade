@@ -728,11 +728,24 @@ def main() -> None:
     ws: WsServer | None = None
     mdns: MdnsBroadcaster | None = None
     if cfg.get("ws", {}).get("enabled", True):
+        def _handle_phone_event(ev_kind: str, info: dict[str, Any] | None = None) -> None:
+            fn = getattr(api, "_dispatch_phone_reaction", None)
+            if callable(fn):
+                payload = info or {}
+                fn(
+                    ev_kind,
+                    caller=str(payload.get("caller") or ""),
+                    device_name=str(payload.get("deviceName") or ""),
+                    duration_sec=int(payload.get("durationSec") or 15),
+                )
+
+        router.on_phone_event = _handle_phone_event
         ws = WsServer(
             cfg,
             on_command=lambda text, source: router.handle(text, source),
             on_pet_state=lambda state, reason: router.set_state(state, reason),
             on_approval_response=lambda rid, decision: server.approvals.resolve(rid, decision),
+            on_phone_event=_handle_phone_event,
         )
         ws.on_bubble = lambda text, level: server.push_bubble(text, level, 8000, source="phone")
         ws.start()

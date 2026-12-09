@@ -542,10 +542,65 @@ if (typeof document !== "undefined") {
         if (!panelEl.classList.contains("hidden") && activePanelName) openPanel(activePanelName);
       },
 
+      onInteractionHook: function (payload) {
+        if (!payload || typeof payload !== "object") return;
+        if (payload.type === "phone_reaction") {
+          applyPhoneReaction(payload);
+          return;
+        }
+        const kind = String(payload.type || payload.event || "").toLowerCase();
+        if (kind === "petting") {
+          window.Phantom.onState({ state: "petting", message: payload.message || "" });
+        } else if (kind === "click" || kind === "bounce") {
+          window.Phantom.onState({ state: "done", message: payload.message || "" });
+        } else if (kind === "shake" || kind === "error") {
+          window.Phantom.onState({ state: "error", message: payload.message || "" });
+        }
+      },
+
       registerLive2dRenderer: function (fn) {
         if (typeof fn === "function") live2dRenderers.push(fn);
       },
     };
+
+    /* ── Phone linked reactions (Issue #23) ────── */
+    const reactionRingEl = document.getElementById("reaction-ring");
+    const reactionBadgeEl = document.getElementById("reaction-badge");
+    let reactionTimer = null;
+
+    function clearPhoneReaction() {
+      if (reactionTimer) { clearTimeout(reactionTimer); reactionTimer = null; }
+      if (document.body && document.body.dataset) {
+        delete document.body.dataset.reaction;
+      }
+      if (reactionRingEl) reactionRingEl.classList.add("hidden");
+      if (reactionBadgeEl) {
+        reactionBadgeEl.textContent = "";
+        reactionBadgeEl.classList.add("hidden");
+      }
+    }
+
+    function applyPhoneReaction(payload) {
+      if (!payload || typeof payload !== "object") return;
+      const ev = String(payload.event || "").trim().toLowerCase();
+      if (ev === "call_ended" || ev === "ended" || ev === "clear") {
+        clearPhoneReaction();
+        return;
+      }
+      if (ev !== "find_phone" && ev !== "incoming_call") return;
+      if (reactionTimer) { clearTimeout(reactionTimer); reactionTimer = null; }
+      document.body.dataset.reaction = ev;
+      if (reactionRingEl) reactionRingEl.classList.remove("hidden");
+      if (reactionBadgeEl) {
+        reactionBadgeEl.textContent = payload.badge || (ev === "find_phone" ? "📡" : "📞");
+        reactionBadgeEl.classList.remove("hidden");
+      }
+      const ttl = Math.max(2500, Math.min(15000, Number(payload.durationMs) || 6000));
+      if (payload.message) {
+        showBubble(payload.message, ev === "incoming_call" ? "warn" : "info", ttl);
+      }
+      reactionTimer = setTimeout(clearPhoneReaction, ttl);
+    }
 
     window.addEventListener("i18n.changed", function (ev) {
       if (ev && ev.detail && window.Phantom && window.Phantom.onI18nChanged) {

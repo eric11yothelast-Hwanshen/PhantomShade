@@ -414,6 +414,12 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         if ws is None or not hasattr(ws, "broadcast"):
             return json.dumps({"ok": False, "offline": True, "error": "WebSocket unavailable"})
         ws.broadcast("findmyphone.ring", {"durationSec": dur})
+        dispatcher = getattr(self_api, "_dispatch_phone_reaction", None)
+        if callable(dispatcher):
+            try:
+                dispatcher("find_phone", duration_sec=dur)
+            except Exception:
+                log.debug("find_phone reaction dispatch skipped", exc_info=True)
         return json.dumps({"ok": True, "durationSec": dur})
 
     def tools_push_url_to_phone(self_api, url: str) -> str:
