@@ -489,10 +489,13 @@
 
     loadAll();
     var timer = setInterval(function () {
-      if (alive) { refreshDevices(); refreshAudit(); }
+      if (!alive || document.hidden) return;
+      refreshDevices();
+      refreshAudit();
     }, 6000);
     var ttlTimer = setInterval(function () {
-      if (alive) renderQrCountdown();
+      if (!alive || document.hidden) return;
+      renderQrCountdown();
     }, 1000);
 
     return function unmount() {

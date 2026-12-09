@@ -436,73 +436,25 @@
     return (typeof window !== "undefined" && window.PhantomBridge) ? window.PhantomBridge : null;
   }
 
-  // ── #22 link status watcher: one lightweight poll for the whole shell ───
-  var _linkStatus = null;
-  var _linkWatcherTimer = null;
-  var _lastAuthCount = null;
+  // ── #22 link status watcher: delegates to shared/link_watch.js ───
+  // (the SPA shell itself stays timer-free; the module owns the single 6s poll)
+  function linkStatusPayload() {
+    var w = (typeof window !== "undefined") ? window.PhantomLinkWatch : null;
+    return w && typeof w.getStatus === "function" ? w.getStatus() : null;
+  }
 
   function linkFeedbackEnabled() {
     var linkCfg = _state && _state.config && _state.config.link;
     return !(linkCfg && linkCfg.connectionFeedback === false);
   }
 
-  function linkStatusPayload() {
-    return _linkStatus;
-  }
-
-  function emitLinkStatus(payload) {
-    _linkStatus = payload;
-    if (typeof document === "undefined" || typeof CustomEvent !== "function") return;
-    try {
-      document.dispatchEvent(new CustomEvent("phantom:link-status", { detail: payload }));
-    } catch (_) {}
-  }
-
-  async function pollLinkStatus() {
-    var b = bridge();
-    if (!b || !b.safeBridgeJson) return;
-    var res = null;
-    try {
-      res = await b.safeBridgeJson("get_link_status");
-    } catch (_) {
-      return;
-    }
-    if (!res) return;
-    emitLinkStatus(res);
-
-    var count = Number(res.authenticatedCount || res.onlineCount || 0);
-    if (_lastAuthCount !== null && count !== _lastAuthCount && linkFeedbackEnabled()) {
-      var devices = Array.isArray(res.devices) ? res.devices : [];
-      var name = "Android";
-      devices.forEach(function (d) {
-        if (d && d.online) name = d.name || d.deviceId || name;
-      });
-      if (count > _lastAuthCount) {
-        b.showToast(i18nT("link.toast.connected", "Phone connected: {name}", { name: name }), "success");
-      } else {
-        var reason = "";
-        devices.forEach(function (d) {
-          if (d && d.lastDisconnectedAt && d.lastDisconnectReason) reason = String(d.lastDisconnectReason);
-        });
-        b.showToast(
-          i18nT("link.toast.disconnected", "Phone disconnected: {name} ({reason})", {
-            name: name,
-            reason: reason || i18nT("link.status.reason_network", "network interrupted / timeout"),
-          }),
-          "warning"
-        );
-      }
-    }
-    _lastAuthCount = count;
-  }
-
   function startLinkWatcher() {
-    if (_linkWatcherTimer || typeof setInterval !== "function") return;
-    pollLinkStatus();
-    _linkWatcherTimer = setInterval(function () {
-      if (typeof document !== "undefined" && document.hidden) return;
-      pollLinkStatus();
-    }, 6000);
+    var w = (typeof window !== "undefined") ? window.PhantomLinkWatch : null;
+    if (!w || typeof w.start !== "function") return;
+    w.start({
+      translate: i18nT,
+      feedbackEnabled: linkFeedbackEnabled,
+    });
   }
 
   function renderSidebar() {
