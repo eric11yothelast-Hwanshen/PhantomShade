@@ -65,6 +65,7 @@ object ShadePrefs {
     const val KEY_DND_ENABLED = "dndEnabled"
     const val KEY_LAST_NOTES_REVISION = "notesSyncRevision"
     const val KEY_LAST_TODO_REVISION = "todosSyncRevision"
+    const val KEY_CONNECTION_FEEDBACK = "connectionFeedback" // #22
 
     const val MOTION_BALANCED = "balanced"
     const val MOTION_POWER_SAVER = "power_saver"
@@ -86,6 +87,15 @@ object ShadePrefs {
 
     fun isHighContrast(context: Context): Boolean =
         prefs(context).getBoolean(KEY_HIGH_CONTRAST, false)
+
+    /** #22: connect/disconnect vibration + toast feedback (default on). */
+    fun isConnectionFeedbackEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CONNECTION_FEEDBACK, true)
+
+    fun setConnectionFeedbackEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CONNECTION_FEEDBACK, enabled).apply()
+        ShadeSettingsBus.notifyChanged()
+    }
 
     fun setHighContrast(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HIGH_CONTRAST, enabled).apply()

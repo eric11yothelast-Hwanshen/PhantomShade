@@ -436,6 +436,27 @@
     return (typeof window !== "undefined" && window.PhantomBridge) ? window.PhantomBridge : null;
   }
 
+  // ── #22 link status watcher: delegates to shared/link_watch.js ───
+  // (the SPA shell itself stays timer-free; the module owns the single 6s poll)
+  function linkStatusPayload() {
+    var w = (typeof window !== "undefined") ? window.PhantomLinkWatch : null;
+    return w && typeof w.getStatus === "function" ? w.getStatus() : null;
+  }
+
+  function linkFeedbackEnabled() {
+    var linkCfg = _state && _state.config && _state.config.link;
+    return !(linkCfg && linkCfg.connectionFeedback === false);
+  }
+
+  function startLinkWatcher() {
+    var w = (typeof window !== "undefined") ? window.PhantomLinkWatch : null;
+    if (!w || typeof w.start !== "function") return;
+    w.start({
+      translate: i18nT,
+      feedbackEnabled: linkFeedbackEnabled,
+    });
+  }
+
   function renderSidebar() {
     if (typeof document === "undefined") return;
     var nav = document.getElementById("sidebar-nav");
@@ -543,6 +564,7 @@
     var b = bridge();
     return {
       getState: function () { return _state; },
+      getLinkStatus: function () { return linkStatusPayload(); },
       refreshState: function () { return appApi.refreshShellState(); },
       t: i18nT,
       safeCall: b ? b.safeBridgeCall : null,
@@ -1019,6 +1041,7 @@
         var uiCfg = (_state && _state.config && _state.config.ui) || {};
         var initialTab = hashId || uiCfg.startupTab || "home";
         appApi.navigate(registry.getPage(initialTab) ? initialTab : "home");
+        startLinkWatcher();
       } catch (err) {
         if (stage && b) {
           b.renderErrorCard(stage, err.message || String(err), function () {

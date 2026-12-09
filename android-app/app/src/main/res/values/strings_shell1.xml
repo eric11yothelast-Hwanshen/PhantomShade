@@ -9,7 +9,14 @@
     <string name="link_rtt_label">RTT: %1$d ms</string>
     <string name="link_rtt_unknown">RTT: —</string>
     <string name="link_reconnect_countdown">Reconnecting in %1$ds…</string>
+    <string name="link_retry_attempt">Retry #%1$d · next attempt in %2$ds</string>
     <string name="link_reason_network">Network error</string>
+    <string name="link_reason_unreachable">Desktop not responding (timeout) — check it is running and on the same Wi-Fi</string>
+    <string name="link_reason_tls">TLS handshake failed — firewall or certificate problem</string>
+    <string name="link_feedback_connected">Phone link connected</string>
+    <string name="link_feedback_disconnected">Phone link lost — reconnecting</string>
+    <string name="link_feedback_auth">Desktop rejected this phone — re-pair required</string>
+    <string name="link_feedback_fp_mismatch">TLS fingerprint mismatch — re-pair required</string>
     <string name="link_reason_auth">Auth rejected (invalid or revoked token)</string>
     <string name="link_reason_fp_mismatch">TLS fingerprint mismatch — re-pair required</string>
     <string name="link_reason_server_closed">Server closed connection</string>
@@ -17,6 +24,9 @@
     <string name="link_multicast_blocked">Wi-Fi may block Multicast (mDNS). Please use QR scan or manual input.</string>
     <string name="link_qr_paired">Paired with %1$s (%2$s:%3$d), connecting over WSS…</string>
     <string name="link_qr_invalid">Invalid pairing code: %1$s</string>
+    <string name="link_qr_expired">This pairing code from %1$s has expired — tap “Rescan” on the PC code</string>
+    <string name="link_qr_expired_action">Pairing code expired. Ask the PC to generate a new one, then rescan.</string>
+    <string name="link_qr_rescan">Rescan</string>
     <string name="link_qr_clipboard_empty">Clipboard is empty. Copy the pairing code from the Windows Pairing window.</string>
     <string name="link_qr_camera_denied">Camera permission denied. Use \"Paste pairing code\" instead.</string>
     <string name="link_qr_scan_title">Scan Desktop QR Code</string>

@@ -37,6 +37,7 @@ object SettingsCatalog {
     const val ID_QUICK_PET = "quick_pet"
     const val ID_CLIPBOARD_SYNC = "clipboard_sync"
     const val ID_AUTO_CONNECT = "auto_connect"
+    const val ID_CONNECTION_FEEDBACK = "connection_feedback"
 
     const val ID_THEME = "theme_mode"
     const val ID_DYNAMIC_COLOR = "dynamic_color"
@@ -88,6 +89,13 @@ object SettingsCatalog {
             titleRes = R.string.settings_autoconnect_title,
             subtitleRes = R.string.settings_autoconnect_subtitle,
             keywords = listOf("auto", "reconnect", "connect", "link", "desktop", "自動", "重連", "連線"),
+        ),
+        SettingsCatalogEntry(
+            id = ID_CONNECTION_FEEDBACK,
+            category = SettingsCategory.LINK,
+            titleRes = R.string.settings_conn_feedback_title,
+            subtitleRes = R.string.settings_conn_feedback_subtitle,
+            keywords = listOf("feedback", "vibrate", "toast", "connected", "disconnected", "link", "提示", "震動", "連線", "斷線"),
         ),
         SettingsCatalogEntry(
             id = ID_THEME,

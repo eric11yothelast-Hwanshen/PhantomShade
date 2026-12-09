@@ -9,11 +9,16 @@ data class QrPairingPayload(
     val port: Int,
     val fp: String,
     val token: String,
+    /** #22 optional epoch-ms deadline; 0 means "no expiry declared". */
+    val expiresAtMs: Long = 0L,
 )
 
 sealed interface QrParseResult {
     data class Valid(val payload: QrPairingPayload) : QrParseResult
     data class VersionMismatch(val foundVersion: Int, val expectedVersion: Int) : QrParseResult
+
+    /** #22: a well-formed code that the desktop marked as no longer usable. */
+    data class Expired(val payload: QrPairingPayload) : QrParseResult
     data class Invalid(val reason: String) : QrParseResult
 }
 
@@ -34,7 +39,7 @@ object QrPairingParser {
     private val fp64HexRegex = Regex("^[0-9a-fA-F]{64}$")
     private val tokenHexRegex = Regex("^[0-9a-fA-F]{16,128}$")
 
-    fun parse(raw: String?): QrParseResult {
+    fun parse(raw: String?, nowMs: Long = System.currentTimeMillis()): QrParseResult {
         val text = raw?.trim().orEmpty()
         if (text.isBlank() || text.length > 2048 || !text.startsWith("{")) {
             return QrParseResult.Invalid("not_json")
@@ -78,15 +83,27 @@ object QrPairingParser {
         val token = (tokenVal as? String)?.trim()?.lowercase().orEmpty()
         if (!tokenHexRegex.matches(token)) return QrParseResult.Invalid("invalid_token")
 
-        return QrParseResult.Valid(
-            QrPairingPayload(
-                v = v,
-                name = name,
-                ip = ip,
-                port = port,
-                fp = fp,
-                token = token,
-            )
+        // #22: optional expiry (epoch ms). Absent / non-numeric values keep the QR valid forever.
+        val expRaw = obj.opt("exp")
+        val exp = when (expRaw) {
+            is Long -> expRaw
+            is Int -> expRaw.toLong()
+            is Number -> expRaw.toLong()
+            else -> 0L
+        }.coerceAtLeast(0L)
+
+        val payload = QrPairingPayload(
+            v = v,
+            name = name,
+            ip = ip,
+            port = port,
+            fp = fp,
+            token = token,
+            expiresAtMs = exp,
         )
+        if (exp > 0L && nowMs > exp) {
+            return QrParseResult.Expired(payload)
+        }
+        return QrParseResult.Valid(payload)
     }
 }

@@ -68,4 +68,24 @@ class LinkReconnectTest {
         assertEquals("red", ReconnectPolicy.rttTier(220L))
         assertEquals("unknown", ReconnectPolicy.rttTier(-1L))
     }
+
+    // #22: specific failure reasons so the Link page can explain *why* it keeps retrying
+    @Test
+    fun specificFailureReasonsForConnectionUx() {
+        assertEquals(
+            DisconnectReason.SERVER_UNREACHABLE,
+            ReconnectPolicy.classifyFailure(java.net.SocketTimeoutException("connect timed out")),
+        )
+        assertEquals(
+            DisconnectReason.SERVER_UNREACHABLE,
+            ReconnectPolicy.classifyFailure(java.net.ConnectException("Connection refused")),
+        )
+        assertEquals(
+            DisconnectReason.TLS_ERROR,
+            ReconnectPolicy.classifyFailure(javax.net.ssl.SSLHandshakeException("handshake failed")),
+        )
+        // transient reasons still auto-reconnect after the fix
+        assertTrue(ReconnectPolicy.shouldReconnect(DisconnectReason.SERVER_UNREACHABLE))
+        assertTrue(ReconnectPolicy.shouldReconnect(DisconnectReason.TLS_ERROR))
+    }
 }

@@ -139,6 +139,7 @@ def _read_phone_summary(api: Any) -> dict[str, Any]:
     )
     client_count = int(getattr(ws, "client_count", 0) or 0) if ws else 0
     statuses = ws.get_device_statuses() if ws and hasattr(ws, "get_device_statuses") else {}
+    presence = ws.get_device_presence() if ws and hasattr(ws, "get_device_presence") else {}
     rtt_summary = ws.get_rtt_summary() if ws and hasattr(ws, "get_rtt_summary") else {}
     device_name = ""
     battery = None
@@ -156,6 +157,24 @@ def _read_phone_summary(api: Any) -> dict[str, Any]:
     if isinstance(rtt_summary, dict) and rtt_summary:
         rtt_ms = rtt_summary.get("avgMs") or rtt_summary.get("lastMs")
     sys_bat = win32_utils.system_battery()
+
+    # #22: last disconnect reason/time for the offline status bar
+    last_reason = ""
+    last_disconnected_at = 0
+    last_seen_at = 0
+    if isinstance(presence, dict) and presence:
+        ordered = sorted(
+            (p for p in presence.values() if isinstance(p, dict)),
+            key=lambda p: int(p.get("lastDisconnectedAt") or 0),
+            reverse=True,
+        )
+        for entry in ordered:
+            last_reason = str(entry.get("lastDisconnectReason") or last_reason)
+            last_disconnected_at = int(entry.get("lastDisconnectedAt") or last_disconnected_at)
+            last_seen_at = max(last_seen_at, int(entry.get("lastSeenAt") or 0))
+            if last_reason and last_disconnected_at:
+                break
+
     return {
         "connected": client_count > 0,
         "clientCount": client_count,
@@ -164,6 +183,10 @@ def _read_phone_summary(api: Any) -> dict[str, Any]:
         "charging": charging,
         "rttMs": rtt_ms,
         "pcBattery": sys_bat,
+        "lastDisconnectReason": last_reason,
+        "lastDisconnectedAt": last_disconnected_at,
+        "lastSeenAt": last_seen_at,
+        "pairedPresence": presence if isinstance(presence, dict) else {},
     }
 
 

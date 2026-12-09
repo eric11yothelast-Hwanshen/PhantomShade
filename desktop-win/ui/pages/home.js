@@ -57,6 +57,87 @@
     return chips.join("");
   }
 
+  function linkReasonText(reason, t) {
+    var key = String(reason || "").toLowerCase();
+    if (key.indexOf("unauthorized") >= 0) return t("link.status.reason_unauthorized", "token rejected");
+    if (key.indexOf("revoked") >= 0) return t("link.status.reason_revoked", "device revoked on this PC");
+    if (key.indexOf("closed") >= 0) return t("link.status.reason_closed", "phone closed the connection");
+    if (key.indexOf("network") >= 0 || key.indexOf("error") >= 0 || key.indexOf("timeout") >= 0) {
+      return t("link.status.reason_network", "network interrupted / timeout");
+    }
+    return reason ? String(reason) : t("link.status.reason_network", "network interrupted / timeout");
+  }
+
+  function formatLinkTime(ms) {
+    if (!ms) return "-";
+    try { return new Date(Number(ms)).toLocaleString(); } catch (_) { return String(ms); }
+  }
+
+  function renderLinkStatusRows(entries, port, t) {
+    var rows = [];
+    (entries || []).forEach(function (e) {
+      if (!e) return;
+      var online = Boolean(e.online);
+      var line = online
+        ? t("link.status.connected", "{name} connected", { name: e.name })
+        : (e.lastDisconnectedAt
+          ? t("link.status.disconnected_at", "Last disconnect: {time} · reason: {reason}", {
+              time: formatLinkTime(e.lastDisconnectedAt),
+              reason: linkReasonText(e.lastDisconnectReason, t),
+            })
+          : t("link.status.never", "This phone has never connected yet"));
+      rows.push(
+        '<div class="link-status-row">' +
+          '<span class="status-dot-inline ' + (online ? "online" : "") + '"></span>' +
+          '<span class="mono">' + esc(e.name || "Android") + "</span>" +
+          '<span class="muted">' + esc(line) + "</span>" +
+        "</div>"
+      );
+    });
+    if (!rows.length) {
+      rows.push(
+        '<div class="link-status-row">' +
+          '<span class="status-dot-inline"></span>' +
+          '<span class="muted">' + esc(t("link.status.listening", "Listening on port {port} · no phone connected", { port: port || 47826 })) + "</span>" +
+        "</div>"
+      );
+    }
+    return rows.join("");
+  }
+
+  function entriesFromConn(conn) {
+    var presence = (conn && conn.devicePresence) || {};
+    var paired = Array.isArray(conn && conn.pairedDevices) ? conn.pairedDevices : [];
+    return paired.map(function (d) {
+      var did = (d && d.deviceId) || "";
+      var p = presence[did] || {};
+      return {
+        deviceId: did,
+        name: (d && d.name) || p.name || did || "Android",
+        online: Boolean((d && d.online) || p.online),
+        lastDisconnectedAt: p.lastDisconnectedAt || (d && d.lastDisconnectedAt) || 0,
+        lastDisconnectReason: p.lastDisconnectReason || (d && d.lastDisconnectReason) || "",
+      };
+    });
+  }
+
+  function entriesFromLinkStatus(status) {
+    var devices = Array.isArray(status && status.devices) ? status.devices : [];
+    return devices.map(function (d) {
+      return {
+        deviceId: d.deviceId || "",
+        name: d.name || d.deviceId || "Android",
+        online: Boolean(d.online),
+        lastDisconnectedAt: d.lastDisconnectedAt || 0,
+        lastDisconnectReason: d.lastDisconnectReason || "",
+      };
+    });
+  }
+
+  function renderLinkStatusBar(conn, t) {
+    return renderLinkStatusRows(entriesFromConn(conn), (conn && conn.wsPort) || 47826, t);
+  }
+
   function renderPage(ctx) {
     var t = ctx && typeof ctx.t === "function" ? ctx.t : function (_k, fb) { return fb || ""; };
     var st = ctx && typeof ctx.getState === "function" ? ctx.getState() : null;
@@ -167,6 +248,7 @@
       '      <span class="status-chip">' + esc(t("home.hero.devices_count", "{count} device(s) paired", { count: paired.length })) + "</span>" +
       "    </div>" +
       onboardingHtml +
+      '    <div id="home-link-status" class="link-status-list">' + renderLinkStatusBar(conn, t) + "</div>" +
       '    <div class="ctrl">' +
       '      <button id="home-btn-pair" type="button" class="btn primary">' + esc(t("home.hero.btn_pair", "Open Pairing & QR")) + "</button>" +
       '      <button id="home-btn-find" type="button" class="btn">' + esc(t("home.hero.btn_find_phone", "Find My Phone")) + "</button>" +
@@ -369,8 +451,33 @@
       });
     });
 
+    // #22: live connection status bar — driven by the shell-wide link watcher (app.js)
+    var linkStatusEl = byId("home-link-status");
+
+    function paintFromStatus(status) {
+      if (!alive || !linkStatusEl || !status) return;
+      var t = ctx.t;
+      linkStatusEl.innerHTML = renderLinkStatusRows(
+        entriesFromLinkStatus(status),
+        status.port || 47826,
+        t
+      );
+    }
+
+    function onLinkStatus(ev) {
+      paintFromStatus(ev && ev.detail ? ev.detail : null);
+    }
+
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("phantom:link-status", onLinkStatus);
+    }
+    if (ctx.getLinkStatus) paintFromStatus(ctx.getLinkStatus());
+
     return function unmount() {
       alive = false;
+      if (typeof document !== "undefined" && document.removeEventListener) {
+        document.removeEventListener("phantom:link-status", onLinkStatus);
+      }
     };
   }
 

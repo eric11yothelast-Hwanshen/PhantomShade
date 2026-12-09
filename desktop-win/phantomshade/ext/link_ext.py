@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import platform
+import time
 import types
 from typing import Any
 
@@ -26,6 +27,21 @@ log = logging.getLogger(__name__)
 EXT_ID = "pairing"
 EXT_TITLE = "PhantomShade Pairing"
 EXT_WINDOW_URL = "ui/pairing.html"
+
+# #22: how long a displayed QR pairing code stays valid before the phone rejects it.
+PAIRING_QR_TTL_MS = 10 * 60 * 1000
+
+
+def _presence_map(api: Any) -> dict[str, dict[str, Any]]:
+    ws = _resolve_ws(api)
+    if ws is not None and hasattr(ws, "get_device_presence"):
+        try:
+            data = ws.get_device_presence()
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
 
 
 def _resolve_ws(api: Any):
@@ -87,13 +103,21 @@ def install(api: Any) -> None:
         qr_payload = ""
         qr_png_b64 = None
         payload_error = ""
+        now_ms = int(time.time() * 1000)
+        qr_expires_at = now_ms + PAIRING_QR_TTL_MS
         try:
             qr_payload = encode_pairing_payload(
-                ip=ip, port=port, fp=fp, token=token, name=hostname
+                ip=ip,
+                port=port,
+                fp=fp,
+                token=token,
+                name=hostname,
+                expires_at_ms=qr_expires_at,
             )
             qr_png_b64 = generate_qr_png_base64(qr_payload)
         except Exception as exc:
             payload_error = str(exc)
+            qr_expires_at = 0
 
         ws = _resolve_ws(self)
         connected_ids = sorted(ws.get_connected_device_ids()) if ws is not None else []
@@ -107,7 +131,11 @@ def install(api: Any) -> None:
             "qrPayload": qr_payload,
             "qrPngBase64": qr_png_b64,
             "payloadError": payload_error,
+            "qrIssuedAt": now_ms,
+            "qrExpiresAt": qr_expires_at,
+            "qrTtlMs": PAIRING_QR_TTL_MS,
             "connectedDeviceIds": connected_ids,
+            "devicePresence": _presence_map(self),
         }
         return json.dumps(info, ensure_ascii=False)
 
@@ -129,17 +157,61 @@ def install(api: Any) -> None:
         ws = _resolve_ws(self)
         online_ids = ws.get_connected_device_ids() if ws is not None else set()
         statuses = ws.get_device_statuses() if ws is not None else {}
+        presence = _presence_map(self)
         devices = store.list_devices()
         for dev in devices:
             did = dev.get("deviceId", "")
             dev["online"] = did in online_ids
             if did in statuses:
                 dev["status"] = statuses[did]
+            # #22: expose presence so the UI can show offline reason & time
+            p = presence.get(did) if isinstance(presence, dict) else None
+            if isinstance(p, dict):
+                dev["online"] = bool(p.get("online")) or dev["online"]
+                dev["lastConnectedAt"] = int(p.get("lastConnectedAt") or 0)
+                dev["lastDisconnectedAt"] = int(p.get("lastDisconnectedAt") or 0)
+                dev["lastDisconnectReason"] = str(p.get("lastDisconnectReason") or "")
+                dev["presenceLastSeenAt"] = int(p.get("lastSeenAt") or 0)
             # Never expose full token to UI list; show short masked prefix
             tok = str(dev.get("token", ""))
             dev["tokenPreview"] = f"{tok[:6]}…" if len(tok) >= 6 else ""
             dev.pop("token", None)
         return json.dumps(devices, ensure_ascii=False)
+
+    def get_link_status(self) -> str:
+        """#22 compact connection status used by the main window status bar & widget card."""
+        ws = _resolve_ws(self)
+        ws_cfg = self.cfg.get("ws", {}) if isinstance(self.cfg, dict) else {}
+        port = int(ws_cfg.get("port", 47826))
+        devices = []
+        try:
+            devices = json.loads(self.list_paired_devices())
+        except Exception:
+            devices = []
+        online = [d for d in devices if d.get("online")]
+        presence = _presence_map(self)
+        last_reason = ""
+        last_at = 0
+        for entry in presence.values() if isinstance(presence, dict) else []:
+            if not isinstance(entry, dict):
+                continue
+            at = int(entry.get("lastDisconnectedAt") or 0)
+            if at >= last_at and entry.get("lastDisconnectReason"):
+                last_at = at
+                last_reason = str(entry.get("lastDisconnectReason"))
+        payload = {
+            "wsEnabled": bool(ws_cfg.get("enabled", True)),
+            "port": port,
+            "onlineCount": len(online),
+            "authenticatedCount": int(getattr(ws, "authenticated_count", 0) or 0)
+            if ws is not None
+            else 0,
+            "devices": devices,
+            "lastDisconnectReason": last_reason,
+            "lastDisconnectedAt": last_at,
+        }
+        return json.dumps(payload, ensure_ascii=False)
+
 
     def revoke_device(self, device_id: str) -> str:
         store = _resolve_store(self)
@@ -194,6 +266,7 @@ def install(api: Any) -> None:
         "reset_pairing_key": reset_pairing_key,
         "set_auth_mode": set_auth_mode,
         "list_paired_devices": list_paired_devices,
+        "get_link_status": get_link_status,
         "revoke_device": revoke_device,
         "set_device_permissions": set_device_permissions,
         "get_firewall_status": get_firewall_status,

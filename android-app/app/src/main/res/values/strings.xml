@@ -219,4 +219,6 @@
     <string name="widget_link_connect_desktop">Connect to desktop</string>
     <string name="widget_link_connected">Desktop linked</string>
     <string name="widget_link_macro_empty">—</string>
+    <string name="settings_conn_feedback_title">Connection feedback</string>
+    <string name="settings_conn_feedback_subtitle">Vibrate and show a toast when the phone link connects or drops</string>
 </resources>

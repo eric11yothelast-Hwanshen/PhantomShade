@@ -82,4 +82,22 @@ class LinkQrParserTest {
         assertTrue(resTok is QrParseResult.Invalid)
         assertEquals("invalid_token", (resTok as QrParseResult.Invalid).reason)
     }
+
+    // #22: pairing codes may carry an optional expiry so stale QR screenshots are rejected
+    @Test
+    fun expiryField_isOptionalAndEnforced() {
+        val base = """{"v":1,"name":"PC","ip":"192.168.1.10","port":47826,"fp":"$validFp","token":"$validToken""""
+
+        val noExp = QrPairingParser.parse(base + "}", nowMs = 9_999_999_999_999L)
+        assertTrue(noExp is QrParseResult.Valid)
+        assertEquals(0L, (noExp as QrParseResult.Valid).payload.expiresAtMs)
+
+        val future = QrPairingParser.parse(base + ""","exp":2000000000000}""", nowMs = 1_000_000_000_000L)
+        assertTrue(future is QrParseResult.Valid)
+        assertEquals(2000000000000L, (future as QrParseResult.Valid).payload.expiresAtMs)
+
+        val stale = QrPairingParser.parse(base + ""","exp":1000}""", nowMs = 5000L)
+        assertTrue(stale is QrParseResult.Expired)
+        assertEquals("PC", (stale as QrParseResult.Expired).payload.name)
+    }
 }

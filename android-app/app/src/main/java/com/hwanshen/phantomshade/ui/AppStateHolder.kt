@@ -36,6 +36,7 @@ import com.hwanshen.phantomshade.tts.TtsSpeaker
 import com.hwanshen.phantomshade.ui.components.StatusTone
 import com.hwanshen.phantomshade.update.UpdateInstaller
 import com.hwanshen.phantomshade.voice.AsrMode
+import com.hwanshen.phantomshade.util.ShadePrefs
 import com.hwanshen.phantomshade.voice.DownloadCancelledException
 import com.hwanshen.phantomshade.voice.InstalledModelRecord
 import com.hwanshen.phantomshade.voice.ModelDownloader
@@ -276,6 +277,9 @@ class AppStateHolder(
     var autostartEnabled by mutableStateOf(prefs.getBoolean(KEY_AUTOSTART, false))
         private set
     var clipboardSync by mutableStateOf(prefs.getBoolean(KEY_CLIPBOARD_SYNC, false))
+        private set
+    // #22: connect/disconnect vibration + toast feedback
+    var connectionFeedback by mutableStateOf(prefs.getBoolean(KEY_CONNECTION_FEEDBACK, true))
         private set
 
     // ── Updates & In-App APK Installer ──────────────────────
@@ -635,6 +639,12 @@ class AppStateHolder(
         prefs.edit().putBoolean(KEY_AUTO_CONNECT, enabled).apply()
     }
 
+    fun updateConnectionFeedback(enabled: Boolean) {
+        connectionFeedback = enabled
+        prefs.edit().putBoolean(KEY_CONNECTION_FEEDBACK, enabled).apply()
+        ShadePrefs.setConnectionFeedbackEnabled(context, enabled)
+    }
+
     fun selectUpdateChannel(channel: String) {
         updateChannel = channel
         prefs.edit().putString(KEY_UPDATE_CHANNEL, channel).apply()
@@ -811,6 +821,7 @@ class AppStateHolder(
         const val KEY_UPDATE_CHANNEL = "updateChannel"
         const val KEY_AUTOSTART = "autostartEnabled"
         const val KEY_CLIPBOARD_SYNC = "clipboardSync"
+        const val KEY_CONNECTION_FEEDBACK = "connectionFeedback"
         const val KEY_PET_SCALE = "petScale"
         const val KEY_ASR_MODE = "asrMode"
         const val KEY_TTS_ENABLED = "ttsEnabled"

@@ -108,6 +108,7 @@ REQUIRED_BRIDGE_METHODS: tuple[str, ...] = (
     "get_firewall_status",
     "get_history",
     "get_i18n_bundle",
+    "get_link_status",
     "get_network_settings",
     "get_notify_settings",
     "get_onboarding_status",

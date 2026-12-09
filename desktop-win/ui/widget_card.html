@@ -439,9 +439,26 @@
         } else {
           valBattery.textContent = "--";
         }
+        var offlineLine = "";
+        if (!online) {
+          var reasonRaw = String(phone.lastDisconnectReason || "");
+          var reasonKey = reasonRaw.toLowerCase();
+          var reasonTxt = "";
+          if (reasonKey.indexOf("unauthorized") >= 0) reasonTxt = t("link.status.reason_unauthorized", "token rejected");
+          else if (reasonKey.indexOf("revoked") >= 0) reasonTxt = t("link.status.reason_revoked", "device revoked on this PC");
+          else if (reasonKey.indexOf("closed") >= 0) reasonTxt = t("link.status.reason_closed", "phone closed the connection");
+          else if (reasonRaw) reasonTxt = t("link.status.reason_network", "network interrupted / timeout");
+          if (reasonTxt && phone.lastDisconnectedAt) {
+            var when = "";
+            try { when = new Date(Number(phone.lastDisconnectedAt)).toLocaleString(); } catch (_) { when = ""; }
+            offlineLine = t("link.status.disconnected_at", "Last disconnect: {time} · reason: {reason}", {
+              time: when, reason: reasonTxt,
+            });
+          }
+        }
         subPhone.textContent = online
           ? (phone.deviceName || t("pet.widget.battery", "Battery"))
-          : (phone.pcBattery != null ? t("pet.widget.battery", "Battery") + " (PC)" : t("pet.hover.waiting_phone", "Waiting for phone link"));
+          : (offlineLine || (phone.pcBattery != null ? t("pet.widget.battery", "Battery") + " (PC)" : t("pet.hover.waiting_phone", "Waiting for phone link")));
 
         var todos = st.todos || {};
         lblTodos.textContent = t("pet.widget.todos", "Pending To-dos");

@@ -85,11 +85,13 @@ fun LinkScreen(
     val live by LinkClient.liveState.collectAsState()
     var pairingFeedback by remember { mutableStateOf<String?>(null) }
     var tryingFallback by remember { mutableStateOf(false) }
+    var qrExpired by remember { mutableStateOf(false) }
 
     fun applyPairingCode(raw: String?) {
         when (val parsed = QrPairingParser.parse(raw)) {
             is QrParseResult.Valid -> {
                 val p = parsed.payload
+                qrExpired = false
                 LinkSecurityStore.savePairing(context, p)
                 state.host = p.ip
                 state.port = p.port.toString()
@@ -101,6 +103,10 @@ fun LinkScreen(
                     R.string.link_qr_invalid,
                     "v${parsed.foundVersion} != v${parsed.expectedVersion}",
                 )
+            }
+            is QrParseResult.Expired -> {
+                qrExpired = true
+                pairingFeedback = context.getString(R.string.link_qr_expired, parsed.payload.name)
             }
             is QrParseResult.Invalid -> {
                 pairingFeedback = context.getString(R.string.link_qr_invalid, parsed.reason)
@@ -189,6 +195,8 @@ fun LinkScreen(
         DisconnectReason.FINGERPRINT_MISMATCH -> stringResource(R.string.link_reason_fp_mismatch)
         DisconnectReason.SERVER_CLOSED -> stringResource(R.string.link_reason_server_closed)
         DisconnectReason.INVALID_URL -> stringResource(R.string.link_reason_invalid_url)
+        DisconnectReason.SERVER_UNREACHABLE -> stringResource(R.string.link_reason_unreachable)
+        DisconnectReason.TLS_ERROR -> stringResource(R.string.link_reason_tls)
         DisconnectReason.NONE -> null
     }
 
@@ -247,7 +255,11 @@ fun LinkScreen(
 
             if (live.reconnectInSec > 0 && !state.connected) {
                 Text(
-                    text = stringResource(R.string.link_reconnect_countdown, live.reconnectInSec),
+                    text = stringResource(
+                        R.string.link_retry_attempt,
+                        live.retryAttempt.coerceAtLeast(1),
+                        live.reconnectInSec,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -259,6 +271,41 @@ fun LinkScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
+                if (live.lastFailureDetail.isNotBlank()) {
+                    Text(
+                        text = live.lastFailureDetail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (qrExpired) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.link_qr_expired_action),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(
+                        onClick = { qrExpired = false },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.link_qr_rescan),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             if (!pairingFeedback.isNullOrBlank()) {

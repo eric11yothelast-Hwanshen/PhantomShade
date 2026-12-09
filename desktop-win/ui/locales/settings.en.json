@@ -113,6 +113,8 @@
   "settings.ping_interval": "Ping Heartbeat Interval (10–60s)",
   "settings.ping_timeout": "Heartbeat Timeout (10–300s)",
   "settings.max_backoff": "Max Reconnect Backoff (5–300s)",
+  "settings.connection_feedback": "Connection Toast (phone online/offline)",
+  "settings.connection_feedback_hint": "Shows a toast in the app when the phone connects or drops.",
   "settings.network_save": "Save & Check Ports",
   "settings.network_saved": "Network settings saved.",
   "settings.network_restart_note": "Saved. Restart required for: {fields}",

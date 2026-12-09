@@ -104,6 +104,12 @@
       '          <button id="link-copy-qr" type="button" class="btn primary sm">' + esc(t("link.qr.copy_payload", "Copy Pairing Code")) + "</button>" +
       '          <button id="link-reset-key" type="button" class="btn sm danger">' + esc(t("link.qr.reset_key", "Reset Pairing Key")) + "</button>" +
       "        </div>" +
+      '        <div id="link-qr-ttl" class="muted"></div>' +
+      '        <div id="link-qr-expired" class="hidden">' +
+      '          <div class="muted warn-text">' + esc(t("link.qr.expired", "This pairing code has expired. Generate a new one to pair a phone.")) + "</div>" +
+      '          <button id="link-qr-regen" type="button" class="btn primary sm">' + esc(t("link.qr.regenerate", "Generate New Code")) + "</button>" +
+      "        </div>" +
+      '        <div id="link-qr-hint" class="muted">' + esc(t("link.qr.device_hint", "Open PhantomShade on your phone → Link → Scan QR code.")) + "</div>" +
       '        <div id="link-qr-msg" class="muted"></div>' +
       "      </div>" +
       "    </div>" +
@@ -117,6 +123,7 @@
       '    <div class="row"><div class="row-label"><strong>' + esc(t("link.fw.rule", "Rule: PhantomShade Link")) + '</strong>' +
       '      <span id="link-fw-ports" class="muted">' + esc(t("link.fw.ports", "TCP {port} (WSS) · UDP 5353 (mDNS)", { port: 47826 })) + "</span></div>" +
       '      <button id="link-fw-allow" type="button" class="btn primary">' + esc(t("link.fw.allow_btn", "One-Click Allow (UAC)")) + "</button></div>" +
+      '    <div id="link-fw-hint" class="muted warn-text hidden"></div>' +
       '    <div id="link-fw-msg" class="muted"></div>' +
       '    <pre id="link-fw-manual" class="code-block hidden"></pre>' +
       "  </section>" +
@@ -127,6 +134,7 @@
       '    <h3>' + esc(t("link.devices.title", "Trusted Devices & Permissions")) + "</h3>" +
       '    <span id="link-dev-count" class="badge">' + esc(t("link.devices.count", "{count} device(s)", { count: 0 })) + "</span>" +
       "  </div>" +
+      '  <div id="link-status-line" class="muted"></div>' +
       '  <div id="link-devices-list" class="devices-list"><div class="skeleton-card"><div class="skeleton-line w-65"></div></div></div>' +
       "</section>" +
       // Audit Log Card
@@ -148,13 +156,52 @@
     var alive = true;
     var t = ctx.t || function (_k, fb) { return fb || ""; };
     var currentPayload = "";
+    var qrExpiresAt = 0;
+    var qrExpired = false;
     function qs(sel) { return rootEl.querySelector(sel); }
+
+    function reasonText(reason) {
+      var key = String(reason || "").toLowerCase();
+      if (key.indexOf("unauthorized") >= 0) return t("link.status.reason_unauthorized", "token rejected");
+      if (key.indexOf("revoked") >= 0) return t("link.status.reason_revoked", "device revoked on this PC");
+      if (key.indexOf("network") >= 0 || key.indexOf("error") >= 0 || key.indexOf("timeout") >= 0) {
+        return t("link.status.reason_network", "network interrupted / timeout");
+      }
+      if (key.indexOf("closed") >= 0) return t("link.status.reason_closed", "phone closed the connection");
+      return reason ? String(reason) : t("link.status.reason_network", "network interrupted / timeout");
+    }
+
+    function renderQrCountdown() {
+      var ttlEl = qs("#link-qr-ttl");
+      var expEl = qs("#link-qr-expired");
+      var boxEl = qs("#link-qr-box");
+      if (!ttlEl) return;
+      if (!qrExpiresAt) {
+        ttlEl.textContent = "";
+        if (expEl) expEl.classList.add("hidden");
+        return;
+      }
+      var remainMs = qrExpiresAt - Date.now();
+      var remainSec = Math.max(0, Math.ceil(remainMs / 1000));
+      if (remainSec <= 0) {
+        qrExpired = true;
+        ttlEl.textContent = "";
+        if (expEl) expEl.classList.remove("hidden");
+        if (boxEl) boxEl.classList.add("hidden");
+        return;
+      }
+      qrExpired = false;
+      ttlEl.textContent = t("link.qr.expires_in", "Valid for {sec}s · regenerate when it expires", { sec: remainSec });
+      if (expEl) expEl.classList.add("hidden");
+      if (boxEl) boxEl.classList.remove("hidden");
+    }
 
     async function refreshPairing() {
       if (!ctx.safeJson) return;
       var info = await ctx.safeJson("get_pairing_info");
       if (!alive || !info) return;
       currentPayload = info.qrPayload || "";
+      qrExpiresAt = Number(info.qrExpiresAt || 0);
       if (qs("#link-host")) qs("#link-host").textContent = info.hostname || "—";
       if (qs("#link-addr")) qs("#link-addr").textContent = (info.lanIp || "127.0.0.1") + ":" + (info.port || 47826);
       if (qs("#link-fp")) qs("#link-fp").textContent = info.fingerprint || "—";
@@ -187,6 +234,7 @@
       if (qs("#link-qr-msg") && info.payloadError) {
         qs("#link-qr-msg").textContent = info.payloadError;
       }
+      renderQrCountdown();
     }
 
     async function refreshFirewall() {
@@ -196,13 +244,16 @@
       var badge = qs("#link-fw-badge");
       var allowBtn = qs("#link-fw-allow");
       var manEl = qs("#link-fw-manual");
+      var hintEl = qs("#link-fw-hint");
       if (!st.isWindows) {
         if (badge) { badge.className = "badge"; badge.textContent = t("link.fw.non_windows", "Non-Windows"); }
         if (allowBtn) allowBtn.disabled = true;
+        if (hintEl) hintEl.classList.add("hidden");
       } else if (st.allAllowed) {
         if (badge) { badge.className = "badge ok"; badge.textContent = t("link.fw.allowed", "Allowed"); }
         if (allowBtn) allowBtn.disabled = false;
         if (manEl) manEl.classList.add("hidden");
+        if (hintEl) hintEl.classList.add("hidden");
       } else {
         if (badge) {
           badge.className = "badge warn";
@@ -210,6 +261,13 @@
             tcp: st.tcpAllowed ? "OK" : "NO",
             udp: st.udpAllowed ? "OK" : "NO",
           });
+        }
+        if (hintEl) {
+          hintEl.textContent = t(
+            "link.fw.hint",
+            "Firewall may be blocking the phone link. Click “One-Click Allow” (needs UAC) or follow the steps below."
+          );
+          hintEl.classList.remove("hidden");
         }
         if (manEl && Array.isArray(st.manualCommands) && st.manualCommands.length) {
           manEl.textContent = st.manualCommands.join("\n");
@@ -226,6 +284,32 @@
       var cntBadge = qs("#link-dev-count");
       var sel = qs("#link-audit-filter");
       if (cntBadge) cntBadge.textContent = t("link.devices.count", "{count} device(s)", { count: (list || []).length });
+
+      var statusEl = qs("#link-status-line");
+      if (statusEl) {
+        var onlineDevs = (list || []).filter(function (d) { return d && d.online; });
+        if (onlineDevs.length) {
+          statusEl.textContent = t("link.status.connected", "{name} connected", {
+            name: onlineDevs.map(function (d) { return d.name || d.deviceId || ""; }).join(", "),
+          });
+        } else {
+          var lastDisc = null;
+          (list || []).forEach(function (d) {
+            if (!d || !d.lastDisconnectedAt) return;
+            if (!lastDisc || Number(d.lastDisconnectedAt) > Number(lastDisc.lastDisconnectedAt)) lastDisc = d;
+          });
+          if (lastDisc) {
+            statusEl.textContent = t("link.status.disconnected_at", "Last disconnect: {time} · reason: {reason}", {
+              time: formatTs(lastDisc.lastDisconnectedAt),
+              reason: reasonText(lastDisc.lastDisconnectReason),
+            });
+          } else if ((list || []).length) {
+            statusEl.textContent = t("link.status.never", "This phone has never connected yet");
+          } else {
+            statusEl.textContent = t("link.status.listening", "Listening on port {port} · no phone connected", { port: 47826 });
+          }
+        }
+      }
 
       if (sel) {
         var prevVal = sel.value;
@@ -264,8 +348,14 @@
         subEl.className = "muted";
         subEl.textContent = t("link.devices.last_seen", "ID: {id} · Last seen: {time}", {
           id: d.deviceId || "",
-          time: formatTs(d.lastSeen),
+          time: formatTs(d.presenceLastSeenAt || d.lastSeen),
         });
+        if (!d.online && d.lastDisconnectedAt) {
+          subEl.textContent += " · " + t("link.status.disconnected_at", "Last disconnect: {time} · reason: {reason}", {
+            time: formatTs(d.lastDisconnectedAt),
+            reason: reasonText(d.lastDisconnectReason),
+          });
+        }
         infoDiv.appendChild(subEl);
 
         var revBtn = document.createElement("button");
@@ -371,6 +461,11 @@
       ctx.toast(t("link.qr.key_rotated", "Pairing key rotated."), "success");
       if (alive) await refreshPairing();
     });
+    if (qs("#link-qr-regen")) qs("#link-qr-regen").addEventListener("click", async function () {
+      await refreshPairing();
+      if (!alive) return;
+      if (!qrExpired) ctx.toast(t("link.qr.regenerated", "New pairing code generated."), "success");
+    });
     if (qs("#link-fw-allow")) qs("#link-fw-allow").addEventListener("click", async function () {
       if (qs("#link-fw-msg")) qs("#link-fw-msg").textContent = t("link.fw.uac_pending", "Requesting administrator permission…");
       var res = await ctx.safeJson("allow_firewall");
@@ -394,12 +489,19 @@
 
     loadAll();
     var timer = setInterval(function () {
-      if (alive) { refreshDevices(); refreshAudit(); }
+      if (!alive || document.hidden) return;
+      refreshDevices();
+      refreshAudit();
     }, 6000);
+    var ttlTimer = setInterval(function () {
+      if (!alive || document.hidden) return;
+      renderQrCountdown();
+    }, 1000);
 
     return function unmount() {
       alive = false;
       clearInterval(timer);
+      clearInterval(ttlTimer);
     };
   }
 
