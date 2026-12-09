@@ -57,6 +57,61 @@
     return chips.join("");
   }
 
+  function renderLinkStatusBar(conn, t) {
+    var presence = (conn && conn.devicePresence) || {};
+    var paired = Array.isArray(conn && conn.pairedDevices) ? conn.pairedDevices : [];
+    var rows = [];
+
+    function reasonText(reason) {
+      var key = String(reason || "").toLowerCase();
+      if (key.indexOf("unauthorized") >= 0) return t("link.status.reason_unauthorized", "token rejected");
+      if (key.indexOf("revoked") >= 0) return t("link.status.reason_revoked", "device revoked on this PC");
+      if (key.indexOf("closed") >= 0) return t("link.status.reason_closed", "phone closed the connection");
+      if (key.indexOf("network") >= 0 || key.indexOf("error") >= 0 || key.indexOf("timeout") >= 0) {
+        return t("link.status.reason_network", "network interrupted / timeout");
+      }
+      return reason ? String(reason) : t("link.status.reason_network", "network interrupted / timeout");
+    }
+
+    function fmt(ms) {
+      if (!ms) return "-";
+      try { return new Date(Number(ms)).toLocaleString(); } catch (_) { return String(ms); }
+    }
+
+    paired.forEach(function (d) {
+      if (!d) return;
+      var did = d.deviceId || "";
+      var p = presence[did] || null;
+      var online = Boolean(d.online || (p && p.online));
+      var name = (d.name || (p && p.name) || did || "Android");
+      var line = online
+        ? t("link.status.connected", "{name} connected", { name: name })
+        : (p && p.lastDisconnectedAt
+          ? t("link.status.disconnected_at", "Last disconnect: {time} · reason: {reason}", {
+              time: fmt(p.lastDisconnectedAt),
+              reason: reasonText(p.lastDisconnectReason),
+            })
+          : t("link.status.never", "This phone has never connected yet"));
+      rows.push(
+        '<div class="link-status-row">' +
+          '<span class="status-dot-inline ' + (online ? "online" : "") + '"></span>' +
+          '<span class="mono">' + esc(name) + "</span>" +
+          '<span class="muted">' + esc(line) + "</span>" +
+        "</div>"
+      );
+    });
+
+    if (!rows.length) {
+      rows.push(
+        '<div class="link-status-row">' +
+          '<span class="status-dot-inline"></span>' +
+          '<span class="muted">' + esc(t("link.status.listening", "Listening on port {port} · no phone connected", { port: (conn && conn.wsPort) || 47826 })) + "</span>" +
+        "</div>"
+      );
+    }
+    return rows.join("");
+  }
+
   function renderPage(ctx) {
     var t = ctx && typeof ctx.t === "function" ? ctx.t : function (_k, fb) { return fb || ""; };
     var st = ctx && typeof ctx.getState === "function" ? ctx.getState() : null;
@@ -167,6 +222,7 @@
       '      <span class="status-chip">' + esc(t("home.hero.devices_count", "{count} device(s) paired", { count: paired.length })) + "</span>" +
       "    </div>" +
       onboardingHtml +
+      '    <div id="home-link-status" class="link-status-list">' + renderLinkStatusBar(conn, t) + "</div>" +
       '    <div class="ctrl">' +
       '      <button id="home-btn-pair" type="button" class="btn primary">' + esc(t("home.hero.btn_pair", "Open Pairing & QR")) + "</button>" +
       '      <button id="home-btn-find" type="button" class="btn">' + esc(t("home.hero.btn_find_phone", "Find My Phone")) + "</button>" +
@@ -369,8 +425,76 @@
       });
     });
 
+    // #22: live connection status bar + connect/disconnect toasts
+    var linkStatusEl = byId("home-link-status");
+    var lastAuthCount = null;
+    var lastPresenceKey = "";
+
+    function refreshLinkStatusBar() {
+      if (!alive || !linkStatusEl) return;
+      var st = ctx.getState ? ctx.getState() : null;
+      if (!st) return;
+      var conn2 = st.connection || {};
+      linkStatusEl.innerHTML = renderLinkStatusBar(conn2, ctx.t);
+    }
+
+    async function pollLinkStatus() {
+      if (!alive) return;
+      if (ctx.refreshState) {
+        try { await ctx.refreshState(); } catch (_) {}
+      }
+      if (!alive) return;
+      var st = ctx.getState ? ctx.getState() : null;
+      if (!st) return;
+      var conn2 = st.connection || {};
+      var authCount2 = Number(conn2.authenticatedCount || conn2.clientCount || 0);
+      var feedbackOn = !(st.config && st.config.link && st.config.link.connectionFeedback === false);
+
+      if (lastAuthCount !== null && feedbackOn && authCount2 !== lastAuthCount) {
+        if (authCount2 > lastAuthCount) {
+          var onlineName = "";
+          var presence2 = conn2.devicePresence || {};
+          Object.keys(presence2).forEach(function (k) {
+            if (!onlineName && presence2[k] && presence2[k].online) onlineName = presence2[k].name || k;
+          });
+          ctx.toast(ctx.t("link.toast.connected", "Phone connected: {name}", { name: onlineName || "Android" }), "success");
+        } else {
+          var reason = "";
+          var presence3 = conn2.devicePresence || {};
+          var latestTs = 0;
+          Object.keys(presence3).forEach(function (k) {
+            var p = presence3[k] || {};
+            var ts = Number(p.lastDisconnectedAt || 0);
+            if (ts >= latestTs && p.lastDisconnectReason) { latestTs = ts; reason = String(p.lastDisconnectReason); }
+          });
+          ctx.toast(
+            ctx.t("link.toast.disconnected", "Phone disconnected: {name} ({reason})", {
+              name: "Android",
+              reason: reason || ctx.t("link.status.reason_network", "network interrupted / timeout"),
+            }),
+            "warning"
+          );
+        }
+      }
+      lastAuthCount = authCount2;
+
+      var presence4 = conn2.devicePresence || {};
+      var presenceKey = Object.keys(presence4).map(function (k) {
+        var p = presence4[k] || {};
+        return k + ":" + (p.online ? "1" : "0") + ":" + (p.lastDisconnectedAt || 0);
+      }).sort().join("|");
+      if (presenceKey !== lastPresenceKey) {
+        lastPresenceKey = presenceKey;
+        refreshLinkStatusBar();
+      }
+    }
+
+    pollLinkStatus();
+    var linkPoll = setInterval(pollLinkStatus, 5000);
+
     return function unmount() {
       alive = false;
+      if (linkPoll) clearInterval(linkPoll);
     };
   }
 

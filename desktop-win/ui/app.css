@@ -552,7 +552,37 @@ input[type="checkbox"] {
 .badge.danger { border-color: var(--error); color: var(--error); }
 
 .hidden { display: none !important; }
-
+.warn-text { color: var(--warning); }
+.link-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.24));
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.06);
+}
+.link-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+.link-status-row .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-dot-inline {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted, #94a3b8);
+  flex-shrink: 0;
+}
+.status-dot-inline.online { background: var(--success, #34d399); }
 /* ── Skin Studio, Voice/Macro & Pairing Specific Layouts ─── */
 .grid-2 {
   display: grid;
@@ -724,6 +754,9 @@ input[type="checkbox"] {
 }
 .spa-toast-ok, .spa-toast-success {
   border-color: var(--success);
+}
+.spa-toast-warning {
+  border-color: var(--warning);
 }
 
 .code-block {

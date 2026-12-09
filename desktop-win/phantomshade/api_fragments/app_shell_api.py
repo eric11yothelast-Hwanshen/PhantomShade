@@ -185,6 +185,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
         client_count = int(getattr(ws_obj, "client_count", 0) or 0) if ws_obj else 0
         auth_count = int(getattr(ws_obj, "authenticated_count", 0) or 0) if ws_obj else 0
         dev_statuses = ws_obj.get_device_statuses() if ws_obj and hasattr(ws_obj, "get_device_statuses") else {}
+        dev_presence = ws_obj.get_device_presence() if ws_obj and hasattr(ws_obj, "get_device_presence") else {}
         rtt_summary = ws_obj.get_rtt_summary() if ws_obj and hasattr(ws_obj, "get_rtt_summary") else {}
         paired_devices: list[dict[str, Any]] = []
         if hasattr(self, "list_paired_devices"):
@@ -263,6 +264,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
                 "clientCount": client_count,
                 "authenticatedCount": auth_count,
                 "deviceStatuses": dev_statuses,
+                "devicePresence": dev_presence,
                 "rttSummary": rtt_summary,
                 "pairedDevices": paired_devices,
             },

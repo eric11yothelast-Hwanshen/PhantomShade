@@ -387,6 +387,13 @@ private fun SettingsCategoryDetailScreen(
                         )
                         HorizontalDivider(color = semantic.cardBorder)
                         SettingsSwitchRow(
+                            title = stringResource(R.string.settings_conn_feedback_title),
+                            subtitle = stringResource(R.string.settings_conn_feedback_subtitle),
+                            checked = state.connectionFeedback,
+                            onCheckedChange = { state.updateConnectionFeedback(it) },
+                        )
+                        HorizontalDivider(color = semantic.cardBorder)
+                        SettingsSwitchRow(
                             title = stringResource(R.string.s3_tts_dnd_title),
                             subtitle = stringResource(R.string.s3_tts_dnd_subtitle),
                             checked = state.ttsDnd,

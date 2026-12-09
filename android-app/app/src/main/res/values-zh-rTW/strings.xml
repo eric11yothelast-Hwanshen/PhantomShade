@@ -219,4 +219,6 @@
     <string name="widget_link_connect_desktop">連線至桌面端</string>
     <string name="widget_link_connected">已連線桌面端</string>
     <string name="widget_link_macro_empty">—</string>
+    <string name="settings_conn_feedback_title">連線提示</string>
+    <string name="settings_conn_feedback_subtitle">手機連上或斷線時震動並顯示提示訊息</string>
 </resources>

@@ -113,6 +113,8 @@
   "settings.ping_interval": "Ping 心跳間隔（10–60 秒）",
   "settings.ping_timeout": "心跳逾時秒數（10–300 秒）",
   "settings.max_backoff": "最大重連退避秒數（5–300 秒）",
+  "settings.connection_feedback": "連線提示（手機上線／離線 toast）",
+  "settings.connection_feedback_hint": "手機連上或斷線時，在應用程式顯示一則提示。",
   "settings.network_save": "儲存並檢查埠號衝突",
   "settings.network_saved": "網路與連線參數已儲存。",
   "settings.network_restart_note": "設定已儲存；以下項目需重啟應用程式生效：{fields}",

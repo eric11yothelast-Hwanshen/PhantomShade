@@ -184,6 +184,9 @@ fun OnboardingScreen(
                         "v${parsed.foundVersion} != v${parsed.expectedVersion}",
                     )
                 }
+                is QrParseResult.Expired -> {
+                    pairingFeedback = context.getString(R.string.link_qr_expired, parsed.payload.name)
+                }
                 is QrParseResult.Invalid -> {
                     pairingFeedback = context.getString(R.string.link_qr_invalid, parsed.reason)
                 }

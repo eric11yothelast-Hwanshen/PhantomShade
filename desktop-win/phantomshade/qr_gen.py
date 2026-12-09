@@ -32,8 +32,13 @@ def build_pairing_payload(
     fp: str,
     token: str,
     name: str | None = None,
+    expires_at_ms: int | None = None,
 ) -> dict[str, Any]:
-    """Build a validated v1 QR pairing payload dict."""
+    """Build a validated v1 QR pairing payload dict.
+
+    #22: `expires_at_ms` (optional, epoch ms) lets the phone reject stale QR codes while
+    remaining fully backwards compatible — older phones simply ignore the extra `exp` field.
+    """
     host_name = (name if name is not None else platform.node()).strip() or "PhantomShade-PC"
     payload: dict[str, Any] = {
         "v": PAIRING_VERSION,
@@ -43,6 +48,8 @@ def build_pairing_payload(
         "fp": str(fp or "").strip().lower(),
         "token": str(token or "").strip().lower(),
     }
+    if expires_at_ms is not None:
+        payload["exp"] = int(expires_at_ms)
     ok, err = validate_pairing_payload(payload)
     if not ok:
         raise ValueError(f"Invalid pairing payload: {err}")
@@ -55,9 +62,12 @@ def encode_pairing_payload(
     fp: str,
     token: str,
     name: str | None = None,
+    expires_at_ms: int | None = None,
 ) -> str:
     """Serialize pairing payload as compact JSON (no whitespace, optimal for QR density)."""
-    payload = build_pairing_payload(ip=ip, port=port, fp=fp, token=token, name=name)
+    payload = build_pairing_payload(
+        ip=ip, port=port, fp=fp, token=token, name=name, expires_at_ms=expires_at_ms
+    )
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -103,6 +113,12 @@ def validate_pairing_payload(raw: str | dict[str, Any]) -> tuple[bool, str]:
     token = obj.get("token")
     if not isinstance(token, str) or not TOKEN_HEX_RE.match(token.strip()):
         return False, "invalid_token"
+
+    # #22: optional QR validity deadline (epoch ms); tolerated for backwards compatibility
+    exp = obj.get("exp")
+    if exp is not None:
+        if isinstance(exp, bool) or not isinstance(exp, int) or exp <= 0:
+            return False, "invalid_exp"
 
     return True, "ok"
 

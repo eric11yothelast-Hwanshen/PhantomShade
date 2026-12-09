@@ -137,6 +137,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
             "pingIntervalSec": int(config_schema.get_by_path(cfg, "link.pingIntervalSec", 20) or 20),
             "pingTimeoutSec": int(config_schema.get_by_path(cfg, "link.pingTimeoutSec", 60) or 60),
             "maxBackoffSec": int(config_schema.get_by_path(cfg, "link.maxBackoffSec", 30) or 30),
+            "connectionFeedback": bool(config_schema.get_by_path(cfg, "link.connectionFeedback", True)),
             "httpPort": http_req,
             "activeHttpPort": active_http,
             "wsPortCheck": _check_port(self, ws_port, "0.0.0.0"),
@@ -223,6 +224,7 @@ def install(api: Any, register: Callable[[str, Callable[..., Any]], None]) -> No
             "link.pingIntervalSec",
             "link.pingTimeoutSec",
             "link.maxBackoffSec",
+            "link.connectionFeedback",
         )
         for k in schema_keys:
             if k not in patch:

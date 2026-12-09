@@ -105,6 +105,25 @@ def _clamp_int(val: Any, default: int, lo: int, hi: int) -> int:
         return default
 
 
+def _presence_disconnect_reason(ws: Any) -> str:
+    """#22: best-effort human-readable reason for why a phone link dropped."""
+    code = getattr(ws, "close_code", None)
+    reason = str(getattr(ws, "close_reason", "") or "").strip()
+    if code is None:
+        return "network error"
+    try:
+        code_int = int(code)
+    except (TypeError, ValueError):
+        return "network error"
+    if code_int in (4001, 4003):
+        return "unauthorized"
+    if code_int == 1000:
+        return "closed by phone" if not reason else f"closed by phone: {reason}"[:64]
+    if code_int == 1001:
+        return "phone went away"
+    return f"error {code_int}"
+
+
 class WsServer:
     """Runs an asyncio loop on a background thread; broadcast() is callable from any thread (thread-safe)."""
 
@@ -145,6 +164,8 @@ class WsServer:
         self._last_device_status: dict[str, tuple[int, bool]] = {}
         self._device_status_map: dict[str, dict[str, Any]] = {}
         self._device_rtt_map: dict[str, dict[str, Any]] = {}
+        # #22 connection UX: per-device presence (online + last disconnect reason/time)
+        self._device_presence: dict[str, dict[str, Any]] = {}
         self._handlers: dict[str, tuple[Callable[..., Any], bool]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._srv = None
@@ -211,6 +232,39 @@ class WsServer:
 
     def get_device_statuses(self) -> dict[str, dict[str, Any]]:
         return dict(self._device_status_map)
+
+    def get_device_presence(self) -> dict[str, dict[str, Any]]:
+        """#22: per-device online flag plus last connect/disconnect reason & timestamps."""
+        return {did: dict(info) for did, info in self._device_presence.items()}
+
+    def _mark_presence(self, device_id: str, device_name: str, online: bool,
+                       reason: str = "", now_ms: int | None = None) -> None:
+        did = str(device_id or "").strip()
+        if not did:
+            return
+        now = int(now_ms if now_ms is not None else time.time() * 1000)
+        entry = self._device_presence.setdefault(
+            did,
+            {
+                "deviceId": did,
+                "name": "",
+                "online": False,
+                "lastSeenAt": 0,
+                "lastConnectedAt": 0,
+                "lastDisconnectedAt": 0,
+                "lastDisconnectReason": "",
+            },
+        )
+        if device_name:
+            entry["name"] = str(device_name)[:64]
+        entry["online"] = bool(online)
+        if online:
+            entry["lastConnectedAt"] = now
+            entry["lastSeenAt"] = now
+            entry["lastDisconnectReason"] = ""
+        else:
+            entry["lastDisconnectedAt"] = now
+            entry["lastDisconnectReason"] = str(reason or "closed")[:64]
 
     def get_rtt_summary(self) -> dict[str, dict[str, Any]]:
         return dict(self._device_rtt_map)
@@ -325,8 +379,15 @@ class WsServer:
         if not targets:
             return 0
         for ws in targets:
-            self._authenticated_clients.pop(ws, None)
+            meta = self._authenticated_clients.pop(ws, None)
             self._clients.discard(ws)
+            if meta and meta.get("deviceId"):
+                self._mark_presence(
+                    str(meta.get("deviceId")),
+                    str(meta.get("deviceName", "")),
+                    online=False,
+                    reason="revoked",
+                )
             loop = self._loop
             if loop is not None and loop.is_running():
                 asyncio.run_coroutine_threadsafe(
@@ -355,8 +416,19 @@ class WsServer:
         except Exception:
             log.exception("ws client loop error")
         finally:
-            self._authenticated_clients.pop(ws, None)
+            meta = self._authenticated_clients.pop(ws, None)
             self._clients.discard(ws)
+            if meta and meta.get("deviceId"):
+                did = str(meta.get("deviceId"))
+                existing = self._device_presence.get(did)
+                # A revocation path already marked the device offline with a precise reason
+                if not existing or existing.get("online"):
+                    self._mark_presence(
+                        did,
+                        str(meta.get("deviceName", "")),
+                        online=False,
+                        reason=_presence_disconnect_reason(ws),
+                    )
             log.info("ws client disconnected: %s (clients=%d)", peer, len(self._clients))
 
     async def _send(self, ws, msg: dict) -> None:
@@ -436,6 +508,9 @@ class WsServer:
         # Update lastSeen on activity
         if dev_id:
             self.link_store.update_last_seen(dev_id)
+            presence = self._device_presence.get(dev_id)
+            if presence is not None:
+                presence["lastSeenAt"] = int(time.time() * 1000)
 
         # ── 3. Per-device permission matrix (#13) ────────────
         perm_key = PERMISSION_MAP.get(mtype)
@@ -757,6 +832,7 @@ class WsServer:
                 device_name=rec.get("name", device_name),
                 summary=f"authenticated ({reason})",
             )
+            self._mark_presence(eff_id, str(rec.get("name", device_name)), online=True)
             await self._send(
                 ws,
                 envelope(
@@ -790,6 +866,7 @@ class WsServer:
                 device_name=device_name,
                 summary=f"compatible mode ({reason})",
             )
+            self._mark_presence(compat_id, device_name, online=True)
             await self._send(
                 ws,
                 envelope(

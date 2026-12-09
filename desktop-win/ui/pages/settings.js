@@ -171,6 +171,9 @@
       var pingInt = net.pingIntervalSec || (cfg.link && cfg.link.pingIntervalSec) || 20;
       var pingTo = net.pingTimeoutSec || (cfg.link && cfg.link.pingTimeoutSec) || 60;
       var maxBo = net.maxBackoffSec || (cfg.link && cfg.link.maxBackoffSec) || 30;
+      var connFeedback = net.connectionFeedback != null
+        ? net.connectionFeedback
+        : (cfg.link ? cfg.link.connectionFeedback !== false : true);
 
       return (
         '<section id="set-entry-network_ports" class="card">' +
@@ -191,6 +194,9 @@
         '    </select></div>' +
         '  <div class="row"><div class="row-label"><label for="set-mdns-en">' + esc(t("settings.mdns_enabled", "mDNS Broadcast")) + '</label></div>' +
         '    <input id="set-mdns-en" type="checkbox"' + (mdnsEn ? " checked" : "") + ' /></div>' +
+        '  <div class="row"><div class="row-label"><label for="set-conn-feedback">' + esc(t("settings.connection_feedback", "Connection Toast (phone online/offline)")) + '</label>' +
+        '    <span class="muted">' + esc(t("settings.connection_feedback_hint", "Shows a toast in the app when the phone connects or drops.")) + '</span></div>' +
+        '    <input id="set-conn-feedback" type="checkbox"' + (connFeedback ? " checked" : "") + ' /></div>' +
         '  <div class="row"><div class="row-label"><label for="set-mdns-name">' + esc(t("settings.mdns_name", "mDNS Name")) + '</label></div>' +
         '    <input id="set-mdns-name" type="text" value="' + esc(mdnsName) + '" style="width:180px" /></div>' +
         '  <div class="row"><div class="row-label"><label for="set-ping-int">' + esc(t("settings.ping_interval", "Ping Interval (10–60s)")) + '</label></div>' +

@@ -30,6 +30,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.hwanshen.phantomshade.R
 import com.hwanshen.phantomshade.overlay.PetSyncBus
+import com.hwanshen.phantomshade.util.ShadePrefs
 import com.hwanshen.phantomshade.widget.LinkStatusWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +65,11 @@ data class LinkLiveSnapshot(
     val tlsPinned: Boolean = false,
     val permissions: GrantedPermissions = GrantedPermissions(),
     val recentSent: List<SentCommandAudit> = emptyList(),
+    // #22 connection UX: retry attempt counter + timestamps for the status line
+    val retryAttempt: Int = 0,
+    val lastFailureDetail: String = "",
+    val connectedSinceMs: Long = 0L,
+    val lastDisconnectedAtMs: Long = 0L,
 )
 
 data class SyncedMacro(
@@ -203,6 +209,8 @@ class LinkClient(
                 disconnectReason = DisconnectReason.NONE,
                 reconnectInSec = 0,
                 tlsPinned = fp.length == 64,
+                retryAttempt = 0,
+                lastFailureDetail = "",
             )
         }
         return doConnect()
@@ -245,10 +253,13 @@ class LinkClient(
                 it.copy(
                     disconnectReason = DisconnectReason.NONE,
                     reconnectInSec = 0,
+                    retryAttempt = 0,
+                    connectedSinceMs = System.currentTimeMillis(),
                 )
             }
             sendHello()
             onEvent("Connected: $targetUrl")
+            connectionFeedback(connected = true)
             sendDeviceStatus()
             startPeriodicStatus()
             startRttProbe()
@@ -261,11 +272,19 @@ class LinkClient(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             clearSocket()
             val reason = ReconnectPolicy.classifyFailure(t)
-            updateSnapshot { it.copy(disconnectReason = reason, rttMs = -1L) }
+            updateSnapshot {
+                it.copy(
+                    disconnectReason = reason,
+                    rttMs = -1L,
+                    lastFailureDetail = t.message.orEmpty().take(120),
+                    lastDisconnectedAtMs = System.currentTimeMillis(),
+                )
+            }
             when (reason) {
                 DisconnectReason.FINGERPRINT_MISMATCH -> {
                     wantConnected = false
                     onEvent("TLS fingerprint mismatch: ${t.message}")
+                    connectionFeedback(connected = false, reasonKey = R.string.link_feedback_fp_mismatch)
                 }
                 else -> {
                     onEvent("Connection failed (${reason.wireKey}): ${t.message}")
@@ -279,12 +298,19 @@ class LinkClient(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             clearSocket()
             val discReason = ReconnectPolicy.classifyCloseCode(code)
-            updateSnapshot { it.copy(disconnectReason = discReason, rttMs = -1L) }
+            updateSnapshot {
+                it.copy(
+                    disconnectReason = discReason,
+                    rttMs = -1L,
+                    lastDisconnectedAtMs = System.currentTimeMillis(),
+                )
+            }
             onEvent("Disconnected ($code: ${discReason.wireKey})")
             if (ReconnectPolicy.shouldReconnect(discReason)) {
                 scheduleReconnect()
             } else {
                 wantConnected = false
+                connectionFeedback(connected = false, reasonKey = R.string.link_feedback_auth)
             }
         }
     }
@@ -310,6 +336,7 @@ class LinkClient(
                     wantConnected = false
                     updateSnapshot { it.copy(disconnectReason = DisconnectReason.AUTH_REJECTED) }
                     onEvent("Auth rejected: $err")
+                    connectionFeedback(connected = false, reasonKey = R.string.link_feedback_auth)
                     return
                 }
                 if (targetHost.isNotBlank()) {
@@ -443,6 +470,42 @@ class LinkClient(
                 onEvent("Synced todos from desktop")
             }
             else -> onEvent("Received: $msgType")
+        }
+    }
+
+    /**
+     * #22: consistent connect/disconnect feedback (short vibration + toast). Users can turn this
+     * off from Settings → Quick → "Connection feedback". Never fires while the app is in the
+     * background notification path (find-my-phone keeps its own ringtone).
+     */
+    private fun connectionFeedback(connected: Boolean, reasonKey: Int? = null) {
+        if (!ShadePrefs.isConnectionFeedbackEnabled(context)) return
+        mainHandler.post {
+            try {
+                val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+                }
+                val pattern = if (connected) longArrayOf(0, 40) else longArrayOf(0, 80, 80, 80)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(pattern, -1)
+                }
+            } catch (_: Throwable) {
+            }
+            val text = if (connected) {
+                context.getString(R.string.link_feedback_connected)
+            } else {
+                context.getString(reasonKey ?: R.string.link_feedback_disconnected)
+            }
+            try {
+                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -740,7 +803,7 @@ class LinkClient(
         retryCount++
         val sec = (delay / 1000L).toInt().coerceAtLeast(1)
         reconnectRemainingSec = sec
-        updateSnapshot { it.copy(reconnectInSec = sec) }
+        updateSnapshot { it.copy(reconnectInSec = sec, retryAttempt = retryCount) }
         onEvent("Retrying connection in ${sec}s...")
         mainHandler.removeCallbacks(reconnectTickRunnable)
         mainHandler.postDelayed(reconnectTickRunnable, 1000L)
@@ -757,7 +820,14 @@ class LinkClient(
             webSocket = null
         }
         setState(State.DISCONNECTED)
-        updateSnapshot { it.copy(reconnectInSec = 0, rttMs = -1L) }
+        updateSnapshot {
+            it.copy(
+                reconnectInSec = 0,
+                rttMs = -1L,
+                retryAttempt = 0,
+                lastDisconnectedAtMs = System.currentTimeMillis(),
+            )
+        }
     }
 
     companion object {

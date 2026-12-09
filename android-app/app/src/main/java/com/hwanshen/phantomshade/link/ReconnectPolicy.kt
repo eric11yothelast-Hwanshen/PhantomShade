@@ -9,6 +9,10 @@ enum class DisconnectReason(val wireKey: String) {
     FINGERPRINT_MISMATCH("fingerprint mismatch"),
     SERVER_CLOSED("server closed"),
     INVALID_URL("invalid address"),
+
+    // #22: finer-grained reasons surfaced on the Link page
+    SERVER_UNREACHABLE("server unreachable"),
+    TLS_ERROR("tls failure"),
 }
 
 sealed interface UrlValidationResult {
@@ -49,6 +53,8 @@ object ReconnectPolicy {
         DisconnectReason.FINGERPRINT_MISMATCH -> false
         DisconnectReason.NETWORK_ERROR,
         DisconnectReason.SERVER_CLOSED,
+        DisconnectReason.SERVER_UNREACHABLE,
+        DisconnectReason.TLS_ERROR,
         DisconnectReason.NONE -> true
     }
 
@@ -93,6 +99,16 @@ object ReconnectPolicy {
             val msg = cur.message.orEmpty().lowercase()
             if (name == "FingerprintMismatchException" || msg.contains("fingerprint mismatch")) {
                 return DisconnectReason.FINGERPRINT_MISMATCH
+            }
+            // #22: tell "server never answered" apart from generic network / TLS failures
+            if (cur is java.net.SocketTimeoutException || msg.contains("timeout") || msg.contains("timed out")) {
+                return DisconnectReason.SERVER_UNREACHABLE
+            }
+            if (cur is java.net.ConnectException || cur is java.net.NoRouteToHostException) {
+                return DisconnectReason.SERVER_UNREACHABLE
+            }
+            if (cur is javax.net.ssl.SSLException) {
+                return DisconnectReason.TLS_ERROR
             }
             cur = cur.cause
             depth++

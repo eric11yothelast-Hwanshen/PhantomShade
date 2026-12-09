@@ -314,6 +314,12 @@ SCHEMA_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("link.maxBackoffSec", "int", 30, 5, 300, description="Client reconnect max backoff"),
     FieldSpec("link.mdnsName", "str", "PhantomShade", description="mDNS instance service name"),
     FieldSpec("link.port", "int", 47826, 1024, 65535, description="Preferred link port"),
+    FieldSpec(
+        "link.connectionFeedback",
+        "bool",
+        True,
+        description="Show a toast when a phone connects or disconnects",
+    ),
     # ── Time & Preview Formatting ─────────────────────────────
     FieldSpec("time.hour12", "bool", False, description="Use 12-hour clock format"),
     FieldSpec("time.previewLength", "int", 200, 40, 1000, description="Notification preview max chars"),
