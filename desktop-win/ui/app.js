@@ -425,6 +425,16 @@
     };
   }
 
+  /** v0.9.0 (#17): one diagnostic trail for every missing page id. */
+  function logMissingPage(target) {
+    if (typeof console === "undefined" || !console.error) return;
+    var known = registry.listPages().map(function (p) { return p.id; });
+    console.error(
+      "[PhantomApp] page not registered: \"" + String(target || "") + "\" | registered: " +
+        (known.length ? known.join(", ") : "<none>")
+    );
+  }
+
   var registry = createPageRegistry();
   var _state = null;
   var _activePageId = null;
@@ -947,8 +957,13 @@
     getState: function () { return _state; },
     navigate: function (id, opts) {
       var target = String(id || "").trim();
-      var pg = registry.getPage(target) || registry.listPages()[0];
-      if (!pg) return false;
+      var pg = registry.getPage(target);
+      if (!pg) {
+        // v0.9.0 (#17): never silently fall back to another page — that masked
+        // registration failures and made "click does nothing" impossible to debug.
+        logMissingPage(target);
+        return false;
+      }
       _activePageId = pg.id;
       if (!(opts && opts.skipHash) && typeof location !== "undefined") {
         var nextHash = "#/" + pg.id;
@@ -1018,7 +1033,19 @@
         await appApi.refreshShellState();
         var uiCfg = (_state && _state.config && _state.config.ui) || {};
         var initialTab = hashId || uiCfg.startupTab || "home";
-        appApi.navigate(registry.getPage(initialTab) ? initialTab : "home");
+        if (!registry.getPage(initialTab)) {
+          logMissingPage(initialTab);
+          var fallback = registry.getPage("home") || registry.listPages()[0];
+          if (!fallback) {
+            if (stage && b) b.renderErrorCard(stage, "No pages registered — ui/pages/*.js failed to load.", function () {
+              _initialized = false;
+              appApi.boot();
+            });
+            return;
+          }
+          initialTab = fallback.id;
+        }
+        appApi.navigate(initialTab);
       } catch (err) {
         if (stage && b) {
           b.renderErrorCard(stage, err.message || String(err), function () {
@@ -1029,6 +1056,15 @@
       }
     },
   };
+
+  // v0.9.0 (#17): Compatibility namespaces.
+  // Older page modules were written against a namespaced API
+  // (`PhantomApp.app.registerPage`, `PhantomApp.theme.applyTheme`) while the
+  // shell exports a flat object (`PhantomApp.registerPage`). Both shapes now
+  // resolve to the same functions instead of failing silently.
+  appApi.app = appApi;
+  appApi.theme = { applyTheme: applyTheme };
+  appApi.pageRegistry = registry;
 
   if (typeof window !== "undefined" && typeof document !== "undefined") {
     if (document.readyState === "loading") {
