@@ -57,59 +57,85 @@
     return chips.join("");
   }
 
-  function renderLinkStatusBar(conn, t) {
-    var presence = (conn && conn.devicePresence) || {};
-    var paired = Array.isArray(conn && conn.pairedDevices) ? conn.pairedDevices : [];
+  function linkReasonText(reason, t) {
+    var key = String(reason || "").toLowerCase();
+    if (key.indexOf("unauthorized") >= 0) return t("link.status.reason_unauthorized", "token rejected");
+    if (key.indexOf("revoked") >= 0) return t("link.status.reason_revoked", "device revoked on this PC");
+    if (key.indexOf("closed") >= 0) return t("link.status.reason_closed", "phone closed the connection");
+    if (key.indexOf("network") >= 0 || key.indexOf("error") >= 0 || key.indexOf("timeout") >= 0) {
+      return t("link.status.reason_network", "network interrupted / timeout");
+    }
+    return reason ? String(reason) : t("link.status.reason_network", "network interrupted / timeout");
+  }
+
+  function formatLinkTime(ms) {
+    if (!ms) return "-";
+    try { return new Date(Number(ms)).toLocaleString(); } catch (_) { return String(ms); }
+  }
+
+  function renderLinkStatusRows(entries, port, t) {
     var rows = [];
-
-    function reasonText(reason) {
-      var key = String(reason || "").toLowerCase();
-      if (key.indexOf("unauthorized") >= 0) return t("link.status.reason_unauthorized", "token rejected");
-      if (key.indexOf("revoked") >= 0) return t("link.status.reason_revoked", "device revoked on this PC");
-      if (key.indexOf("closed") >= 0) return t("link.status.reason_closed", "phone closed the connection");
-      if (key.indexOf("network") >= 0 || key.indexOf("error") >= 0 || key.indexOf("timeout") >= 0) {
-        return t("link.status.reason_network", "network interrupted / timeout");
-      }
-      return reason ? String(reason) : t("link.status.reason_network", "network interrupted / timeout");
-    }
-
-    function fmt(ms) {
-      if (!ms) return "-";
-      try { return new Date(Number(ms)).toLocaleString(); } catch (_) { return String(ms); }
-    }
-
-    paired.forEach(function (d) {
-      if (!d) return;
-      var did = d.deviceId || "";
-      var p = presence[did] || null;
-      var online = Boolean(d.online || (p && p.online));
-      var name = (d.name || (p && p.name) || did || "Android");
+    (entries || []).forEach(function (e) {
+      if (!e) return;
+      var online = Boolean(e.online);
       var line = online
-        ? t("link.status.connected", "{name} connected", { name: name })
-        : (p && p.lastDisconnectedAt
+        ? t("link.status.connected", "{name} connected", { name: e.name })
+        : (e.lastDisconnectedAt
           ? t("link.status.disconnected_at", "Last disconnect: {time} · reason: {reason}", {
-              time: fmt(p.lastDisconnectedAt),
-              reason: reasonText(p.lastDisconnectReason),
+              time: formatLinkTime(e.lastDisconnectedAt),
+              reason: linkReasonText(e.lastDisconnectReason, t),
             })
           : t("link.status.never", "This phone has never connected yet"));
       rows.push(
         '<div class="link-status-row">' +
           '<span class="status-dot-inline ' + (online ? "online" : "") + '"></span>' +
-          '<span class="mono">' + esc(name) + "</span>" +
+          '<span class="mono">' + esc(e.name || "Android") + "</span>" +
           '<span class="muted">' + esc(line) + "</span>" +
         "</div>"
       );
     });
-
     if (!rows.length) {
       rows.push(
         '<div class="link-status-row">' +
           '<span class="status-dot-inline"></span>' +
-          '<span class="muted">' + esc(t("link.status.listening", "Listening on port {port} · no phone connected", { port: (conn && conn.wsPort) || 47826 })) + "</span>" +
+          '<span class="muted">' + esc(t("link.status.listening", "Listening on port {port} · no phone connected", { port: port || 47826 })) + "</span>" +
         "</div>"
       );
     }
     return rows.join("");
+  }
+
+  function entriesFromConn(conn) {
+    var presence = (conn && conn.devicePresence) || {};
+    var paired = Array.isArray(conn && conn.pairedDevices) ? conn.pairedDevices : [];
+    return paired.map(function (d) {
+      var did = (d && d.deviceId) || "";
+      var p = presence[did] || {};
+      return {
+        deviceId: did,
+        name: (d && d.name) || p.name || did || "Android",
+        online: Boolean((d && d.online) || p.online),
+        lastDisconnectedAt: p.lastDisconnectedAt || (d && d.lastDisconnectedAt) || 0,
+        lastDisconnectReason: p.lastDisconnectReason || (d && d.lastDisconnectReason) || "",
+      };
+    });
+  }
+
+  function entriesFromLinkStatus(status) {
+    var devices = Array.isArray(status && status.devices) ? status.devices : [];
+    return devices.map(function (d) {
+      return {
+        deviceId: d.deviceId || "",
+        name: d.name || d.deviceId || "Android",
+        online: Boolean(d.online),
+        lastDisconnectedAt: d.lastDisconnectedAt || 0,
+        lastDisconnectReason: d.lastDisconnectReason || "",
+      };
+    });
+  }
+
+  function renderLinkStatusBar(conn, t) {
+    return renderLinkStatusRows(entriesFromConn(conn), (conn && conn.wsPort) || 47826, t);
   }
 
   function renderPage(ctx) {
@@ -425,76 +451,33 @@
       });
     });
 
-    // #22: live connection status bar + connect/disconnect toasts
+    // #22: live connection status bar — driven by the shell-wide link watcher (app.js)
     var linkStatusEl = byId("home-link-status");
-    var lastAuthCount = null;
-    var lastPresenceKey = "";
 
-    function refreshLinkStatusBar() {
-      if (!alive || !linkStatusEl) return;
-      var st = ctx.getState ? ctx.getState() : null;
-      if (!st) return;
-      var conn2 = st.connection || {};
-      linkStatusEl.innerHTML = renderLinkStatusBar(conn2, ctx.t);
+    function paintFromStatus(status) {
+      if (!alive || !linkStatusEl || !status) return;
+      var t = ctx.t;
+      linkStatusEl.innerHTML = renderLinkStatusRows(
+        entriesFromLinkStatus(status),
+        status.port || 47826,
+        t
+      );
     }
 
-    async function pollLinkStatus() {
-      if (!alive) return;
-      if (ctx.refreshState) {
-        try { await ctx.refreshState(); } catch (_) {}
-      }
-      if (!alive) return;
-      var st = ctx.getState ? ctx.getState() : null;
-      if (!st) return;
-      var conn2 = st.connection || {};
-      var authCount2 = Number(conn2.authenticatedCount || conn2.clientCount || 0);
-      var feedbackOn = !(st.config && st.config.link && st.config.link.connectionFeedback === false);
-
-      if (lastAuthCount !== null && feedbackOn && authCount2 !== lastAuthCount) {
-        if (authCount2 > lastAuthCount) {
-          var onlineName = "";
-          var presence2 = conn2.devicePresence || {};
-          Object.keys(presence2).forEach(function (k) {
-            if (!onlineName && presence2[k] && presence2[k].online) onlineName = presence2[k].name || k;
-          });
-          ctx.toast(ctx.t("link.toast.connected", "Phone connected: {name}", { name: onlineName || "Android" }), "success");
-        } else {
-          var reason = "";
-          var presence3 = conn2.devicePresence || {};
-          var latestTs = 0;
-          Object.keys(presence3).forEach(function (k) {
-            var p = presence3[k] || {};
-            var ts = Number(p.lastDisconnectedAt || 0);
-            if (ts >= latestTs && p.lastDisconnectReason) { latestTs = ts; reason = String(p.lastDisconnectReason); }
-          });
-          ctx.toast(
-            ctx.t("link.toast.disconnected", "Phone disconnected: {name} ({reason})", {
-              name: "Android",
-              reason: reason || ctx.t("link.status.reason_network", "network interrupted / timeout"),
-            }),
-            "warning"
-          );
-        }
-      }
-      lastAuthCount = authCount2;
-
-      var presence4 = conn2.devicePresence || {};
-      var presenceKey = Object.keys(presence4).map(function (k) {
-        var p = presence4[k] || {};
-        return k + ":" + (p.online ? "1" : "0") + ":" + (p.lastDisconnectedAt || 0);
-      }).sort().join("|");
-      if (presenceKey !== lastPresenceKey) {
-        lastPresenceKey = presenceKey;
-        refreshLinkStatusBar();
-      }
+    function onLinkStatus(ev) {
+      paintFromStatus(ev && ev.detail ? ev.detail : null);
     }
 
-    pollLinkStatus();
-    var linkPoll = setInterval(pollLinkStatus, 5000);
+    if (typeof document !== "undefined" && document.addEventListener) {
+      document.addEventListener("phantom:link-status", onLinkStatus);
+    }
+    if (ctx.getLinkStatus) paintFromStatus(ctx.getLinkStatus());
 
     return function unmount() {
       alive = false;
-      if (linkPoll) clearInterval(linkPoll);
+      if (typeof document !== "undefined" && document.removeEventListener) {
+        document.removeEventListener("phantom:link-status", onLinkStatus);
+      }
     };
   }
 

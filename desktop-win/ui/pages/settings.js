@@ -787,6 +787,7 @@
           "link.pingIntervalSec": Number(qs("#set-ping-int") ? qs("#set-ping-int").value : 20),
           "link.pingTimeoutSec": Number(qs("#set-ping-to") ? qs("#set-ping-to").value : 60),
           "link.maxBackoffSec": Number(qs("#set-max-backoff") ? qs("#set-max-backoff").value : 30),
+          "link.connectionFeedback": Boolean(qs("#set-conn-feedback") && qs("#set-conn-feedback").checked),
         };
         var res = await ctx.safeJson("save_network_settings", JSON.stringify(patch));
         if (!alive || !res) return;
